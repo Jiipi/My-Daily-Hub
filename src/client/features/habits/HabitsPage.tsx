@@ -1,0 +1,840 @@
+import { startTransition, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import NumberFlow from '@number-flow/react';
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  TrendingDown,
+  Wallet
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/cn';
+import { useTrackerDocs } from '@/features/tracker/queries';
+import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
+import {
+  MONDAY_FIRST_ORDER,
+  ROADMAP_DAYS,
+  ROADMAP_START_OFFSET,
+  ROADMAP_START_VN,
+  ROADMAP_WEEKS,
+  WD_FULL,
+  WD_SHORT
+} from '../../../shared/roadmap/plan';
+import {
+  cellState,
+  clampPlanWeek,
+  computeStreak,
+  computeWeekGoals,
+  dayOfWeekVn,
+  dayStatus,
+  formatMoneyShort,
+  formatNumberVi,
+  formatVnShortDate,
+  getCvTargetForPlanWeek,
+  getDayDoc,
+  isGrabDay,
+  phaseOfWeek,
+  weekDays,
+  weekOfPlanDay,
+  weekSlots,
+  type CellStateKind
+} from '../../../shared/roadmap/logic';
+import type { Habit } from '../../../shared/types';
+import { ActivityChart13Weeks } from './ActivityChart13Weeks';
+import { getHabitColorMeta } from './colors';
+import { HabitDialog } from './HabitDialog';
+import { useHabitLogs, useHabits, useUpsertHabitLog } from './queries';
+
+const CELL_STATE_LABEL: Record<CellStateKind, string> = {
+  full: 'Ngày đủ',
+  min: 'Giữ chuỗi',
+  miss: 'Bỏ lỡ',
+  fut: 'Chưa tới'
+};
+
+function computeCustomHabitStreak(habitId: string, logKeys: Set<string>, todayVn: string): number {
+  let cursor = todayVn;
+  if (!logKeys.has(`${habitId}:${cursor}`)) {
+    cursor = addDaysVn(cursor, -1);
+  }
+  let count = 0;
+  while (count < 400 && logKeys.has(`${habitId}:${cursor}`)) {
+    count++;
+    cursor = addDaysVn(cursor, -1);
+  }
+  return count;
+}
+
+export function HabitsPage() {
+  const navigate = useNavigate();
+  const todayVn = getVnDateParts().dateVn;
+  const currentPlanWeek = weekOfPlanDay(todayVn);
+
+  const [selectedWeek, setSelectedWeek] = useState<number>(currentPlanWeek);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+
+  const tracker = useTrackerDocs();
+  const habitsQuery = useHabits(false);
+  const upsertHabitLog = useUpsertHabitLog();
+
+  // Single log query window covering the full 13-week roadmap AND 90 days before today for streaks
+  const logsRange = useMemo(() => {
+    const planStartMon = addDaysVn(ROADMAP_START_VN, -ROADMAP_START_OFFSET);
+    const planEndSun = addDaysVn(ROADMAP_START_VN, ROADMAP_DAYS - 1);
+    const lookbackStart = addDaysVn(todayVn, -90);
+    const from = lookbackStart < planStartMon ? lookbackStart : planStartMon;
+    const to = todayVn > planEndSun ? todayVn : planEndSun;
+    return { from, to };
+  }, [todayVn]);
+
+  const logsQuery = useHabitLogs(logsRange.from, logsRange.to);
+
+  // Selected week dates
+  const slots = useMemo(() => weekSlots(selectedWeek), [selectedWeek]);
+  const ks = useMemo(() => weekDays(selectedWeek), [selectedWeek]);
+  const fullMonToSun = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) =>
+        addDaysVn(ROADMAP_START_VN, (selectedWeek - 1) * 7 + i - ROADMAP_START_OFFSET)
+      ),
+    [selectedWeek]
+  );
+
+  const state = tracker.state;
+  const streakDays = useMemo(() => computeStreak(state, todayVn), [state, todayVn]);
+
+  const weekSummary = useMemo(() => {
+    const n = ks.length;
+    const freeCount = ks.filter((k) => !isGrabDay(state, k)).length;
+    const grabCount = n - freeCount;
+    const counted = ks.filter((k) => dayStatus(state, k) !== 'none').length;
+    const isCurrentWeek = ks.includes(todayVn);
+    const groups = computeWeekGoals(state, ks, getCvTargetForPlanWeek(selectedWeek));
+    const savedVnd = ks.reduce((sum, k) => sum + (Number(getDayDoc(state, k).money) || 0), 0);
+
+    const goals = groups
+      .flatMap(([, ms]) => ms)
+      .filter((m) => m.t > 0)
+      .map((m) => ({ l: m.l, r: m.v / m.t }))
+      .sort((a, b) => a.r - b.r);
+
+    const left = ks.filter((k) => k > todayVn).length;
+    let tip: string;
+    let tipTone: 'neutral' | 'success' | 'warning';
+
+    if (ks.length > 0 && ks[0] > todayVn) {
+      tip = `Tuần ${selectedWeek} chưa bắt đầu.`;
+      tipTone = 'neutral';
+    } else if (!goals.length || goals[0].r >= 1) {
+      tip = `Tuần ${selectedWeek} đã đạt đủ mọi chỉ tiêu.`;
+      tipTone = 'success';
+    } else if (isCurrentWeek) {
+      tip = `Đang thấp nhất: ${goals[0].l}. ${left ? `Còn ${left} ngày nữa hết tuần.` : 'Hôm nay là ngày cuối tuần.'}`;
+      tipTone = 'warning';
+    } else {
+      tip = `Yếu nhất tuần ${selectedWeek}: ${goals[0].l}. Tuần sau ưu tiên sửa đúng chỉ số này.`;
+      tipTone = 'warning';
+    }
+
+    return {
+      n,
+      grabCount,
+      counted,
+      isCurrentWeek,
+      groups,
+      savedVnd,
+      tip,
+      tipTone
+    };
+  }, [ks, selectedWeek, state, todayVn]);
+
+  const habitLogKeySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const log of logsQuery.logs) {
+      if (log.value > 0) {
+        set.add(`${log.habitId}:${log.dateVn}`);
+      }
+    }
+    return set;
+  }, [logsQuery.logs]);
+
+  const openDayInToday = (dateKey: string) => {
+    startTransition(() => {
+      navigate(`/?date=${dateKey}`);
+    });
+  };
+
+  const openCreateDialog = () => {
+    setEditingHabit(null);
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (habit: Habit) => {
+    setEditingHabit(habit);
+    setDialogOpen(true);
+  };
+
+  const handleToggleHabitDay = (habitId: string, dateVn: string, currentlyDone: boolean) => {
+    upsertHabitLog.mutate({
+      habitId,
+      dateVn,
+      value: currentlyDone ? 0 : 1
+    });
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Page Masthead */}
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
+            <span className="tabular-nums">Lộ trình 90 ngày</span>
+            <span aria-hidden="true">·</span>
+            <span>{phaseOfWeek(selectedWeek)}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">Tuần {selectedWeek}/{ROADMAP_WEEKS}</span>
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
+            Thói quen &amp; Tuần
+          </h1>
+          <p className="text-sm text-ink-secondary max-w-2xl">
+            Rà soát chỉ số tuần của lộ trình 90 ngày, sửa đúng một chỉ số thấp nhất và giữ đều các thói quen cá nhân.
+          </p>
+        </div>
+
+        {/* Live Streak KPI + Quick Add */}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-2.5 min-w-0">
+            <div className="size-9 rounded-lg bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
+              <Flame className="size-4" aria-hidden="true" />
+            </div>
+            <div className="leading-tight">
+              <div className="flex items-baseline gap-1.5">
+                <NumberFlow
+                  value={streakDays}
+                  locales="vi-VN"
+                  className="font-display text-2xl font-semibold tabular-nums text-ink"
+                />
+                <span className="text-xs font-medium text-ink-secondary">ngày</span>
+              </div>
+              <div className="text-[11px] font-mono text-ink-muted">Chuỗi liên tiếp</div>
+            </div>
+          </div>
+
+          <Button onClick={openCreateDialog} className="min-h-11 sm:min-h-10">
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Thói quen mới</span>
+          </Button>
+        </div>
+      </section>
+
+      {/* SECTION 1: Tổng quan Tuần */}
+      <section aria-labelledby="week-overview-heading" className="space-y-4">
+        {tracker.isLoading ? (
+          <Card>
+            <CardHeader className="space-y-2">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-72 max-w-full" />
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-7 gap-1.5">
+                {Array.from({ length: 7 }).map((_, i) => (
+                  <Skeleton key={i} className="h-18 rounded-lg" />
+                ))}
+              </div>
+              <Skeleton className="h-11 w-full rounded-lg" />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Skeleton className="h-32 rounded-lg" />
+                <Skeleton className="h-32 rounded-lg" />
+              </div>
+            </CardContent>
+          </Card>
+        ) : tracker.isError ? (
+          <Card className="border-status-danger/40">
+            <CardContent className="py-6 flex flex-col items-center text-center gap-3">
+              <div className="size-10 rounded-xl bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
+                <AlertCircle className="size-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <h2 id="week-overview-heading" className="text-base font-semibold text-ink">
+                  Không tải được dữ liệu tuần
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Kết nối tới máy chủ tạm gián đoạn. Hãy thử tải lại dữ liệu Lộ trình.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void tracker.refetch()}>
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                <span>Thử lại</span>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="min-w-0">
+            <CardHeader className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Tuần trước"
+                    disabled={selectedWeek <= 1}
+                    onClick={() => setSelectedWeek((w) => clampPlanWeek(w - 1))}
+                    className="min-h-10 min-w-10 sm:size-9 shrink-0"
+                  >
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                  </Button>
+
+                  <div className="min-w-0 px-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2
+                        id="week-overview-heading"
+                        className="font-display text-xl sm:text-2xl font-semibold text-ink"
+                      >
+                        Tuần {selectedWeek}
+                      </h2>
+                      {weekSummary.isCurrentWeek && (
+                        <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
+                          Tuần này
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs font-mono tabular-nums text-ink-muted mt-0.5 break-words">
+                      {ks.length > 0
+                        ? `${formatVnShortDate(ks[0])} – ${formatVnShortDate(ks[ks.length - 1])}`
+                        : ''}
+                      {' · '}
+                      {phaseOfWeek(selectedWeek)}
+                      {' · '}
+                      {weekSummary.counted}/{weekSummary.n} ngày được tính
+                      {' · '}
+                      {weekSummary.grabCount} ngày Grab
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Tuần sau"
+                    disabled={selectedWeek >= ROADMAP_WEEKS}
+                    onClick={() => setSelectedWeek((w) => clampPlanWeek(w + 1))}
+                    className="min-h-10 min-w-10 sm:size-9 shrink-0"
+                  >
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+
+                {selectedWeek !== currentPlanWeek && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedWeek(currentPlanWeek)}
+                    className="min-h-9"
+                  >
+                    Về tuần hiện tại
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-5">
+              {/* 7-day clickable strip */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-7 gap-1 sm:gap-2">
+                  {slots.map((dateKey, slotIdx) => {
+                    const weekdayIdx = MONDAY_FIRST_ORDER[slotIdx];
+                    if (!dateKey) {
+                      return (
+                        <div
+                          key={`empty-${slotIdx}`}
+                          aria-hidden="true"
+                          className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface-2/40 py-2 px-1 text-center min-h-18 sm:min-h-22"
+                        >
+                          <span className="text-[11px] font-mono text-ink-muted">
+                            {WD_SHORT[weekdayIdx]}
+                          </span>
+                          <span className="text-xs text-ink-muted/60 mt-1">—</span>
+                        </div>
+                      );
+                    }
+
+                    const st = cellState(state, dateKey, todayVn);
+                    const grab = isGrabDay(state, dateKey);
+                    const isToday = dateKey === todayVn;
+                    const dayNum = Number(dateKey.slice(8, 10));
+                    const dow = dayOfWeekVn(dateKey);
+
+                    const stateClasses =
+                      st === 'full'
+                        ? 'bg-accent text-accent-fg border-accent hover:bg-accent-hover'
+                        : st === 'min'
+                          ? 'bg-accent-soft text-accent-soft-fg border-accent/40 hover:border-accent'
+                          : st === 'miss'
+                            ? 'bg-status-danger-soft text-status-danger-fg border-status-danger/35 hover:border-status-danger'
+                            : 'bg-surface-2 text-ink-secondary border-border hover:border-border-strong hover:text-ink';
+
+                    return (
+                      <button
+                        key={dateKey}
+                        type="button"
+                        onClick={() => openDayInToday(dateKey)}
+                        aria-label={`${WD_FULL[dow]} ${formatVnShortDate(dateKey)}, ${grab ? 'ngày Grab' : 'ngày tự do'}, ${CELL_STATE_LABEL[st]}. Bấm để mở ngày này`}
+                        className={cn(
+                          'flex flex-col items-center justify-between gap-1 rounded-lg border px-1 py-2 text-center transition-colors duration-120 cursor-pointer min-w-0 min-h-18 sm:min-h-22',
+                          stateClasses,
+                          isToday && 'ring-2 ring-ink ring-offset-2 ring-offset-surface'
+                        )}
+                      >
+                        <span className="text-[11px] font-medium leading-none opacity-85">
+                          {WD_SHORT[dow]}
+                        </span>
+                        <span className="font-mono text-sm sm:text-base font-semibold tabular-nums leading-none">
+                          {dayNum}
+                        </span>
+                        <div className="flex flex-col items-center gap-0.5 w-full min-w-0">
+                          <span className="hidden sm:inline text-[10px] font-medium leading-tight truncate max-w-full">
+                            {CELL_STATE_LABEL[st]}
+                          </span>
+                          {grab ? (
+                            <span
+                              className={cn(
+                                'inline-block rounded px-1 py-px text-[9px] sm:text-[10px] font-mono font-medium leading-tight',
+                                st === 'full'
+                                  ? 'bg-surface text-ink'
+                                  : 'bg-surface/90 text-ink-secondary border border-border/60'
+                              )}
+                            >
+                              Grab
+                            </span>
+                          ) : (
+                            <span className="text-[9px] sm:text-[10px] leading-tight opacity-0 select-none" aria-hidden="true">
+                              ·
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Compact legend + interaction hint */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-xs bg-accent inline-block" aria-hidden="true" />
+                      <span>Ngày đủ</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-xs bg-accent-soft border border-accent/40 inline-block" aria-hidden="true" />
+                      <span>Giữ chuỗi</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-xs bg-status-danger-soft border border-status-danger/35 inline-block" aria-hidden="true" />
+                      <span>Bỏ lỡ</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2.5 rounded-xs bg-surface-2 border border-border inline-block" aria-hidden="true" />
+                      <span>Chưa tới</span>
+                    </span>
+                  </div>
+                  <span>Bấm một ngày để mở và tick bù</span>
+                </div>
+              </div>
+
+              {/* Weakest-goal callout banner */}
+              <div
+                role="status"
+                className={cn(
+                  'flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm',
+                  weekSummary.tipTone === 'success'
+                    ? 'bg-status-success-soft text-status-success-fg border-status-success/30'
+                    : weekSummary.tipTone === 'warning'
+                      ? 'bg-status-warning-soft text-status-warning-fg border-status-warning/30'
+                      : 'bg-surface-2 text-ink-secondary border-border'
+                )}
+              >
+                {weekSummary.tipTone === 'success' ? (
+                  <Sparkles className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                ) : (
+                  <TrendingDown className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                )}
+                <p className="font-medium leading-snug">{weekSummary.tip}</p>
+              </div>
+
+              {/* Weekly goal progress bars grouped by IT, Content, Ngôn ngữ, Sức khỏe */}
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                {weekSummary.groups.map(([groupName, metrics]) => (
+                  <div
+                    key={groupName}
+                    className="min-w-0 space-y-3 rounded-[var(--radius-md)] border border-border bg-bg/60 p-3.5"
+                  >
+                    <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-muted">
+                      {groupName}
+                    </h3>
+                    <div className="space-y-3">
+                      {metrics.map((m) => {
+                        const hasTarget = m.t > 0;
+                        const pct = hasTarget ? Math.min(100, (m.v / m.t) * 100) : 0;
+                        const achieved = hasTarget && m.v >= m.t;
+
+                        return (
+                          <div key={m.l} className="space-y-1.5 min-w-0">
+                            <div className="flex items-baseline justify-between gap-2 text-sm">
+                              <div className="min-w-0">
+                                <span className="font-medium text-ink">{m.l}</span>
+                                {m.s && (
+                                  <span className="block text-xs text-ink-muted">{m.s}</span>
+                                )}
+                                {!hasTarget && (
+                                  <span className="block text-xs text-ink-muted">
+                                    Tuần {selectedWeek} không đặt chỉ tiêu
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                className={cn(
+                                  'font-mono text-xs tabular-nums shrink-0 font-medium',
+                                  achieved ? 'text-status-success-fg' : 'text-ink'
+                                )}
+                              >
+                                {hasTarget
+                                  ? `${formatNumberVi(m.v)} / ${m.t}${m.u}`
+                                  : `${formatNumberVi(m.v)}${m.u}`}
+                              </span>
+                            </div>
+
+                            {hasTarget ? (
+                              <div
+                                className="h-2 w-full rounded-full bg-surface-2 overflow-hidden"
+                                role="progressbar"
+                                aria-label={m.l}
+                                aria-valuenow={Math.round(pct)}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                              >
+                                <div
+                                  className={cn(
+                                    'h-full rounded-full transition-[width] duration-180',
+                                    achieved ? 'bg-status-success' : 'bg-accent'
+                                  )}
+                                  style={{ width: `${pct.toFixed(1)}%` }}
+                                />
+                              </div>
+                            ) : (
+                              <div className="h-2 w-full rounded-full border border-dashed border-border bg-surface-2/40" />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <Separator />
+
+              {/* Money saved this week */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm text-ink">
+                  <Wallet className="size-4 text-accent shrink-0" aria-hidden="true" />
+                  <span className="font-medium">Tiền để dành tuần {selectedWeek}</span>
+                </div>
+                <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                  <span className="text-base font-semibold text-ink">
+                    {formatMoneyShort(weekSummary.savedVnd)}
+                  </span>
+                  {weekSummary.savedVnd > 0 && (
+                    <span className="text-xs text-ink-muted">
+                      ({Math.round(weekSummary.savedVnd).toLocaleString('vi-VN')} đ)
+                    </span>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </section>
+
+      {/* SECTION 2: Thói quen cá nhân (Custom Habits CRUD + 7-day matrix) */}
+      <section aria-labelledby="custom-habits-heading" className="space-y-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-0.5 min-w-0">
+            <h2
+              id="custom-habits-heading"
+              className="font-display text-2xl font-semibold text-ink"
+            >
+              Thói quen cá nhân
+            </h2>
+            <p className="text-sm text-ink-secondary">
+              Tuần {selectedWeek} ({formatVnShortDate(fullMonToSun[0])}–{formatVnShortDate(fullMonToSun[6])}) · Tick từng ngày để giữ đều nhịp cá nhân.
+            </p>
+          </div>
+          {habitsQuery.habits.length > 0 && (
+            <Button variant="outline" size="sm" onClick={openCreateDialog} className="self-start sm:self-auto min-h-10 sm:min-h-9">
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Thêm thói quen</span>
+            </Button>
+          )}
+        </div>
+
+        {habitsQuery.isLoading ? (
+          <Card>
+            <CardContent className="py-5 space-y-3">
+              <Skeleton className="h-14 w-full rounded-lg" />
+              <Skeleton className="h-14 w-full rounded-lg" />
+            </CardContent>
+          </Card>
+        ) : habitsQuery.isError ? (
+          <Card className="border-status-danger/40">
+            <CardContent className="py-6 flex flex-col items-center text-center gap-3">
+              <div className="size-10 rounded-xl bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
+                <AlertCircle className="size-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-ink">Không tải được danh sách thói quen</p>
+                <p className="text-xs text-ink-muted">Hãy thử lại để đồng bộ với SQLite.</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void habitsQuery.refetch()}>
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                <span>Thử lại</span>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : habitsQuery.habits.length === 0 ? (
+          <Card>
+            <CardContent className="py-10 flex flex-col items-center text-center gap-3">
+              <div className="size-11 rounded-xl bg-surface-2 border border-border flex items-center justify-center text-ink-muted">
+                <Flame className="size-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1 max-w-md">
+                <p className="text-sm font-semibold text-ink">Chưa có thói quen cá nhân nào</p>
+                <p className="text-xs text-ink-secondary">
+                  Thêm những thói quen nhỏ bên cạnh lộ trình chính (ví dụ: đọc 10 trang sách, giãn cơ, uống đủ nước) và tick gọn trong 1 chạm.
+                </p>
+              </div>
+              <Button onClick={openCreateDialog} className="mt-1 min-h-11 sm:min-h-10">
+                <span>+ Tạo thói quen đầu tiên</span>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="min-w-0">
+            <CardContent className="pt-4 pb-2 px-3 sm:px-4">
+              {/* Desktop column headers (md+) */}
+              <div
+                aria-hidden="true"
+                className="hidden md:grid md:grid-cols-[minmax(0,1fr)_322px_124px_36px] items-center gap-3 pb-2.5 border-b border-border text-xs font-mono text-ink-muted"
+              >
+                <span>Thói quen</span>
+                <div className="grid grid-cols-7 gap-1 text-center">
+                  {fullMonToSun.map((d) => {
+                    const dow = dayOfWeekVn(d);
+                    const isToday = d === todayVn;
+                    return (
+                      <div
+                        key={d}
+                        className={cn(
+                          'flex flex-col items-center leading-tight',
+                          isToday && 'text-accent font-semibold'
+                        )}
+                      >
+                        <span>{WD_SHORT[dow]}</span>
+                        <span className="text-[10px] tabular-nums">{d.slice(8, 10)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <span className="text-right">Tiến độ · Chuỗi</span>
+                <span />
+              </div>
+
+              {/* Habit rows */}
+              <div className="divide-y divide-border">
+                {habitsQuery.habits.map((habit) => {
+                  const colorMeta = getHabitColorMeta(habit.color);
+                  const doneInWeek = fullMonToSun.filter((d) =>
+                    habitLogKeySet.has(`${habit.id}:${d}`)
+                  ).length;
+                  const habitStreak = computeCustomHabitStreak(habit.id, habitLogKeySet, todayVn);
+                  const metTarget = doneInWeek >= habit.targetPerWeek;
+
+                  return (
+                    <div
+                      key={habit.id}
+                      className="py-3.5 first:pt-2 md:first:pt-3.5 flex flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_322px_124px_36px] md:items-center md:gap-3 min-w-0"
+                    >
+                      {/* Habit title + mobile metadata */}
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="size-3 rounded-full shrink-0"
+                            style={{ backgroundColor: colorMeta.dotVar }}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-ink truncate">{habit.name}</p>
+                            <p className="text-xs text-ink-muted font-mono tabular-nums md:hidden">
+                              Mục tiêu {habit.targetPerWeek}/tuần
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Mobile-only progress, streak & edit */}
+                        <div className="flex items-center gap-2 shrink-0 md:hidden">
+                          <span
+                            className={cn(
+                              'font-mono text-xs tabular-nums font-semibold px-2 py-0.5 rounded-full',
+                              metTarget
+                                ? 'bg-status-success-soft text-status-success-fg'
+                                : 'bg-surface-2 text-ink-secondary'
+                            )}
+                          >
+                            {doneInWeek}/{habit.targetPerWeek}
+                          </span>
+                          <span
+                            className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-ink-secondary"
+                            aria-label={`Chuỗi ${habitStreak} ngày`}
+                          >
+                            <Flame className="size-3.5 text-accent" aria-hidden="true" />
+                            <NumberFlow value={habitStreak} locales="vi-VN" />
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => openEditDialog(habit)}
+                            aria-label={`Chỉnh sửa thói quen ${habit.name}`}
+                            className="min-h-10 min-w-10 text-ink-muted hover:text-ink"
+                          >
+                            <Pencil className="size-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      {/* 7-day toggle matrix (Mon..Sun) */}
+                      <div
+                        role="group"
+                        aria-label={`Lịch 7 ngày của ${habit.name}`}
+                        className="grid grid-cols-7 gap-1 min-w-0"
+                      >
+                        {fullMonToSun.map((dateKey) => {
+                          const dow = dayOfWeekVn(dateKey);
+                          const isDone = habitLogKeySet.has(`${habit.id}:${dateKey}`);
+                          const isToday = dateKey === todayVn;
+
+                          return (
+                            <div key={dateKey} className="flex flex-col items-center gap-1 min-w-0">
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  'md:hidden text-[10px] font-mono tabular-nums',
+                                  isToday ? 'text-accent font-semibold' : 'text-ink-muted'
+                                )}
+                              >
+                                {WD_SHORT[dow]}
+                              </span>
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={isDone}
+                                aria-label={`${habit.name} · ${WD_FULL[dow]} ${formatVnShortDate(dateKey)}: ${isDone ? 'Đã hoàn thành' : 'Chưa làm'}`}
+                                onClick={() => handleToggleHabitDay(habit.id, dateKey, isDone)}
+                                className="flex items-center justify-center w-full min-h-11 md:min-h-10 rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
+                              >
+                                <span
+                                  className={cn(
+                                    'flex size-9 items-center justify-center rounded-lg border transition-colors duration-120',
+                                    isDone
+                                      ? cn(colorMeta.bgClass, colorMeta.fgClass, colorMeta.borderClass)
+                                      : 'border-border bg-bg text-transparent hover:border-border-strong hover:bg-surface-2',
+                                    isToday && !isDone && 'border-accent/60'
+                                  )}
+                                >
+                                  <Check className="size-4" strokeWidth={2.5} aria-hidden="true" />
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Desktop progress + NumberFlow streak */}
+                      <div className="hidden md:flex items-center justify-end gap-2.5 shrink-0">
+                        <span
+                          className={cn(
+                            'font-mono text-xs tabular-nums font-semibold px-2 py-0.5 rounded-full',
+                            metTarget
+                              ? 'bg-status-success-soft text-status-success-fg'
+                              : 'bg-surface-2 text-ink-secondary'
+                          )}
+                        >
+                          {doneInWeek}/{habit.targetPerWeek}
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-ink min-w-[46px] justify-end"
+                          title={`Chuỗi ${habitStreak} ngày liên tiếp`}
+                        >
+                          <Flame className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+                          <NumberFlow value={habitStreak} locales="vi-VN" />
+                          <span className="text-ink-muted">ng</span>
+                        </span>
+                      </div>
+
+                      {/* Desktop edit button */}
+                      <div className="hidden md:flex justify-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => openEditDialog(habit)}
+                          aria-label={`Chỉnh sửa thói quen ${habit.name}`}
+                          className="size-9 text-ink-muted hover:text-ink"
+                        >
+                          <Pencil className="size-4" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+      </section>
+
+      {/* SECTION 3: Biểu đồ 13 tuần */}
+      <section aria-labelledby="chart-13w-heading">
+        <ActivityChart13Weeks
+          trackerState={state}
+          habits={habitsQuery.habits}
+          habitLogs={logsQuery.logs}
+          selectedWeek={selectedWeek}
+          todayVn={todayVn}
+          onSelectWeek={(w) => setSelectedWeek(clampPlanWeek(w))}
+        />
+      </section>
+
+      {/* Create / Edit / Archive Dialog */}
+      <HabitDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        habit={editingHabit}
+      />
+    </div>
+  );
+}
