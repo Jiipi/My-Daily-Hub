@@ -1,9 +1,10 @@
 import React, { startTransition, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { CalendarPlus, CheckSquare, PiggyBank, Shirt } from 'lucide-react';
+import { CalendarPlus, CheckSquare, PiggyBank, Shirt, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { processWardrobePhoto } from '@/lib/image-pipeline';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -64,6 +65,11 @@ export function QuickCaptureSheet({
   const [coolCategory, setCoolCategory] = useState<CoolingCategory>('tech');
   const [coolUrl, setCoolUrl] = useState('');
   const [coolPlanned, setCoolPlanned] = useState(false);
+
+  // Wardrobe quick upload fields
+  const [wardrobeName, setWardrobeName] = useState('');
+  const [wardrobeFile, setWardrobeFile] = useState<File | null>(null);
+  const [wardrobeRemoveBg, setWardrobeRemoveBg] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -150,6 +156,38 @@ export function QuickCaptureSheet({
       onOpenChange(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không thể lưu vào Kho làm nguội');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadWardrobe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wardrobeFile) {
+      toast.error('Chọn hoặc chụp một ảnh món đồ.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const processed = await processWardrobePhoto(wardrobeFile, wardrobeRemoveBg);
+      try {
+        const fd = new FormData();
+        fd.append('image', new File([processed.webpBlob], 'garment.webp', { type: 'image/webp' }));
+        if (wardrobeName.trim()) fd.append('name', wardrobeName.trim());
+        fd.append('dominantColor', processed.dominantColorVi);
+        fd.append('bgRemoved', processed.bgRemoved ? '1' : '0');
+        await api.uploadWardrobeItem(fd);
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
+      }
+      toast.success('Đã thêm món đồ mới vào Tủ đồ Đà Nẵng');
+      setWardrobeName('');
+      setWardrobeFile(null);
+      await queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
+      await queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tải ảnh món đồ');
     } finally {
       setSaving(false);
     }
@@ -333,26 +371,59 @@ export function QuickCaptureSheet({
               </form>
             </TabsContent>
 
-            <TabsContent value="wardrobe" className="pt-4 space-y-3">
-              <div className="rounded-xl border border-border bg-surface-2 p-4 space-y-2">
-                <p className="text-sm font-medium text-ink">Chụp &amp; tách nền WebP 768px</p>
-                <p className="text-xs text-ink-muted leading-relaxed">
-                  Luồng chụp ảnh, xóa sạch EXIF/GPS và tự động gắn thẻ khí hậu Đà Nẵng sẽ nằm trọn trong trang Tủ đồ (Giai đoạn 8).
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={() => {
-                  onOpenChange(false);
-                  startTransition(() => {
-                    navigate('/wardrobe');
-                  });
-                }}
-              >
-                Đi tới trang Tủ đồ →
-              </Button>
+            <TabsContent value="wardrobe" className="pt-4 space-y-4">
+              <form onSubmit={handleUploadWardrobe} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-wardrobe-name">Tên món đồ (tùy chọn — AI sẽ tự đặt)</Label>
+                  <Input
+                    id="qc-wardrobe-name"
+                    value={wardrobeName}
+                    onChange={(e) => setWardrobeName(e.target.value)}
+                    placeholder="Ví dụ: Áo khoác gió đen chống mưa"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-wardrobe-file">Chụp hoặc chọn ảnh (nén WebP 768px · xóa EXIF)</Label>
+                  <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-surface-2/60 px-3 py-5 text-xs font-medium text-ink-secondary cursor-pointer hover:bg-surface-2 transition-colors">
+                    <Upload className="size-4 text-accent" />
+                    <span>{wardrobeFile ? wardrobeFile.name : 'Chọn ảnh từ máy hoặc camera'}</span>
+                    <input
+                      id="qc-wardrobe-file"
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setWardrobeFile(e.target.files?.[0] ?? null)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2.5 cursor-pointer">
+                  <span className="text-xs text-ink-secondary">
+                    Tách nền bằng AI ngay trên trình duyệt
+                  </span>
+                  <Switch
+                    checked={wardrobeRemoveBg}
+                    onCheckedChange={(v) => setWardrobeRemoveBg(Boolean(v))}
+                  />
+                </label>
+                <div className="flex items-center gap-2">
+                  <Button type="submit" disabled={saving || !wardrobeFile} className="flex-1 h-10">
+                    {saving ? 'Đang nén & tải…' : 'Lưu vào Tủ đồ'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10"
+                    onClick={() => {
+                      onOpenChange(false);
+                      startTransition(() => {
+                        navigate('/wardrobe');
+                      });
+                    }}
+                  >
+                    Mở Tủ đồ →
+                  </Button>
+                </div>
+              </form>
             </TabsContent>
           </Tabs>
         </div>

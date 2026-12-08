@@ -1,28 +1,84 @@
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'sonner';
-import { NAV_ITEMS } from './nav-config';
 import { useAuth } from './providers/AuthProvider';
 import { useTheme } from './providers/ThemeProvider';
 import { AppShell } from './shell/AppShell';
 import { PinLock } from './shell/PinLock';
-import { DomainPlaceholderPage } from './pages/DomainPlaceholderPage';
-import { TodayShellPreview } from './pages/TodayShellPreview';
-import { StyleguidePage } from '@/features/styleguide/StyleguidePage';
+import { Skeleton } from '@/components/ui/skeleton';
+import { usePreferences } from '@/features/preferences/queries';
 
-const PHASE_NOTES: Record<string, string> = {
-  calendar: 'Giai đoạn 4 · Lịch',
-  tasks: 'Giai đoạn 5 · Việc & MITs',
-  habits: 'Giai đoạn 7 · Thói quen & Tuần',
-  goals: 'Giai đoạn 7 · Mục tiêu 90 ngày',
-  cv: 'Giai đoạn 7 · Nhật ký CV',
-  wardrobe: 'Giai đoạn 8 · Tủ đồ Đà Nẵng',
-  content: 'Giai đoạn 8 · Nội dung & Hook',
-  wealth: 'Giai đoạn 8 · Ví & Deal',
-  settings: 'Giai đoạn 9 · Cài đặt & Nhập dữ liệu'
-};
+const TodayPage = lazy(() =>
+  import('@/features/today/TodayPage').then((m) => ({ default: m.TodayPage }))
+);
+const CalendarPage = lazy(() =>
+  import('@/features/calendar/CalendarPage').then((m) => ({ default: m.CalendarPage }))
+);
+const TasksPage = lazy(() =>
+  import('@/features/tasks/TasksPage').then((m) => ({ default: m.TasksPage }))
+);
+const HabitsPage = lazy(() =>
+  import('@/features/habits/HabitsPage').then((m) => ({ default: m.HabitsPage }))
+);
+const GoalsPage = lazy(() =>
+  import('@/features/goals/GoalsPage').then((m) => ({ default: m.GoalsPage }))
+);
+const CvPage = lazy(() =>
+  import('@/features/cv/CvPage').then((m) => ({ default: m.CvPage }))
+);
+const WardrobePage = lazy(() =>
+  import('@/features/wardrobe/WardrobePage').then((m) => ({ default: m.WardrobePage }))
+);
+const ContentPage = lazy(() =>
+  import('@/features/content/ContentPage').then((m) => ({ default: m.ContentPage }))
+);
+const WealthPage = lazy(() =>
+  import('@/features/wealth/WealthPage').then((m) => ({ default: m.WealthPage }))
+);
+const SettingsPage = lazy(() =>
+  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const StyleguidePage = lazy(() =>
+  import('@/features/styleguide/StyleguidePage').then((m) => ({ default: m.StyleguidePage }))
+);
 
-function navOf(id: string) {
-  return NAV_ITEMS.find((i) => i.id === id)!;
+function PageLoadingFallback() {
+  return (
+    <div className="space-y-5" aria-busy="true" aria-label="Đang tải trang">
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-36" />
+        <Skeleton className="h-9 w-72" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Skeleton className="h-64 lg:col-span-7 rounded-[var(--radius-lg)]" />
+        <Skeleton className="h-64 lg:col-span-5 rounded-[var(--radius-lg)]" />
+      </div>
+    </div>
+  );
+}
+
+function PreferencesSyncBridge() {
+  const { authenticated } = useAuth();
+  const { setTheme, setAccent, setReducedMotion } = useTheme();
+  const { data } = usePreferences();
+  const syncedRef = useRef(false);
+
+  useEffect(() => {
+    if (!authenticated || !data || syncedRef.current) return;
+    syncedRef.current = true;
+    // Only apply server prefs if localStorage did not explicitly override in current browser
+    try {
+      if (!localStorage.getItem('nhip:theme')) setTheme(data.theme);
+      if (!localStorage.getItem('nhip:accent')) setAccent(data.accent);
+      if (!localStorage.getItem('nhip:reduced-motion')) setReducedMotion(data.reducedMotion);
+    } catch {
+      setTheme(data.theme);
+      setAccent(data.accent);
+      setReducedMotion(data.reducedMotion);
+    }
+  }, [authenticated, data, setTheme, setAccent, setReducedMotion]);
+
+  return null;
 }
 
 export function NhipApp() {
@@ -48,6 +104,8 @@ export function NhipApp() {
         }}
       />
 
+      {authenticated && <PreferencesSyncBridge />}
+
       {!authChecked && !isPublicStyleguide ? (
         <div className="min-h-dvh bg-bg text-ink-muted flex items-center justify-center text-sm font-sans">
           Đang khởi động Nhịp…
@@ -55,51 +113,26 @@ export function NhipApp() {
       ) : !authenticated && !isPublicStyleguide ? (
         <PinLock localDevHintPin={localDevHintPin} onUnlocked={markAuthenticated} />
       ) : (
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route index element={<TodayShellPreview />} />
-            <Route path="/hub/*" element={<TodayShellPreview />} />
-            <Route path="/capture" element={<TodayShellPreview />} />
-            <Route
-              path="/calendar"
-              element={<DomainPlaceholderPage nav={navOf('calendar')} phaseNote={PHASE_NOTES.calendar} />}
-            />
-            <Route
-              path="/tasks"
-              element={<DomainPlaceholderPage nav={navOf('tasks')} phaseNote={PHASE_NOTES.tasks} />}
-            />
-            <Route
-              path="/habits"
-              element={<DomainPlaceholderPage nav={navOf('habits')} phaseNote={PHASE_NOTES.habits} />}
-            />
-            <Route
-              path="/goals"
-              element={<DomainPlaceholderPage nav={navOf('goals')} phaseNote={PHASE_NOTES.goals} />}
-            />
-            <Route
-              path="/cv"
-              element={<DomainPlaceholderPage nav={navOf('cv')} phaseNote={PHASE_NOTES.cv} />}
-            />
-            <Route
-              path="/wardrobe"
-              element={<DomainPlaceholderPage nav={navOf('wardrobe')} phaseNote={PHASE_NOTES.wardrobe} />}
-            />
-            <Route
-              path="/content"
-              element={<DomainPlaceholderPage nav={navOf('content')} phaseNote={PHASE_NOTES.content} />}
-            />
-            <Route
-              path="/wealth"
-              element={<DomainPlaceholderPage nav={navOf('wealth')} phaseNote={PHASE_NOTES.wealth} />}
-            />
-            <Route
-              path="/settings"
-              element={<DomainPlaceholderPage nav={navOf('settings')} phaseNote={PHASE_NOTES.settings} />}
-            />
-            <Route path="/styleguide" element={<StyleguidePage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
+        <Suspense fallback={<PageLoadingFallback />}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<TodayPage />} />
+              <Route path="/hub/*" element={<TodayPage />} />
+              <Route path="/capture" element={<TodayPage />} />
+              <Route path="/calendar" element={<CalendarPage />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/habits" element={<HabitsPage />} />
+              <Route path="/goals" element={<GoalsPage />} />
+              <Route path="/cv" element={<CvPage />} />
+              <Route path="/wardrobe" element={<WardrobePage />} />
+              <Route path="/content" element={<ContentPage />} />
+              <Route path="/wealth" element={<WealthPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/styleguide" element={<StyleguidePage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </Suspense>
       )}
     </>
   );
