@@ -1,0 +1,27 @@
+{
+  "name": "Lộ trình 90 ngày · Daily Hub",
+  "short_name": "Daily Hub",
+  "description": "Lộ trình 90 ngày kết hợp Bản Tin Sáng, Phối Đồ Đà Nẵng, Sáng Tạo & Săn Deal",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#00463c",
+  "theme_color": "#00463c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/hub",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
+}

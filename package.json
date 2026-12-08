@@ -1,0 +1,46 @@
+{
+  "name": "my-daily-hub",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Personal Decision & Daily Briefing Hub (Da Nang LifeOS — VPS Node.js + SQLite)",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "tsx watch src/server/node-server.ts",
+    "dev:client": "vite",
+    "build": "tsc -b && vite build && node scripts/build-server.mjs",
+    "start": "node dist/server/node-server.mjs",
+    "cron:morning": "node dist/server/cron.mjs morning",
+    "cron:nightly": "node dist/server/cron.mjs nightly",
+    "check": "tsc -b --noEmit && node scripts/verify-architecture.mjs",
+    "test": "vitest run",
+    "deploy:vps": "powershell -ExecutionPolicy Bypass -File scripts/deploy-vps.ps1"
+  },
+  "dependencies": {
+    "@google/genai": "^3.7.0",
+    "@hono/node-server": "^1.14.4",
+    "@imgly/background-removal": "^1.7.0",
+    "hono": "^4.13.23",
+    "lucide-react": "^1.88.0",
+    "onnxruntime-web": "1.21.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "esbuild": "^0.28.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^8.0.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,1189 @@
+import { Hono } from 'hono';
+import * as v from 'valibot';
+import type { Env } from './env';
+import { getEffectiveAccessPin, isLocalDevRequest } from './env';
+import { ensureDatabaseReady } from './db/bootstrap';
+import {
+  clearCurrentSession,
+  requireOwnerAuth,
+  validateSessionCookie,
+  verifyPinAndCreateSession
+} from './auth/pin-auth';
+import { verifyGasWebhookHmac } from './auth/webhook-hmac';
+import {
+  AddGameWatchSchema,
+  AddYoutubeChannelSchema,
+  AnalyzeYoutubeVideoSchema,
+  CalendarEventInputSchema,
+  CreateCoolingItemSchema,
+  CreateMaintenanceAssetSchema,
+  CreateProjectWipSchema,
+  FeedbackSchema,
+  GasCalendarWebhookSchema,
+  GenerateContentBridgeSchema,
+  LoginPinSchema,
+  ProfileDnaSchema,
+  ResolveCoolingItemSchema,
+  ToggleMitSchema,
+  UpdateProjectStatusSchema,
+  UpsertMitSchema,
+  WearOutfitSchema,
+  WeatherOverrideSchema,
+  WeeklyReviewSchema
+} from '../shared/schemas';
+import { addDaysVn, getVnDateParts } from '../shared/date-vn';
+import { extractCanonicalYoutubeChannelId } from '../shared/url-safety';
+import {
+  buildTodayBriefing,
+  loadAllWardrobeItems,
+  loadProfileDna,
+  runMorningCronPipeline,
+  runNightlyMaintenanceJob
+} from './domain/briefing-service';
+import { fetchDaNangWeather, setWeatherOverridePreset } from './domain/danang-weather';
+import { classifyDaNangClimate, DANANG_STARTER_CLOSET, renderStarterSvgGarment } from './domain/danang-outfit';
+import {
+  createCoolingItem,
+  createMaintenanceAsset,
+  loadCoolingVaultSummary,
+  loadMaintenanceAssets,
+  markAssetServicedToday,
+  resolveCoolingItem,
+  seedStarterProtectionPack
+} from './domain/cooling-maintenance';
+import {
+  analyzeAndSaveYoutubeVideo,
+  createLifeToContentIdea,
+  loadContentWorkspaceData,
+  seedStarterContentSignals,
+  syncYoutubeRssSignals
+} from './domain/content-engine';
+import {
+  loadGameWatchlist,
+  refreshGameDealsVnd,
+  seedStarterGames
+} from './domain/game-radar';
+import {
+  deleteStoredMedia,
+  MAX_WARDROBE_IMAGE_BYTES,
+  storeWardrobeImage
+} from './storage/media-store';
+import { buildSanitizedWardrobeTagPrompt } from './privacy/airlock';
+import { autoTagWardrobeImage } from './ai/client';
+import type { DaNangClimateMode, WardrobeCategory } from '../shared/types';
+
+const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
+const MAX_TRACKER_BACKUP_BYTES = 2 * 1024 * 1024;
+const PUBLIC_WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
+
+let publicWeatherCache: {
+  expiresAt: number;
+  data: {
+    dateVn: string;
+    climateMode: DaNangClimateMode;
+    climateLabel: string;
+    summary: string;
+    tempCurrentC: number;
+    tempMinC: number;
+    tempMaxC: number;
+    humidityPct: number;
+    maxRainProbPct: number;
+    peakRainHours: string[];
+    fetchedAt: string;
+  };
+} | null = null;
+
+export const app = new Hono<{ Bindings: Env }>();
+
+app.use('/api/*', async (c, next) => {
+  await ensureDatabaseReady(c.env.DB, isLocalDevRequest(c.env, c.req.url));
+  await next();
+  if (!c.res.headers.has('X-Content-Type-Options')) {
+    c.res.headers.set('X-Content-Type-Options', 'nosniff');
+  }
+  if (!c.res.headers.has('Referrer-Policy')) {
+    c.res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
+});
+
+app.get('/api/health', (c) => c.json({ ok: true, service: 'my-daily-hub' }));
+
+// Public read-only Da Nang weather snapshot (zero PII) for the unified Lộ trình 90 ngày Hôm nay card
+app.get('/api/weather/public', async (c) => {
+  const { dateVn, month } = getVnDateParts();
+  const now = Date.now();
+  if (publicWeatherCache && publicWeatherCache.expiresAt > now && publicWeatherCache.data.dateVn === dateVn) {
+    return c.json(publicWeatherCache.data);
+  }
+  const weather = await fetchDaNangWeather('live');
+  const climate = classifyDaNangClimate(weather, month);
+  const data = {
+    dateVn,
+    climateMode: climate.mode,
+    climateLabel: climate.label,
+    summary: climate.summary,
+    tempCurrentC: weather.tempCurrentC,
+    tempMinC: weather.tempMinC,
+    tempMaxC: weather.tempMaxC,
+    humidityPct: weather.humidityPct,
+    maxRainProbPct: weather.maxRainProbPct,
+    peakRainHours: weather.peakRainHours,
+    fetchedAt: weather.fetchedAt
+  };
+  publicWeatherCache = { expiresAt: now + PUBLIC_WEATHER_CACHE_TTL_MS, data };
+  return c.json(data);
+});
+
+// --- 1. Auth Endpoints ---
+app.get('/api/auth/status', async (c) => {
+  const authenticated = await validateSessionCookie(c);
+  let localDevHintPin: string | null = null;
+  if (!authenticated && isLocalDevRequest(c.env, c.req.url)) {
+    try {
+      const pinInfo = getEffectiveAccessPin(c.env, c.req.url);
+      if (pinInfo.usingDefaultDevPin) {
+        localDevHintPin = pinInfo.pin;
+      }
+    } catch {
+      localDevHintPin = null;
+    }
+  }
+  return c.json({
+    authenticated,
+    localDevHintPin
+  });
+});
+
+app.post('/api/auth/login', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(LoginPinSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_INPUT', message: 'Mã PIN cần ít nhất 4 ký tự.' }, 400);
+  }
+  const result = await verifyPinAndCreateSession(c, parsed.output.pin);
+  if (!result.ok) {
+    return c.json({ error: 'AUTH_FAILED', message: result.error }, result.status);
+  }
+  return c.json({ ok: true });
+});
+
+app.post('/api/auth/logout', async (c) => {
+  await clearCurrentSession(c);
+  return c.json({ ok: true });
+});
+
+// --- 2. Scoped Google Apps Script Webhook (HMAC-SHA256 + 64KB Guard) ---
+app.post('/api/webhooks/calendar', async (c) => {
+  const secret = c.env.GAS_WEBHOOK_SECRET?.trim();
+  const timestampHeader = c.req.header('X-Hub-Timestamp');
+  const signatureHeader = c.req.header('X-Hub-Signature');
+
+  if (!secret || secret.length < 8 || !timestampHeader || !signatureHeader) {
+    return c.json({ error: 'WEBHOOK_UNAUTHORIZED' }, 401);
+  }
+
+  const tsNum = Number(timestampHeader);
+  if (!Number.isFinite(tsNum) || Math.abs(Math.floor(Date.now() / 1000) - tsNum) > 300) {
+    return c.json({ error: 'WEBHOOK_EXPIRED' }, 401);
+  }
+
+  const contentLength = Number(c.req.header('content-length') ?? '0');
+  if (contentLength > MAX_WEBHOOK_BODY_BYTES) {
+    return c.json({ error: 'WEBHOOK_PAYLOAD_TOO_LARGE' }, 413);
+  }
+
+  const rawBody = await c.req.text();
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_BODY_BYTES) {
+    return c.json({ error: 'WEBHOOK_PAYLOAD_TOO_LARGE' }, 413);
+  }
+
+  const verification = await verifyGasWebhookHmac({
+    rawBody,
+    timestampHeader,
+    signatureHeader,
+    secret
+  });
+
+  if (!verification.ok) {
+    return c.json({ error: 'WEBHOOK_UNAUTHORIZED', message: verification.error }, 401);
+  }
+
+  let jsonPayload: unknown;
+  try {
+    jsonPayload = JSON.parse(rawBody);
+  } catch {
+    return c.json({ error: 'INVALID_JSON' }, 400);
+  }
+
+  const parsed = v.safeParse(GasCalendarWebhookSchema, jsonPayload);
+  if (!parsed.success) {
+    return c.json({ error: 'VALIDATION_ERROR' }, 400);
+  }
+
+  const { dateVn, events } = parsed.output;
+  const nowIso = new Date().toISOString();
+
+  const deleteStmt = c.env.DB.prepare(`DELETE FROM calendar_day_context WHERE date_vn = ?`).bind(
+    dateVn
+  );
+  const insertStmts = events.map((ev, idx) =>
+    c.env.DB.prepare(
+      `INSERT OR REPLACE INTO calendar_day_context
+       (id, date_vn, event_uid, time_slot, private_title, sanitized_category, location_mode, formality, synced_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      `cal-${dateVn}-${idx}-${crypto.randomUUID().slice(0, 6)}`,
+      dateVn,
+      ev.eventUid ?? `gas-${idx}`,
+      ev.timeSlot,
+      ev.privateTitle,
+      ev.sanitizedCategory,
+      ev.locationMode,
+      ev.formality,
+      nowIso
+    )
+  );
+  const markStaleStmt = c.env.DB.prepare(
+    `UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`
+  ).bind(dateVn);
+
+  await c.env.DB.batch([deleteStmt, ...insertStmts, markStaleStmt]);
+
+  if (dateVn === getVnDateParts().dateVn) {
+    const refreshPromise = buildTodayBriefing(c.env, { forceRegenerate: true });
+    try {
+      c.executionCtx.waitUntil(refreshPromise);
+    } catch {
+      await refreshPromise;
+    }
+  }
+
+  return c.json({ ok: true, syncedCount: events.length });
+});
+
+// --- 3. Protected Owner API Routes ---
+app.use('/api/*', requireOwnerAuth);
+
+app.get('/api/media/:fileId', async (c) => {
+  const fileId = c.req.param('fileId');
+  const row = await c.env.DB.prepare(
+    `SELECT mime_type, data FROM local_media_blobs WHERE file_id = ?`
+  )
+    .bind(fileId)
+    .first<{ mime_type: string; data: ArrayBuffer | ArrayBufferView | number[] }>();
+
+  if (!row) {
+    return c.notFound();
+  }
+
+  let bytes: Uint8Array;
+  if (row.data instanceof ArrayBuffer) {
+    bytes = new Uint8Array(row.data);
+  } else if (ArrayBuffer.isView(row.data)) {
+    bytes = new Uint8Array(row.data.buffer, row.data.byteOffset, row.data.byteLength);
+  } else {
+    bytes = new Uint8Array(row.data);
+  }
+
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': row.mime_type,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    }
+  });
+});
+
+app.get('/api/briefing/today', async (c) => {
+  const briefing = await buildTodayBriefing(c.env);
+  return c.json(briefing);
+});
+
+app.post('/api/briefing/regenerate', async (c) => {
+  const briefing = await runMorningCronPipeline(c.env);
+  return c.json(briefing ?? (await buildTodayBriefing(c.env)));
+});
+
+app.post('/api/simulation/weather', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(WeatherOverrideSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_PRESET' }, 400);
+  }
+  await setWeatherOverridePreset(c.env.DB, parsed.output.preset);
+  const briefing = await buildTodayBriefing(c.env, { forceRegenerate: true });
+  return c.json(briefing);
+});
+
+// --- Calendar Quick Management ---
+app.post('/api/calendar/events', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CalendarEventInputSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_EVENT', message: 'Khung giờ cần dạng HH:MM-HH:MM.' }, 400);
+  }
+  const { dateVn } = getVnDateParts();
+  const ev = parsed.output;
+  const id = `cal-${crypto.randomUUID().slice(0, 8)}`;
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT OR REPLACE INTO calendar_day_context
+       (id, date_vn, event_uid, time_slot, private_title, sanitized_category, location_mode, formality, synced_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      id,
+      dateVn,
+      ev.eventUid ?? id,
+      ev.timeSlot,
+      ev.privateTitle,
+      ev.sanitizedCategory,
+      ev.locationMode,
+      ev.formality,
+      new Date().toISOString()
+    ),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+
+  return c.json({ ok: true, id });
+});
+
+app.delete('/api/calendar/events/:id', async (c) => {
+  const id = c.req.param('id');
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM calendar_day_context WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+  return c.json({ ok: true });
+});
+
+// --- Daily 1-3 MITs & Hard WIP <= 3 ---
+app.post('/api/mits', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpsertMitSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_MIT', message: 'Dữ liệu MIT không hợp lệ.' }, 400);
+  }
+
+  const { dateVn } = getVnDateParts();
+  const { slot, title, projectId } = parsed.output;
+  const id = `mit-${dateVn}-${slot}`;
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO daily_mits (id, date_vn, slot, project_id, title, status, completed_at)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL)
+       ON CONFLICT(date_vn, slot) DO UPDATE SET
+         title = excluded.title,
+         project_id = excluded.project_id,
+         status = 'todo',
+         completed_at = NULL`
+    ).bind(id, dateVn, slot, projectId || null, title),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+
+  return c.json({ ok: true, id });
+});
+
+app.patch('/api/mits/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(ToggleMitSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_STATUS' }, 400);
+  }
+  const { dateVn } = getVnDateParts();
+  const completedAt = parsed.output.status === 'done' ? new Date().toISOString() : null;
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE daily_mits SET status = ?, completed_at = ? WHERE id = ?`).bind(
+      parsed.output.status,
+      completedAt,
+      id
+    ),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+  return c.json({ ok: true });
+});
+
+app.delete('/api/mits/:id', async (c) => {
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM daily_mits WHERE id = ?`).bind(c.req.param('id')),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+  return c.json({ ok: true });
+});
+
+app.post('/api/projects', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CreateProjectWipSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_PROJECT' }, 400);
+  }
+
+  const id = `proj-${crypto.randomUUID().slice(0, 8)}`;
+  const nowIso = new Date().toISOString();
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO projects_wip (id, domain, title, status, notes, created_at, updated_at)
+       VALUES (?, ?, ?, 'active', ?, ?, ?)`
+    )
+      .bind(id, parsed.output.domain, parsed.output.title, parsed.output.notes, nowIso, nowIso)
+      .run();
+
+    return c.json({ ok: true, id });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('WIP_LIMIT_EXCEEDED')) {
+      return c.json(
+        {
+          error: 'WIP_LIMIT_EXCEEDED',
+          message:
+            'Khóa WIP đang chặn ở mức tối đa 3 dự án mở cùng lúc. Hãy hoàn thành hoặc tạm dừng 1 dự án hiện tại trước khi mở thêm.'
+        },
+        409
+      );
+    }
+    throw err;
+  }
+});
+
+app.patch('/api/projects/:id/status', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpdateProjectStatusSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_STATUS' }, 400);
+  }
+
+  try {
+    await c.env.DB.prepare(`UPDATE projects_wip SET status = ?, updated_at = ? WHERE id = ?`)
+      .bind(parsed.output.status, new Date().toISOString(), id)
+      .run();
+    return c.json({ ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('WIP_LIMIT_EXCEEDED')) {
+      return c.json(
+        {
+          error: 'WIP_LIMIT_EXCEEDED',
+          message:
+            'Không thể kích hoạt lại vì bạn đã có đủ 3 dự án đang chạy. Hãy tạm dừng 1 dự án khác trước.'
+        },
+        409
+      );
+    }
+    throw err;
+  }
+});
+
+// --- Wardrobe Management & 1-Tap Wear Logging ---
+app.get('/api/wardrobe/items', async (c) => {
+  const { dateVn } = getVnDateParts();
+  const items = await loadAllWardrobeItems(c.env.DB, dateVn);
+  return c.json({ items });
+});
+
+app.post('/api/wardrobe/seed-demo', async (c) => {
+  const nowIso = new Date().toISOString();
+  const enc = new TextEncoder();
+
+  for (const seed of DANANG_STARTER_CLOSET) {
+    const svgText = renderStarterSvgGarment(seed);
+    const svgBytes = enc.encode(svgText);
+    const fileId = `file-${seed.id}`;
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT OR REPLACE INTO local_media_blobs (file_id, mime_type, data, created_at)
+         VALUES (?, 'image/svg+xml', ?, ?)`
+      ).bind(fileId, svgBytes, nowIso),
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO wardrobe_items
+         (id, name, category, image_url, image_file_id, bg_removed, color_primary, material,
+          warmth_level, water_safe, hem_clearance, formality, climate_modes_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+      ).bind(
+        seed.id,
+        seed.name,
+        seed.category,
+        `/api/media/${fileId}`,
+        fileId,
+        seed.colorPrimary,
+        seed.material,
+        seed.warmthLevel,
+        seed.waterSafe ? 1 : 0,
+        seed.hemClearance,
+        seed.formality,
+        JSON.stringify(seed.climateModes),
+        nowIso
+      )
+    ]);
+  }
+
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+    .bind(dateVn)
+    .run();
+
+  return c.json({ ok: true, count: DANANG_STARTER_CLOSET.length });
+});
+
+app.post('/api/wardrobe/items', async (c) => {
+  const contentLength = Number(c.req.header('content-length') ?? '0');
+  if (contentLength > MAX_WARDROBE_IMAGE_BYTES + 32 * 1024) {
+    return c.json(
+      { error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh tải lên vượt giới hạn an toàn 250KB.' },
+      413
+    );
+  }
+
+  const form = await c.req.formData().catch(() => null);
+  if (!form) {
+    return c.json({ error: 'INVALID_FORM_DATA' }, 400);
+  }
+
+  const imageEntry = form.get('image');
+  if (!(imageEntry instanceof File)) {
+    return c.json({ error: 'MISSING_IMAGE', message: 'Vui lòng chọn hoặc chụp ảnh món đồ.' }, 400);
+  }
+
+  const bytes = new Uint8Array(await imageEntry.arrayBuffer());
+  if (bytes.byteLength > MAX_WARDROBE_IMAGE_BYTES) {
+    return c.json(
+      { error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh WebP vượt ngưỡng 250KB. Vui lòng thử lại.' },
+      413
+    );
+  }
+
+  const hintName = String(form.get('name') ?? '').trim();
+  const rawCategory = String(form.get('category') ?? '').trim();
+  const categoryOverride =
+    rawCategory && rawCategory !== 'auto' ? (rawCategory as WardrobeCategory) : undefined;
+  const dominantColor = String(form.get('dominantColor') ?? '').trim();
+  const bgRemoved = String(form.get('bgRemoved') ?? '0') === '1' ? 1 : 0;
+  const rawWaterSafe = form.get('waterSafe');
+  const rawMaterial = String(form.get('material') ?? '').trim();
+  const materialOverride = rawMaterial && rawMaterial !== 'auto' ? rawMaterial : undefined;
+  const rawHem = String(form.get('hemClearance') ?? '').trim();
+
+  let uploadedFileId: string | null = null;
+  let uploadedImageUrl: string | undefined;
+  try {
+    const stored = await storeWardrobeImage(c.env, bytes, 'image/webp');
+    uploadedFileId = stored.fileId;
+    uploadedImageUrl = stored.imageUrl;
+
+    const dna = await loadProfileDna(c.env.DB);
+    const tagPrompt = buildSanitizedWardrobeTagPrompt(hintName);
+    const tagged = await autoTagWardrobeImage(
+      c.env,
+      tagPrompt,
+      bytes,
+      {
+        hintName: hintName || undefined,
+        dominantColor: dominantColor || undefined,
+        categoryHint: categoryOverride
+      },
+      dna.aiModels.fastModel
+    );
+
+    const finalCategory = categoryOverride ?? tagged.category;
+    const finalMaterial = materialOverride ?? tagged.material;
+    const finalWaterSafe =
+      rawWaterSafe === '1'
+        ? true
+        : rawWaterSafe === '0'
+          ? false
+          : tagged.waterSafe;
+    const finalHem =
+      rawHem === 'high' || rawHem === 'floor_drag' || rawHem === 'normal'
+        ? rawHem
+        : tagged.hemClearance;
+
+    const climateModes: DaNangClimateMode[] = ['dry_warm'];
+    if (tagged.warmthLevel <= 2) climateModes.push('extreme_heat');
+    if (tagged.warmthLevel >= 2) climateModes.push('cool_humid');
+    const rainSuitable =
+      finalCategory === 'shoes'
+        ? finalWaterSafe
+        : finalMaterial !== 'suede' && finalHem !== 'floor_drag' && tagged.warmthLevel <= 3;
+    if (rainSuitable) {
+      climateModes.push('heavy_rain');
+    }
+
+    const itemId = `item-${crypto.randomUUID().slice(0, 10)}`;
+    const nowIso = new Date().toISOString();
+
+    await c.env.DB.prepare(
+      `INSERT INTO wardrobe_items
+       (id, name, category, image_url, image_file_id, bg_removed, color_primary, material,
+        warmth_level, water_safe, hem_clearance, formality, climate_modes_json, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+    )
+      .bind(
+        itemId,
+        hintName || tagged.name,
+        finalCategory,
+        stored.imageUrl,
+        stored.fileId,
+        bgRemoved,
+        dominantColor || tagged.colorPrimary,
+        finalMaterial,
+        tagged.warmthLevel,
+        finalWaterSafe ? 1 : 0,
+        finalHem,
+        tagged.formality,
+        JSON.stringify(Array.from(new Set(climateModes))),
+        nowIso
+      )
+      .run();
+
+    const { dateVn } = getVnDateParts();
+    await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+      .bind(dateVn)
+      .run();
+
+    return c.json({ ok: true, id: itemId, autoTag: tagged });
+  } catch (err) {
+    if (uploadedFileId) {
+      await deleteStoredMedia(c.env, uploadedFileId, uploadedImageUrl);
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg === 'IMAGE_TOO_LARGE') {
+      return c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh vượt ngưỡng 250KB.' }, 413);
+    }
+    if (msg === 'INVALID_WEBP_FORMAT') {
+      return c.json({ error: 'INVALID_WEBP', message: 'Định dạng ảnh cần là WebP hợp lệ.' }, 400);
+    }
+    return c.json({ error: 'UPLOAD_ERROR', message: 'Không thể lưu món đồ mới.' }, 500);
+  }
+});
+
+app.post('/api/wardrobe/wear', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(WearOutfitSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_WEAR_INPUT' }, 400);
+  }
+
+  const { dateVn } = getVnDateParts();
+  const washUntil = addDaysVn(dateVn, 3);
+  const nowIso = new Date().toISOString();
+
+  const briefingRow = await c.env.DB.prepare(
+    `SELECT climate_mode FROM daily_briefings WHERE date_vn = ?`
+  )
+    .bind(dateVn)
+    .first<{ climate_mode: string }>();
+
+  const updateStmts = parsed.output.itemIds.map((itemId) =>
+    c.env.DB.prepare(
+      `UPDATE wardrobe_items
+       SET wear_count = wear_count + 1,
+           last_worn_date_vn = ?,
+           wash_until_date_vn = ?
+       WHERE id = ?`
+    ).bind(dateVn, washUntil, itemId)
+  );
+
+  const logStmt = c.env.DB.prepare(
+    `INSERT INTO outfit_wear_logs (id, date_vn, climate_mode, item_ids_json, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).bind(
+    `wear-${crypto.randomUUID().slice(0, 8)}`,
+    dateVn,
+    briefingRow?.climate_mode ?? 'dry_warm',
+    JSON.stringify(parsed.output.itemIds),
+    parsed.output.source,
+    nowIso
+  );
+
+  await c.env.DB.batch([...updateStmts, logStmt]);
+
+  return c.json({ ok: true, washUntilDateVn: washUntil });
+});
+
+app.patch('/api/wardrobe/items/:id/clean', async (c) => {
+  const id = c.req.param('id');
+  await c.env.DB.prepare(`UPDATE wardrobe_items SET wash_until_date_vn = NULL WHERE id = ?`)
+    .bind(id)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete('/api/wardrobe/items/:id', async (c) => {
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(
+    `SELECT image_file_id, image_url FROM wardrobe_items WHERE id = ?`
+  )
+    .bind(id)
+    .first<{ image_file_id: string; image_url: string }>();
+
+  await c.env.DB.prepare(`DELETE FROM wardrobe_items WHERE id = ?`).bind(id).run();
+  if (existing?.image_file_id) {
+    await deleteStoredMedia(c.env, existing.image_file_id, existing.image_url);
+  }
+  return c.json({ ok: true });
+});
+
+// --- Phase 2A: Kho Làm Nguội Phân Tầng & Nhắc Bảo Dưỡng <= 25 Thiết Bị ---
+app.get('/api/protection/overview', async (c) => {
+  const { dateVn } = getVnDateParts();
+  const countRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM wardrobe_items WHERE status = 'active'`
+  ).first<{ cnt: number }>();
+
+  const [cooling, maintenance] = await Promise.all([
+    loadCoolingVaultSummary(c.env.DB, countRow?.cnt ?? 0),
+    loadMaintenanceAssets(c.env.DB, dateVn)
+  ]);
+
+  return c.json({ cooling, maintenance });
+});
+
+app.post('/api/protection/seed-demo', async (c) => {
+  const { dateVn } = getVnDateParts();
+  await seedStarterProtectionPack(c.env.DB, dateVn);
+  return c.json({ ok: true });
+});
+
+app.post('/api/cooling', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CreateCoolingItemSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'INVALID_COOLING_ITEM',
+        message: 'Vui lòng nhập tên món đồ, giá tiền hợp lệ (>= 1.000₫) và đường dẫn http/https.'
+      },
+      400
+    );
+  }
+  const dna = await loadProfileDna(c.env.DB);
+  const created = await createCoolingItem(c.env.DB, dna, parsed.output);
+  return c.json({ ok: true, ...created });
+});
+
+app.post('/api/cooling/:id/resolve', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(ResolveCoolingItemSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_ACTION' }, 400);
+  }
+  const res = await resolveCoolingItem(c.env.DB, id, parsed.output.action);
+  if (!res.ok) {
+    return c.json({ error: res.code, message: res.message }, res.status);
+  }
+  return c.json({ ok: true });
+});
+
+app.delete('/api/cooling/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM cooling_vault_items WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/maintenance', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CreateMaintenanceAssetSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_ASSET', message: 'Chu kỳ bảo dưỡng cần từ 7 đến 1095 ngày.' }, 400);
+  }
+  const { dateVn } = getVnDateParts();
+  try {
+    const created = await createMaintenanceAsset(c.env.DB, dateVn, parsed.output);
+    return c.json({ ok: true, ...created });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('MAINTENANCE_LIMIT_EXCEEDED')) {
+      return c.json(
+        {
+          error: 'MAINTENANCE_LIMIT_EXCEEDED',
+          message:
+            'Giới hạn cứng tối đa 25 thiết bị cốt lõi để tránh biến thành kiểm kê toàn bộ đồ trong nhà.'
+        },
+        409
+      );
+    }
+    throw err;
+  }
+});
+
+app.post('/api/maintenance/:id/serviced', async (c) => {
+  const { dateVn } = getVnDateParts();
+  const updated = await markAssetServicedToday(c.env.DB, c.req.param('id'), dateVn);
+  if (!updated) {
+    return c.notFound();
+  }
+  return c.json({ ok: true, ...updated });
+});
+
+app.delete('/api/maintenance/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM maintenance_assets WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
+// --- Phase 2B: Động Cơ Sáng Tạo (YouTube Pain Miner & Cầu Nối Đời Sống -> Nội Dung) ---
+app.get('/api/content/overview', async (c) => {
+  const data = await loadContentWorkspaceData(c.env.DB);
+  return c.json(data);
+});
+
+app.post('/api/content/seed-demo', async (c) => {
+  const dna = await loadProfileDna(c.env.DB);
+  await seedStarterContentSignals(c.env, dna);
+  return c.json({ ok: true });
+});
+
+app.post('/api/content/channels', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(AddYoutubeChannelSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'INVALID_CHANNEL',
+        message: 'Vui lòng nhập mã Channel ID chuẩn (UC + 22 ký tự hoặc link youtube.com/channel/UC...).'
+      },
+      400
+    );
+  }
+  const canonicalId = extractCanonicalYoutubeChannelId(parsed.output.channelId)!;
+  const id = `ytch-${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    await c.env.DB.prepare(
+      `INSERT OR IGNORE INTO youtube_channels (id, channel_id, channel_title, niche_tag, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+      .bind(
+        id,
+        canonicalId,
+        parsed.output.channelTitle,
+        parsed.output.nicheTag,
+        new Date().toISOString()
+      )
+      .run();
+    return c.json({ ok: true, id });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('YOUTUBE_CHANNEL_LIMIT_EXCEEDED')) {
+      return c.json(
+        { error: 'YOUTUBE_CHANNEL_LIMIT_EXCEEDED', message: 'Giới hạn tối đa 20 kênh mẫu RSS.' },
+        409
+      );
+    }
+    throw err;
+  }
+});
+
+app.delete('/api/content/channels/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM youtube_channels WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/content/sync-rss', async (c) => {
+  const result = await syncYoutubeRssSignals(c.env);
+  return c.json({ ok: true, ...result });
+});
+
+app.post('/api/content/analyze-video', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(AnalyzeYoutubeVideoSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      { error: 'INVALID_VIDEO_INPUT', message: 'Đường dẫn hoặc thông tin video chưa hợp lệ.' },
+      400
+    );
+  }
+  const dna = await loadProfileDna(c.env.DB);
+  try {
+    const signal = await analyzeAndSaveYoutubeVideo(c.env, dna, parsed.output);
+    return c.json({ ok: true, signal });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg === 'INVALID_PUBLIC_YOUTUBE_URL') {
+      return c.json(
+        {
+          error: 'INVALID_PUBLIC_YOUTUBE_URL',
+          message:
+            'Vui lòng dán đường dẫn video YouTube công khai hợp lệ (youtube.com/watch?v=... hoặc youtu.be/...).'
+        },
+        400
+      );
+    }
+    throw err;
+  }
+});
+
+app.post('/api/content/bridge', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(GenerateContentBridgeSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      { error: 'INVALID_BRIDGE_INPUT', message: 'Nội dung chất liệu cần từ 2 đến 400 ký tự.' },
+      400
+    );
+  }
+  const dna = await loadProfileDna(c.env.DB);
+  const idea = await createLifeToContentIdea(c.env, dna, parsed.output);
+  return c.json({ ok: true, idea });
+});
+
+app.patch('/api/content/ideas/:id/copied', async (c) => {
+  await c.env.DB.prepare(
+    `UPDATE content_bridge_ideas SET status = 'copied_to_studio' WHERE id = ?`
+  )
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
+// --- Phase 2C: Radar Săn Đáy Giá Game VND ---
+app.get('/api/games', async (c) => {
+  const games = await loadGameWatchlist(c.env.DB);
+  return c.json({ games });
+});
+
+app.post('/api/games/seed-demo', async (c) => {
+  await seedStarterGames(c.env.DB);
+  return c.json({ ok: true });
+});
+
+app.post('/api/games', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(AddGameWatchSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_GAME', message: 'Tên game hoặc Steam AppID không hợp lệ.' }, 400);
+  }
+  const id = `game-${crypto.randomUUID().slice(0, 8)}`;
+  const appId = parsed.output.steamAppId || null;
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO game_watchlist
+       (id, title, steam_appid, target_discount_pct, store_url, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'watching', ?)`
+    )
+      .bind(
+        id,
+        parsed.output.title,
+        appId,
+        parsed.output.targetDiscountPct,
+        appId ? `https://store.steampowered.com/app/${appId}` : null,
+        new Date().toISOString()
+      )
+      .run();
+    return c.json({ ok: true, id });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('GAME_WATCHLIST_LIMIT_EXCEEDED')) {
+      return c.json(
+        {
+          error: 'GAME_WATCHLIST_LIMIT_EXCEEDED',
+          message: 'Danh sách săn sale chỉ giữ tối đa 40 game để tập trung những tựa thực sự muốn chơi.'
+        },
+        409
+      );
+    }
+    throw err;
+  }
+});
+
+app.post('/api/games/check-deals', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const simulateFlashSale = Boolean((body as { simulateFlashSale?: boolean })?.simulateFlashSale);
+  const stats = await refreshGameDealsVnd(c.env, { simulateFlashSale });
+  return c.json({ ok: true, ...stats });
+});
+
+app.delete('/api/games/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM game_watchlist WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
+// --- Tracker (Lộ trình 90 ngày) VPS SQLite Backup ---
+app.get('/api/tracker/backup', async (c) => {
+  const row = await c.env.DB.prepare(
+    `SELECT payload_json, day_count, app_count, updated_at FROM tracker_backups WHERE id = 1`
+  ).first<{ payload_json: string; day_count: number; app_count: number; updated_at: string }>();
+
+  if (!row) {
+    return c.json({ exists: false, updatedAt: null, dayCount: 0, appCount: 0, payload: null });
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(row.payload_json);
+  } catch {
+    payload = null;
+  }
+
+  return c.json({
+    exists: Boolean(payload),
+    updatedAt: row.updated_at,
+    dayCount: row.day_count,
+    appCount: row.app_count,
+    payload
+  });
+});
+
+app.post('/api/tracker/backup', async (c) => {
+  const contentLength = Number(c.req.header('content-length') ?? '0');
+  if (contentLength > MAX_TRACKER_BACKUP_BYTES) {
+    return c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Bản sao lưu vượt quá giới hạn 2MB.' }, 413);
+  }
+
+  const rawText = await c.req.text();
+  if (new TextEncoder().encode(rawText).byteLength > MAX_TRACKER_BACKUP_BYTES) {
+    return c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Bản sao lưu vượt quá giới hạn 2MB.' }, 413);
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: 'INVALID_JSON', message: 'Dữ liệu sao lưu không phải JSON hợp lệ.' }, 400);
+  }
+
+  if (
+    !parsed ||
+    parsed.app !== 'lo-trinh-90-ngay' ||
+    typeof parsed.days !== 'object' ||
+    parsed.days === null ||
+    Array.isArray(parsed.days)
+  ) {
+    return c.json(
+      { error: 'INVALID_BACKUP', message: 'Định dạng sao lưu Lộ trình 90 ngày không hợp lệ.' },
+      400
+    );
+  }
+
+  const dayCount = Object.keys(parsed.days as Record<string, unknown>).length;
+  const appsObj = parsed.apps as { list?: unknown[] } | undefined;
+  const appCount = Array.isArray(appsObj?.list) ? appsObj.list.length : 0;
+  const nowIso = new Date().toISOString();
+
+  await c.env.DB.prepare(
+    `INSERT OR REPLACE INTO tracker_backups (id, payload_json, day_count, app_count, updated_at)
+     VALUES (1, ?, ?, ?, ?)`
+  )
+    .bind(JSON.stringify(parsed), dayCount, appCount, nowIso)
+    .run();
+
+  return c.json({ ok: true, updatedAt: nowIso, dayCount, appCount });
+});
+
+// --- Feedback, Weekly Review & Profile DNA ---
+app.post('/api/feedback', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(FeedbackSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_FEEDBACK' }, 400);
+  }
+
+  const out = parsed.output;
+  await c.env.DB.prepare(
+    `INSERT INTO ai_feedback_events (id, domain, target_ref_id, vote, reason_tag, context_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      `fb-${crypto.randomUUID().slice(0, 8)}`,
+      out.domain,
+      out.targetRefId ?? null,
+      out.vote,
+      out.reasonTag,
+      JSON.stringify(out.context),
+      new Date().toISOString()
+    )
+    .run();
+
+  return c.json({ ok: true });
+});
+
+app.post('/api/reviews/weekly', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(WeeklyReviewSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_REVIEW' }, 400);
+  }
+  const { isoWeekVn } = getVnDateParts();
+  const r = parsed.output;
+
+  await c.env.DB.prepare(
+    `INSERT OR REPLACE INTO weekly_reviews
+     (week_vn, worked_well, blocked_by, change_one_thing, energy_level, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      isoWeekVn,
+      r.workedWell,
+      r.blockedBy,
+      r.changeOneThing,
+      r.energyLevel,
+      new Date().toISOString()
+    )
+    .run();
+
+  return c.json({ ok: true, weekVn: isoWeekVn });
+});
+
+app.get('/api/profile-dna', async (c) => {
+  const dna = await loadProfileDna(c.env.DB);
+  return c.json(dna);
+});
+
+app.put('/api/profile-dna', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(ProfileDnaSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_DNA' }, 400);
+  }
+  const d = parsed.output;
+  const nowIso = new Date().toISOString();
+
+  await c.env.DB.prepare(
+    `INSERT OR REPLACE INTO profile_dna
+     (id, climate_prefs_json, style_dna_json, content_dna_json, boundaries_json, ai_models_json, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      JSON.stringify(d.climatePrefs),
+      JSON.stringify(d.styleDna),
+      JSON.stringify(d.contentDna),
+      JSON.stringify(d.boundaries),
+      JSON.stringify(d.aiModels),
+      nowIso
+    )
+    .run();
+
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+    .bind(dateVn)
+    .run();
+
+  return c.json({ ok: true, updatedAt: nowIso });
+});
+
+export async function runScheduledJob(
+  env: Env,
+  job: 'morning' | 'nightly'
+): Promise<void> {
+  await ensureDatabaseReady(env.DB, false);
+  if (job === 'morning') {
+    await runMorningCronPipeline(env);
+  } else {
+    await runNightlyMaintenanceJob(env);
+  }
+}
+
+export default app;

@@ -1,0 +1,420 @@
+import type { ProfileDna } from '../../shared/types';
+import type { HubDatabase } from './sqlite-adapter';
+import { getVnDateParts } from '../../shared/date-vn';
+
+let schemaInitializedDbs = new WeakSet<HubDatabase>();
+let demoCheckedDbs = new WeakSet<HubDatabase>();
+
+export const DEFAULT_PROFILE_DNA: Omit<ProfileDna, 'updatedAt'> = {
+  climatePrefs: {
+    commuteMode: 'motorbike',
+    heatSensitivity: 'high_sweat',
+    preferWaterproofOuter: true
+  },
+  styleDna: {
+    archetype: 'minimalist',
+    favoriteColors: ['Đen', 'Xanh Navy', 'Trắng Kem', 'Xám Tro', 'Xanh Rêu'],
+    neverWear: ['Giày da lộn ngày mưa', 'Quần ống rộng quét đất', 'Áo nỉ dày mùa nóng']
+  },
+  contentDna: {
+    mainPlatform: 'youtube',
+    pillars: [
+      'Đời sống & Công việc thực tế tại Đà Nẵng',
+      'Đồ công nghệ & Tối ưu góc làm việc',
+      'Game & Giải trí chọn lọc sau giờ làm'
+    ],
+    tone: 'Chân thực, ngắn gọn, đi thẳng vào trải nghiệm thật (Document, Don’t Create)'
+  },
+  boundaries: {
+    deepWorkWindow: '08:30 - 11:30',
+    coolingTiersVnd: {
+      hours48Max: 500_000,
+      days7Max: 2_000_000,
+      days30Max: 10_000_000
+    }
+  },
+  aiModels: {
+    fastModel: 'gemini-3.5-flash-lite',
+    deepModel: 'gemini-3.8-flash',
+    fallbackModel: 'gemma-4-26b-a4b-it'
+  }
+};
+
+const SCHEMA_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    user_agent TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS auth_rate_limits (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    window_expires_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS profile_dna (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    climate_prefs_json TEXT NOT NULL CHECK (json_valid(climate_prefs_json)),
+    style_dna_json TEXT NOT NULL CHECK (json_valid(style_dna_json)),
+    content_dna_json TEXT NOT NULL CHECK (json_valid(content_dna_json)),
+    boundaries_json TEXT NOT NULL CHECK (json_valid(boundaries_json)),
+    ai_models_json TEXT NOT NULL CHECK (json_valid(ai_models_json)),
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS projects_wip (
+    id TEXT PRIMARY KEY,
+    domain TEXT NOT NULL CHECK (domain IN ('work', 'content', 'personal')),
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'paused', 'completed', 'archived')),
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TRIGGER IF NOT EXISTS trg_enforce_wip_limit_insert
+  BEFORE INSERT ON projects_wip
+  WHEN NEW.status = 'active'
+    AND (SELECT COUNT(*) FROM projects_wip WHERE status = 'active' AND id != NEW.id) >= 3
+  BEGIN
+    SELECT RAISE(ABORT, 'WIP_LIMIT_EXCEEDED: Tối đa 3 dự án đang mở cùng lúc');
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_enforce_wip_limit_update
+  BEFORE UPDATE OF status ON projects_wip
+  WHEN NEW.status = 'active' AND OLD.status != 'active'
+    AND (SELECT COUNT(*) FROM projects_wip WHERE status = 'active') >= 3
+  BEGIN
+    SELECT RAISE(ABORT, 'WIP_LIMIT_EXCEEDED: Tối đa 3 dự án đang mở cùng lúc');
+  END`,
+  `CREATE TABLE IF NOT EXISTS daily_mits (
+    id TEXT PRIMARY KEY,
+    date_vn TEXT NOT NULL,
+    slot INTEGER NOT NULL CHECK (slot IN (1, 2, 3)),
+    project_id TEXT REFERENCES projects_wip(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'done', 'skipped')),
+    completed_at TEXT,
+    UNIQUE (date_vn, slot)
+  )`,
+  `CREATE TABLE IF NOT EXISTS weekly_reviews (
+    week_vn TEXT PRIMARY KEY,
+    worked_well TEXT NOT NULL,
+    blocked_by TEXT NOT NULL,
+    change_one_thing TEXT NOT NULL,
+    energy_level INTEGER NOT NULL CHECK (energy_level BETWEEN 1 AND 5),
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS calendar_day_context (
+    id TEXT PRIMARY KEY,
+    date_vn TEXT NOT NULL,
+    event_uid TEXT NOT NULL,
+    time_slot TEXT NOT NULL,
+    private_title TEXT,
+    sanitized_category TEXT NOT NULL,
+    location_mode TEXT NOT NULL CHECK (location_mode IN ('indoor', 'outdoor', 'transit')),
+    formality TEXT NOT NULL CHECK (formality IN ('casual', 'smart_casual', 'formal', 'sporty')),
+    synced_at TEXT NOT NULL,
+    UNIQUE (date_vn, event_uid)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_calendar_date_vn ON calendar_day_context(date_vn)`,
+  `CREATE TABLE IF NOT EXISTS wardrobe_items (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('top', 'bottom', 'outerwear', 'shoes', 'onepiece', 'accessory')),
+    image_url TEXT NOT NULL,
+    image_file_id TEXT NOT NULL,
+    bg_removed INTEGER NOT NULL DEFAULT 1 CHECK (bg_removed IN (0, 1)),
+    color_primary TEXT NOT NULL,
+    material TEXT NOT NULL,
+    warmth_level INTEGER NOT NULL CHECK (warmth_level BETWEEN 1 AND 5),
+    water_safe INTEGER NOT NULL DEFAULT 0 CHECK (water_safe IN (0, 1)),
+    hem_clearance TEXT NOT NULL DEFAULT 'normal' CHECK (hem_clearance IN ('high', 'normal', 'floor_drag')),
+    formality INTEGER NOT NULL CHECK (formality BETWEEN 1 AND 5),
+    climate_modes_json TEXT NOT NULL CHECK (json_valid(climate_modes_json)),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    wash_until_date_vn TEXT,
+    wear_count INTEGER NOT NULL DEFAULT 0,
+    last_worn_date_vn TEXT,
+    price_tier TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_wardrobe_clean_lookup ON wardrobe_items(status, category, wash_until_date_vn)`,
+  `CREATE TABLE IF NOT EXISTS outfit_wear_logs (
+    id TEXT PRIMARY KEY,
+    date_vn TEXT NOT NULL,
+    climate_mode TEXT NOT NULL,
+    item_ids_json TEXT NOT NULL CHECK (json_valid(item_ids_json)),
+    source TEXT NOT NULL CHECK (source IN ('ai_pick', 'deterministic_fallback', 'manual')),
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS local_media_blobs (
+    file_id TEXT PRIMARY KEY,
+    mime_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS daily_briefings (
+    date_vn TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('ready', 'degraded_no_ai', 'stale', 'generating')),
+    climate_mode TEXT NOT NULL,
+    weather_json TEXT NOT NULL CHECK (json_valid(weather_json)),
+    calendar_hash TEXT NOT NULL,
+    outfit_picks_json TEXT NOT NULL CHECK (json_valid(outfit_picks_json)),
+    briefing_note_json TEXT NOT NULL CHECK (json_valid(briefing_note_json)),
+    conditional_cards_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(conditional_cards_json)),
+    locked_until TEXT,
+    generated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS system_job_runs (
+    job_name TEXT PRIMARY KEY,
+    last_run_at TEXT NOT NULL,
+    last_ok_at TEXT,
+    last_status TEXT NOT NULL,
+    duration_ms INTEGER,
+    error_msg TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS app_settings_kv (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL CHECK (json_valid(value_json)),
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_feedback_events (
+    id TEXT PRIMARY KEY,
+    domain TEXT NOT NULL CHECK (domain IN ('outfit', 'content', 'entertainment', 'briefing')),
+    target_ref_id TEXT,
+    vote INTEGER NOT NULL CHECK (vote IN (1, -1)),
+    reason_tag TEXT,
+    context_json TEXT NOT NULL CHECK (json_valid(context_json)),
+    distilled_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_undistilled ON ai_feedback_events(distilled_at, domain)`,
+  `CREATE TABLE IF NOT EXISTS learned_rules (
+    id TEXT PRIMARY KEY,
+    domain TEXT NOT NULL CHECK (domain IN ('outfit', 'content', 'entertainment', 'general')),
+    rule_text TEXT NOT NULL CHECK (length(rule_text) <= 240),
+    weight REAL NOT NULL DEFAULT 1.0 CHECK (weight BETWEEN 0.0 AND 1.0),
+    pinned_by_user INTEGER NOT NULL DEFAULT 0 CHECK (pinned_by_user IN (0, 1)),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    last_confirmed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS cooling_vault_items (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('clothing', 'figure_hobby', 'tech', 'game')),
+    price_vnd INTEGER NOT NULL CHECK (price_vnd >= 0),
+    source_url TEXT,
+    is_planned_need INTEGER NOT NULL DEFAULT 0 CHECK (is_planned_need IN (0, 1)),
+    cooling_days INTEGER NOT NULL DEFAULT 30,
+    unlock_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'cooling' CHECK (status IN ('cooling', 'ready_to_decide', 'dropped_saved', 'purchased')),
+    notes TEXT,
+    resolved_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cooling_status_unlock ON cooling_vault_items(status, unlock_at)`,
+  `CREATE TABLE IF NOT EXISTS maintenance_assets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('hvac_air', 'motorbike_car', 'tech', 'home')),
+    interval_days INTEGER NOT NULL CHECK (interval_days BETWEEN 7 AND 1095),
+    last_serviced_date_vn TEXT NOT NULL,
+    next_due_date_vn TEXT NOT NULL,
+    warranty_until_date_vn TEXT,
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_maintenance_due ON maintenance_assets(status, next_due_date_vn)`,
+  `CREATE TRIGGER IF NOT EXISTS trg_enforce_maintenance_limit_insert
+  BEFORE INSERT ON maintenance_assets
+  WHEN NEW.status = 'active'
+    AND (SELECT COUNT(*) FROM maintenance_assets WHERE status = 'active' AND id != NEW.id) >= 25
+  BEGIN
+    SELECT RAISE(ABORT, 'MAINTENANCE_LIMIT_EXCEEDED: Tối đa 25 thiết bị cốt lõi để tránh biến thành kiểm kê nhà cửa');
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_enforce_maintenance_limit_update
+  BEFORE UPDATE OF status ON maintenance_assets
+  WHEN NEW.status = 'active' AND OLD.status != 'active'
+    AND (SELECT COUNT(*) FROM maintenance_assets WHERE status = 'active') >= 25
+  BEGIN
+    SELECT RAISE(ABORT, 'MAINTENANCE_LIMIT_EXCEEDED: Tối đa 25 thiết bị cốt lõi');
+  END`,
+  `CREATE TABLE IF NOT EXISTS game_watchlist (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    steam_appid TEXT,
+    itad_uuid TEXT,
+    target_discount_pct INTEGER NOT NULL DEFAULT 50 CHECK (target_discount_pct BETWEEN 10 AND 95),
+    current_price_vnd INTEGER,
+    regular_price_vnd INTEGER,
+    discount_pct INTEGER NOT NULL DEFAULT 0,
+    historical_low_vnd INTEGER,
+    is_historical_low INTEGER NOT NULL DEFAULT 0 CHECK (is_historical_low IN (0, 1)),
+    store_url TEXT,
+    last_checked_at TEXT,
+    status TEXT NOT NULL DEFAULT 'watching' CHECK (status IN ('watching', 'purchased', 'dropped')),
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_game_watchlist_status ON game_watchlist(status, is_historical_low)`,
+  `CREATE TRIGGER IF NOT EXISTS trg_enforce_game_watchlist_limit_insert
+  BEFORE INSERT ON game_watchlist
+  WHEN NEW.status = 'watching'
+    AND (SELECT COUNT(*) FROM game_watchlist WHERE status = 'watching' AND id != NEW.id) >= 40
+  BEGIN
+    SELECT RAISE(ABORT, 'GAME_WATCHLIST_LIMIT_EXCEEDED: Tối đa 40 game trong danh sách theo dõi gọn');
+  END`,
+  `CREATE TABLE IF NOT EXISTS youtube_channels (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL UNIQUE,
+    channel_title TEXT NOT NULL,
+    niche_tag TEXT NOT NULL DEFAULT 'general',
+    etag TEXT,
+    last_synced_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TRIGGER IF NOT EXISTS trg_enforce_youtube_channels_limit_insert
+  BEFORE INSERT ON youtube_channels
+  WHEN (SELECT COUNT(*) FROM youtube_channels WHERE id != NEW.id) >= 20
+  BEGIN
+    SELECT RAISE(ABORT, 'YOUTUBE_CHANNEL_LIMIT_EXCEEDED: Tối đa 20 kênh mẫu RSS');
+  END`,
+  `CREATE TABLE IF NOT EXISTS youtube_pain_signals (
+    id TEXT PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    video_title TEXT NOT NULL,
+    video_url TEXT NOT NULL,
+    channel_title TEXT NOT NULL,
+    published_at TEXT NOT NULL,
+    pain_question TEXT,
+    hook_analysis_json TEXT CHECK (hook_analysis_json IS NULL OR json_valid(hook_analysis_json)),
+    created_at TEXT NOT NULL,
+    UNIQUE (video_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS content_bridge_ideas (
+    id TEXT PRIMARY KEY,
+    date_vn TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK (source_type IN ('outfit', 'mit', 'game', 'cooling_item', 'maintenance', 'youtube_signal', 'custom')),
+    source_ref_id TEXT,
+    source_summary TEXT NOT NULL,
+    pillar TEXT NOT NULL,
+    hooks_json TEXT NOT NULL CHECK (json_valid(hooks_json)),
+    outline_json TEXT NOT NULL CHECK (json_valid(outline_json)),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'copied_to_studio', 'archived')),
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_content_ideas_date ON content_bridge_ideas(date_vn, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS tracker_backups (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+    day_count INTEGER NOT NULL DEFAULT 0,
+    app_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  )`
+];
+
+export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Promise<void> {
+  const nowIso = new Date().toISOString();
+
+  if (!schemaInitializedDbs.has(db)) {
+    await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO profile_dna (
+          id, climate_prefs_json, style_dna_json, content_dna_json, boundaries_json, ai_models_json, updated_at
+        ) VALUES (1, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        JSON.stringify(DEFAULT_PROFILE_DNA.climatePrefs),
+        JSON.stringify(DEFAULT_PROFILE_DNA.styleDna),
+        JSON.stringify(DEFAULT_PROFILE_DNA.contentDna),
+        JSON.stringify(DEFAULT_PROFILE_DNA.boundaries),
+        JSON.stringify(DEFAULT_PROFILE_DNA.aiModels),
+        nowIso
+      )
+      .run();
+
+    schemaInitializedDbs.add(db);
+  }
+
+  if (seedDemo && !demoCheckedDbs.has(db)) {
+    demoCheckedDbs.add(db);
+    const [seededFlag, projectCount] = await Promise.all([
+      db
+        .prepare(`SELECT value_json FROM app_settings_kv WHERE key = 'initial_demo_seeded'`)
+        .first<{ value_json: string }>(),
+      db
+        .prepare(`SELECT COUNT(*) AS cnt FROM projects_wip`)
+        .first<{ cnt: number }>()
+    ]);
+
+    if (!seededFlag && (projectCount?.cnt ?? 0) === 0) {
+      const { dateVn } = getVnDateParts();
+      await db.batch([
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO projects_wip (id, domain, title, status, notes, created_at, updated_at)
+             VALUES (?, ?, ?, 'active', ?, ?, ?)`
+          )
+          .bind(
+            'proj-work-1',
+            'work',
+            'Hoàn thiện luồng công việc trọng tâm tháng này',
+            'Ưu tiên khung Deep Work 08:30-11:30',
+            nowIso,
+            nowIso
+          ),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO projects_wip (id, domain, title, status, notes, created_at, updated_at)
+             VALUES (?, ?, ?, 'active', ?, ?, ?)`
+          )
+          .bind(
+            'proj-content-1',
+            'content',
+            'Series vlog góc nhìn công nghệ & đời sống Đà Nẵng',
+            'Quay gọn bằng điện thoại, đẩy dàn ý sang Gemini Notebook',
+            nowIso,
+            nowIso
+          ),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO daily_mits (id, date_vn, slot, project_id, title, status)
+             VALUES (?, ?, 1, 'proj-work-1', ?, 'todo')`
+          )
+          .bind(`mit-${dateVn}-1`, dateVn, 'Tập trung 90 phút giải quyết đầu việc khó nhất buổi sáng'),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO daily_mits (id, date_vn, slot, project_id, title, status)
+             VALUES (?, ?, 2, 'proj-content-1', ?, 'todo')`
+          )
+          .bind(`mit-${dateVn}-2`, dateVn, 'Ghi nhanh 3 ý mở bài từ trải nghiệm thực tế hôm nay'),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO calendar_day_context
+             (id, date_vn, event_uid, time_slot, private_title, sanitized_category, location_mode, formality, synced_at)
+             VALUES (?, ?, 'demo-ev-1', '09:30-10:30', 'Họp đồng bộ dự án tuần', 'work_meeting', 'indoor', 'smart_casual', ?)`
+          )
+          .bind(`cal-${dateVn}-1`, dateVn, nowIso),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO calendar_day_context
+             (id, date_vn, event_uid, time_slot, private_title, sanitized_category, location_mode, formality, synced_at)
+             VALUES (?, ?, 'demo-ev-2', '17:30-18:30', 'Chạy xe ra phố / cà phê chiều', 'outdoor_errand', 'outdoor', 'casual', ?)`
+          )
+          .bind(`cal-${dateVn}-2`, dateVn, nowIso),
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO app_settings_kv (key, value_json, updated_at) VALUES ('initial_demo_seeded', 'true', ?)`
+          )
+          .bind(nowIso)
+      ]);
+    }
+  }
+}
+
+export function resetSchemaReadyFlagForTests(): void {
+  schemaInitializedDbs = new WeakSet<HubDatabase>();
+  demoCheckedDbs = new WeakSet<HubDatabase>();
+}
