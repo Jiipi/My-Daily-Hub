@@ -1,0 +1,696 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  CalendarPlus,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Flag,
+  FolderKanban,
+  GripVertical,
+  Inbox,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  Trash2,
+  CheckCircle2
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { DragDropProvider, useSortable } from '@/lib/dnd-adapter';
+import { api } from '@/lib/api';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/cn';
+import { getVnDateParts } from '../../../shared/date-vn';
+import type { PlannerTask, ProjectDomain, TaskPriority } from '../../../shared/types';
+import { MitBlock } from './MitBlock';
+import { QuickAddBar } from './QuickAddBar';
+import {
+  useCreateProject,
+  useDeleteProject,
+  useDeleteTask,
+  useProjects,
+  useReorderTasks,
+  useTasks,
+  useUpdateProject,
+  useUpdateTask
+} from './queries';
+
+type TasksTab = 'today' | 'inbox' | 'upcoming' | 'projects';
+
+const PRIORITY_META: Record<TaskPriority, { label: string; cls: string }> = {
+  0: { label: 'Thường', cls: 'text-ink-muted border-border' },
+  1: { label: 'P1', cls: 'text-ev-cobalt-fg bg-ev-cobalt-bg border-ev-cobalt-border' },
+  2: { label: 'P2', cls: 'text-status-warning-fg bg-status-warning-soft border-status-warning/30' },
+  3: { label: 'P3 · Gấp', cls: 'text-status-danger-fg bg-status-danger-soft border-status-danger/35' }
+};
+
+interface SortableTaskRowProps {
+  task: PlannerTask;
+  index: number;
+  projectTitle?: string;
+  todayVn: string;
+  onToggleDone: (task: PlannerTask) => void;
+  onSchedule: (task: PlannerTask, dateVn: string, startHHmm: string, endHHmm: string) => void;
+  onChangePriority: (task: PlannerTask, priority: TaskPriority) => void;
+  onRequestDelete: (task: PlannerTask) => void;
+}
+
+function SortableTaskRow({
+  task,
+  index,
+  projectTitle,
+  todayVn,
+  onToggleDone,
+  onSchedule,
+  onChangePriority,
+  onRequestDelete
+}: SortableTaskRowProps) {
+  const { ref, handleRef, isDragging } = useSortable({
+    id: task.id,
+    index
+  });
+
+  const [schedDate, setSchedDate] = useState(task.dueDateVn || todayVn);
+  const [schedStart, setSchedStart] = useState(task.scheduledStart?.slice(11, 16) || '09:00');
+  const [schedEnd, setSchedEnd] = useState(task.scheduledEnd?.slice(11, 16) || '10:00');
+  const [schedOpen, setSchedOpen] = useState(false);
+
+  const isDone = task.status === 'done';
+  const prio = PRIORITY_META[task.priority];
+
+  return (
+    <div
+      ref={ref}
+      data-testid={`task-row-${task.id}`}
+      className={cn(
+        'rounded-lg border border-border bg-surface px-3 py-2.5 flex items-center gap-2.5 transition-all duration-180',
+        isDragging && 'opacity-50 ring-2 ring-accent',
+        isDone && 'bg-surface-2/50'
+      )}
+    >
+      <button
+        ref={handleRef}
+        type="button"
+        aria-label={`Kéo sắp xếp ${task.title}`}
+        className="text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none"
+      >
+        <GripVertical className="size-4" />
+      </button>
+
+      <Checkbox
+        aria-label={`Hoàn thành việc ${task.title}`}
+        checked={isDone}
+        onCheckedChange={() => onToggleDone(task)}
+      />
+
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span
+            className={cn(
+              'text-sm font-medium transition-colors truncate',
+              isDone ? 'line-through text-ink-muted' : 'text-ink'
+            )}
+          >
+            {task.title}
+          </span>
+          {task.mitSlot && (
+            <Badge variant="secondary" className="text-[10px] font-mono h-5">
+              MIT #{task.mitSlot}
+            </Badge>
+          )}
+          {projectTitle && (
+            <Badge variant="outline" className="text-[10px] h-5">
+              {projectTitle}
+            </Badge>
+          )}
+        </div>
+        <div className="flex items-center gap-2.5 text-[11px] text-ink-muted font-mono mt-0.5 flex-wrap">
+          {task.dueDateVn && <span>{task.dueDateVn}</span>}
+          {task.scheduledStart && task.scheduledEnd && (
+            <span className="inline-flex items-center gap-1 text-accent">
+              <Clock className="size-3" />
+              {task.scheduledStart.slice(11, 16)}–{task.scheduledEnd.slice(11, 16)}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onChangePriority(task, (((task.priority + 1) % 4) as TaskPriority))}
+        title="Đổi mức ưu tiên"
+        aria-label={`Ưu tiên ${prio.label}, bấm để đổi`}
+        className={cn(
+          'rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer shrink-0',
+          prio.cls
+        )}
+      >
+        {task.priority === 0 ? <Flag className="size-3" /> : prio.label}
+      </button>
+
+      <Popover open={schedOpen} onOpenChange={setSchedOpen}>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`Xếp lịch cho ${task.title}`}
+              title="Xếp vào lịch"
+              className="size-8 rounded-md flex items-center justify-center text-ink-muted hover:text-accent hover:bg-accent-soft cursor-pointer shrink-0"
+            >
+              <CalendarPlus className="size-4" />
+            </button>
+          }
+        />
+        <PopoverContent className="w-64 space-y-3" align="end">
+          <p className="text-xs font-semibold text-ink">Xếp việc vào Lịch</p>
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <Label htmlFor={`sc-d-${task.id}`} className="text-xs">Ngày</Label>
+              <Input
+                id={`sc-d-${task.id}`}
+                type="date"
+                value={schedDate}
+                onChange={(e) => setSchedDate(e.target.value)}
+                className="font-mono h-8 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor={`sc-s-${task.id}`} className="text-xs">Từ</Label>
+                <Input
+                  id={`sc-s-${task.id}`}
+                  type="time"
+                  value={schedStart}
+                  onChange={(e) => setSchedStart(e.target.value)}
+                  className="font-mono h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor={`sc-e-${task.id}`} className="text-xs">Đến</Label>
+                <Input
+                  id={`sc-e-${task.id}`}
+                  type="time"
+                  value={schedEnd}
+                  onChange={(e) => setSchedEnd(e.target.value)}
+                  className="font-mono h-8 text-xs"
+                />
+              </div>
+            </div>
+            <Button
+              size="sm"
+              className="w-full"
+              onClick={() => {
+                onSchedule(task, schedDate, schedStart, schedEnd);
+                setSchedOpen(false);
+              }}
+            >
+              Lưu lịch
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+
+      <button
+        type="button"
+        onClick={() => onRequestDelete(task)}
+        aria-label={`Xóa việc ${task.title}`}
+        className="size-8 rounded-md flex items-center justify-center text-ink-muted hover:text-status-danger hover:bg-status-danger-soft cursor-pointer shrink-0"
+      >
+        <Trash2 className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+export function TasksPage() {
+  const todayVn = getVnDateParts().dateVn;
+  const [tab, setTab] = useState<TasksTab>('today');
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
+  const [showCompleted, setShowCompleted] = useState(false);
+
+  // Delayed 5s delete with Undo
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(new Set());
+  const deleteTimersRef = useRef<Map<string, number>>(new Map());
+
+  // New project form
+  const [projTitle, setProjTitle] = useState('');
+  const [projDomain, setProjDomain] = useState<ProjectDomain>('work');
+  const [projNotes, setProjNotes] = useState('');
+
+  const tasksQuery = useTasks();
+  const projectsQuery = useProjects();
+  const briefingQuery = useQuery({
+    queryKey: ['briefing', 'today'],
+    queryFn: () => api.getTodayBriefing()
+  });
+
+  const updateTask = useUpdateTask();
+  const deleteTask = useDeleteTask();
+  const reorderTasks = useReorderTasks();
+  const createProject = useCreateProject();
+  const updateProject = useUpdateProject();
+  const deleteProject = useDeleteProject();
+
+  const allTasks = useMemo(
+    () => (tasksQuery.data?.tasks ?? []).filter((t) => !pendingDeleteIds.has(t.id)),
+    [tasksQuery.data?.tasks, pendingDeleteIds]
+  );
+
+  const projects = projectsQuery.data?.projects ?? [];
+  const activeProjects = useMemo(
+    () => projects.filter((p) => p.status === 'active'),
+    [projects]
+  );
+  const projectMap = useMemo(
+    () => new Map(projects.map((p) => [p.id, p.title])),
+    [projects]
+  );
+
+  const filteredByTab = useMemo(() => {
+    const byPrio =
+      priorityFilter === 'all'
+        ? allTasks
+        : allTasks.filter((t) => t.priority === priorityFilter);
+
+    if (tab === 'inbox') {
+      return byPrio.filter((t) => !t.dueDateVn && !t.projectId && !t.scheduledStart);
+    }
+    if (tab === 'today') {
+      return byPrio.filter((t) => t.dueDateVn === todayVn || t.scheduledStart?.startsWith(todayVn));
+    }
+    if (tab === 'upcoming') {
+      return byPrio.filter((t) => Boolean(t.dueDateVn && t.dueDateVn > todayVn));
+    }
+    return byPrio;
+  }, [allTasks, priorityFilter, tab, todayVn]);
+
+  const todoTasks = useMemo(
+    () => filteredByTab.filter((t) => t.status === 'todo'),
+    [filteredByTab]
+  );
+  const doneTasks = useMemo(
+    () => filteredByTab.filter((t) => t.status === 'done'),
+    [filteredByTab]
+  );
+
+  const handleToggleDone = (task: PlannerTask) => {
+    const nextStatus = task.status === 'done' ? 'todo' : 'done';
+    updateTask.mutate({ id: task.id, payload: { status: nextStatus } });
+    if (nextStatus === 'done') {
+      toast.success(`Đã xong "${task.title}"`, {
+        action: {
+          label: 'Hoàn tác',
+          onClick: () => updateTask.mutate({ id: task.id, payload: { status: 'todo' } })
+        }
+      });
+    }
+  };
+
+  const handleRequestDelete = (task: PlannerTask) => {
+    setPendingDeleteIds((prev) => new Set(prev).add(task.id));
+    const timerId = window.setTimeout(() => {
+      deleteTimersRef.current.delete(task.id);
+      deleteTask.mutate(task.id);
+      setPendingDeleteIds((prev) => {
+        const next = new Set(prev);
+        next.delete(task.id);
+        return next;
+      });
+    }, 5000);
+    deleteTimersRef.current.set(task.id, timerId);
+
+    toast(`Đã xóa "${task.title}"`, {
+      duration: 5000,
+      action: {
+        label: 'Hoàn tác',
+        onClick: () => {
+          const existing = deleteTimersRef.current.get(task.id);
+          if (existing) {
+            window.clearTimeout(existing);
+            deleteTimersRef.current.delete(task.id);
+          }
+          setPendingDeleteIds((prev) => {
+            const next = new Set(prev);
+            next.delete(task.id);
+            return next;
+          });
+        }
+      }
+    });
+  };
+
+  const handleSchedule = (
+    task: PlannerTask,
+    dateVn: string,
+    startHHmm: string,
+    endHHmm: string
+  ) => {
+    updateTask.mutate({
+      id: task.id,
+      payload: {
+        dueDateVn: dateVn,
+        scheduledStart: `${dateVn}T${startHHmm}`,
+        scheduledEnd: `${dateVn}T${endHHmm}`
+      }
+    });
+    toast.success(`Đã xếp "${task.title}" vào ${dateVn} ${startHHmm}–${endHHmm}`);
+  };
+
+  const handleDragEnd = (event: {
+    canceled: boolean;
+    operation: {
+      source: { id: string | number } | null;
+      target: { id: string | number } | null;
+    };
+  }) => {
+    if (event.canceled) return;
+    const srcId = String(event.operation.source?.id ?? '');
+    const tgtId = String(event.operation.target?.id ?? '');
+    if (!srcId || !tgtId || srcId === tgtId) return;
+
+    const oldIdx = todoTasks.findIndex((t) => t.id === srcId);
+    const newIdx = todoTasks.findIndex((t) => t.id === tgtId);
+    if (oldIdx === -1 || newIdx === -1) return;
+
+    const reordered = todoTasks.slice();
+    const [moved] = reordered.splice(oldIdx, 1);
+    reordered.splice(newIdx, 0, moved);
+
+    reorderTasks.mutate(
+      reordered.map((t, i) => ({ id: t.id, sortOrder: (i + 1) * 100 }))
+    );
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projTitle.trim()) return;
+    await createProject.mutateAsync({
+      domain: projDomain,
+      title: projTitle.trim(),
+      notes: projNotes.trim()
+    });
+    setProjTitle('');
+    setProjNotes('');
+  };
+
+  return (
+    <div className="space-y-6">
+      <section className="space-y-1">
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
+          Việc &amp; Dự án
+        </h1>
+        <p className="text-sm text-ink-secondary">
+          Ghi nhanh bằng câu tự nhiên, chốt 1–3 MITs mỗi ngày và giữ cứng tối đa 3 dự án mở cùng lúc.
+        </p>
+      </section>
+
+      <QuickAddBar defaultDueDateVn={tab === 'today' ? todayVn : null} />
+
+      <Tabs value={tab} onValueChange={(v) => setTab(v as TasksTab)}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <TabsList>
+            <TabsTrigger value="today">Hôm nay</TabsTrigger>
+            <TabsTrigger value="inbox">Hộp thư</TabsTrigger>
+            <TabsTrigger value="upcoming">Sắp tới</TabsTrigger>
+            <TabsTrigger value="projects">Dự án ({activeProjects.length}/3)</TabsTrigger>
+          </TabsList>
+
+          {tab !== 'projects' && (
+            <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Lọc ưu tiên">
+              {(['all', 3, 2, 1, 0] as const).map((p) => (
+                <button
+                  key={String(p)}
+                  type="button"
+                  onClick={() => setPriorityFilter(p)}
+                  aria-pressed={priorityFilter === p}
+                  className={cn(
+                    'rounded-md border px-2.5 h-8 text-xs font-medium transition-colors cursor-pointer',
+                    priorityFilter === p
+                      ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                      : 'border-border bg-surface text-ink-muted hover:text-ink'
+                  )}
+                >
+                  {p === 'all' ? 'Tất cả' : p === 0 ? 'Thường' : `P${p}`}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Today, Inbox, Upcoming share the draggable list */}
+        {(['today', 'inbox', 'upcoming'] as const).map((tKey) => (
+          <TabsContent key={tKey} value={tKey} className="pt-4 space-y-5">
+            {tKey === 'today' && (
+              <MitBlock
+                mits={briefingQuery.data?.mits ?? []}
+                tasks={allTasks}
+                activeProjects={activeProjects}
+              />
+            )}
+
+            {tasksQuery.isLoading ? (
+              <div className="space-y-2.5">
+                <Skeleton className="h-14 w-full rounded-lg" />
+                <Skeleton className="h-14 w-full rounded-lg" />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {todoTasks.length === 0 ? (
+                  <Card>
+                    <CardContent className="py-10 flex flex-col items-center text-center gap-2">
+                      <Inbox className="size-8 text-ink-muted" />
+                      <p className="text-sm font-semibold text-ink">
+                        {tKey === 'today'
+                          ? 'Không còn việc nào tồn đọng hôm nay'
+                          : tKey === 'inbox'
+                            ? 'Hộp thư đang gọn gàng'
+                            : 'Chưa có việc sắp tới nào'}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        Gõ trực tiếp vào ô phía trên, ví dụ &ldquo;mai 9h họp&rdquo; hoặc &ldquo;15/12 nộp CV&rdquo;.
+                      </p>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <DragDropProvider onDragEnd={handleDragEnd}>
+                    <div className="space-y-2">
+                      {todoTasks.map((task, idx) => (
+                        <SortableTaskRow
+                          key={task.id}
+                          task={task}
+                          index={idx}
+                          projectTitle={task.projectId ? projectMap.get(task.projectId) : undefined}
+                          todayVn={todayVn}
+                          onToggleDone={handleToggleDone}
+                          onSchedule={handleSchedule}
+                          onChangePriority={(t, p) =>
+                            updateTask.mutate({ id: t.id, payload: { priority: p } })
+                          }
+                          onRequestDelete={handleRequestDelete}
+                        />
+                      ))}
+                    </div>
+                  </DragDropProvider>
+                )}
+
+                {doneTasks.length > 0 && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCompleted((s) => !s)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink py-1 cursor-pointer"
+                    >
+                      {showCompleted ? (
+                        <ChevronDown className="size-3.5" />
+                      ) : (
+                        <ChevronRight className="size-3.5" />
+                      )}
+                      <span>Đã hoàn thành ({doneTasks.length})</span>
+                    </button>
+                    {showCompleted && (
+                      <div className="space-y-2 mt-2">
+                        {doneTasks.map((task, idx) => (
+                          <SortableTaskRow
+                            key={task.id}
+                            task={task}
+                            index={idx}
+                            projectTitle={
+                              task.projectId ? projectMap.get(task.projectId) : undefined
+                            }
+                            todayVn={todayVn}
+                            onToggleDone={handleToggleDone}
+                            onSchedule={handleSchedule}
+                            onChangePriority={(t, p) =>
+                              updateTask.mutate({ id: t.id, payload: { priority: p } })
+                            }
+                            onRequestDelete={handleRequestDelete}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </TabsContent>
+        ))}
+
+        {/* Projects WIP <= 3 */}
+        <TabsContent value="projects" className="pt-4 space-y-5">
+          <div className="grid gap-4 lg:grid-cols-12">
+            <Card className="lg:col-span-5">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <FolderKanban className="size-4 text-accent" />
+                  <span>Mở dự án mới (Khóa WIP {activeProjects.length}/3)</span>
+                </CardTitle>
+                <CardDescription>
+                  Cơ sở dữ liệu khóa cứng tối đa 3 dự án đang chạy cùng lúc để tránh dàn trải.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleCreateProject} className="space-y-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="proj-title">Tên dự án</Label>
+                    <Input
+                      id="proj-title"
+                      value={projTitle}
+                      onChange={(e) => setProjTitle(e.target.value)}
+                      placeholder="Ví dụ: Hoàn thiện portfolio IT Sài Gòn"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="proj-domain">Mảng</Label>
+                    <select
+                      id="proj-domain"
+                      value={projDomain}
+                      onChange={(e) => setProjDomain(e.target.value as ProjectDomain)}
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
+                    >
+                      <option value="work">Công việc / IT</option>
+                      <option value="content">Sáng tạo nội dung</option>
+                      <option value="personal">Cá nhân</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="proj-notes">Ghi chú mục tiêu</Label>
+                    <Input
+                      id="proj-notes"
+                      value={projNotes}
+                      onChange={(e) => setProjNotes(e.target.value)}
+                      placeholder="Kết quả đầu ra rõ ràng…"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={createProject.isPending || !projTitle.trim()}
+                  >
+                    <Plus className="size-4" />
+                    <span>Thêm dự án</span>
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <div className="lg:col-span-7 space-y-3">
+              {projects.length === 0 ? (
+                <Card>
+                  <CardContent className="py-10 text-center text-sm text-ink-muted">
+                    Chưa có dự án nào. Tạo tối đa 3 dự án trọng tâm bên cạnh.
+                  </CardContent>
+                </Card>
+              ) : (
+                projects.map((p) => (
+                  <Card key={p.id}>
+                    <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-ink">{p.title}</span>
+                          <Badge
+                            variant={p.status === 'active' ? 'default' : 'secondary'}
+                            className="text-[11px]"
+                          >
+                            {p.status === 'active'
+                              ? 'Đang chạy'
+                              : p.status === 'paused'
+                                ? 'Tạm dừng'
+                                : p.status === 'completed'
+                                  ? 'Hoàn thành'
+                                  : 'Lưu trữ'}
+                          </Badge>
+                          <Badge variant="outline" className="text-[11px]">
+                            {p.domain === 'work'
+                              ? 'Công việc'
+                              : p.domain === 'content'
+                                ? 'Nội dung'
+                                : 'Cá nhân'}
+                          </Badge>
+                        </div>
+                        {p.notes && <p className="text-xs text-ink-muted">{p.notes}</p>}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {p.status === 'active' ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              updateProject.mutate({ id: p.id, payload: { status: 'paused' } })
+                            }
+                          >
+                            <PauseCircle className="size-3.5" />
+                            <span>Tạm dừng</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              updateProject.mutate({ id: p.id, payload: { status: 'active' } })
+                            }
+                          >
+                            <PlayCircle className="size-3.5" />
+                            <span>Mở lại</span>
+                          </Button>
+                        )}
+                        {p.status !== 'completed' && (
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            onClick={() =>
+                              updateProject.mutate({ id: p.id, payload: { status: 'completed' } })
+                            }
+                          >
+                            <CheckCircle2 className="size-3.5" />
+                            <span>Xong</span>
+                          </Button>
+                        )}
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          onClick={() => deleteProject.mutate(p.id)}
+                          aria-label={`Xóa dự án ${p.title}`}
+                        >
+                          <Trash2 className="size-3.5 text-status-danger" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
