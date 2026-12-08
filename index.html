@@ -1,266 +1,39 @@
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#00463c">
-<meta name="description" content="Lộ trình 90 ngày kết hợp Daily Hub Đà Nẵng: theo dõi ngày Grab/tự do, ứng tuyển CV, phối đồ thời tiết, sáng tạo nội dung & săn deal">
-<title>Lộ trình 90 ngày · Daily Hub</title>
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="/icon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/tracker/style.css">
-</head>
-<body>
-<header class="top"><div class="wrap topin"><b class="brand">Lộ trình 90 ngày</b><div class="top-actions"><a class="hubpill" href="/hub" title="Mở Daily Hub: Tủ đồ, Sáng tạo & Săn deal">Daily Hub ↗</a><a class="syncchip" id="sync-chip" href="#khac">Đang mở…</a></div></div></header>
-<nav class="tabs" aria-label="Các mục"><div class="wrap">
-<a href="#hom-nay" data-v="hom-nay">Hôm nay</a><a href="#tuan" data-v="tuan">Tuần</a><a href="#muc-tieu" data-v="muc-tieu">Mục tiêu</a><a href="#cv" data-v="cv">CV</a><a href="/hub" data-v="hub">Hub</a><a href="#khac" data-v="khac">Khác</a>
-</div></nav>
-<main>
-
-<!-- HÔM NAY -->
-<section class="view" id="v-hom-nay">
-<div class="hero"><div class="wrap">
-<div class="dhead">
-<button type="button" class="ghost" id="d-prev" aria-label="Ngày trước">‹</button>
-<div class="dtitle"><h1 id="d-title">Hôm nay</h1><p id="d-label"></p></div>
-<button type="button" class="ghost" id="d-next" aria-label="Ngày sau">›</button>
-</div>
-<button type="button" class="back" id="d-today" hidden>Quay về hôm nay</button>
-<div class="seg" role="group" aria-label="Loại ngày"><button type="button" data-type="grab" aria-pressed="false">Chạy Grab</button><button type="button" data-type="free" aria-pressed="false">Ngày tự do</button></div>
-<div class="stat">
-<p class="stat-k" id="st-big">Chưa tính</p>
-<p class="stat-t" id="st-text"></p>
-<div id="st-meter"></div>
-</div>
-<p class="nowline" id="now-line" hidden></p>
-<a class="kpis" href="#tuan"><span class="sr">Mở tab Tuần:</span>
-<span><b id="k-streak">0</b><small>ngày liên tiếp</small></span>
-<span><b><span id="k-it">0</span><i id="k-it-t">/9</i></b><small>giờ IT tuần này</small></span>
-<span><b><span id="k-ct">0</span><i id="k-ct-t">/8</i></b><small>content tuần này</small></span>
-</a>
-</div></div>
-
-<div class="wrap">
-<div class="cols">
-<div class="card">
-<h2>Tick trong ngày</h2>
-<div class="row"><label class="tog"><input type="checkbox" id="f-wake"><span><span id="l-wake">Dậy trước 7:30</span><small id="l-wake-s"></small></span></label></div>
-
-<h3 class="grp">IT</h3>
-<div class="row" data-only="free"><span class="lab">Giờ IT<small>Sáng 8:30–11:30</small></span><div class="step" data-k="deep" data-s="0.5" data-max="12"><button type="button" data-v="-1" aria-label="Bớt 30 phút IT">−</button><output id="o-deep"></output><button type="button" data-v="1" aria-label="Thêm 30 phút IT">+</button></div></div>
-<div class="row" data-only="free"><span class="lab">Commit</span><div class="step" data-k="commit" data-s="1" data-max="50"><button type="button" data-v="-1" aria-label="Bớt 1 commit">−</button><output id="o-commit"></output><button type="button" data-v="1" aria-label="Thêm 1 commit">+</button></div></div>
-<div class="row"><span class="lab"><span id="o-cvl">CV gửi hôm nay</span>: <b id="o-cvn">0</b><small id="o-cvlist"></small></span><button type="button" id="q-open" aria-expanded="false" aria-controls="qcv">+ Ghi CV</button></div>
-<form class="qcv" id="qcv" hidden novalidate>
-<div class="qgrid"><div><label class="f" for="q-co">Công ty</label><input type="text" id="q-co" autocomplete="off" enterkeyhint="done"></div><div><label class="f" for="q-track">Hướng</label><select id="q-track"></select></div></div>
-<div class="btns"><button type="submit" class="pri">Lưu CV</button><button type="button" id="q-cancel">Huỷ</button></div>
-<p class="err" id="q-err" role="alert"></p>
-</form>
-
-<h3 class="grp">Content</h3>
-<div class="row" data-only="free"><span class="lab">Giờ làm content<small>Dựng, quay, cắt short</small></span><div class="step" data-k="content" data-s="0.5" data-max="14"><button type="button" data-v="-1" aria-label="Bớt 30 phút content">−</button><output id="o-content"></output><button type="button" data-v="1" aria-label="Thêm 30 phút content">+</button></div></div>
-<div class="row" data-only="free"><label class="tog"><input type="checkbox" id="f-stream"><span>Đã stream<small id="l-stream-s">Đúng lịch cố định</small></span></label></div>
-<div class="row"><span class="lab">Video dài đã đăng</span><div class="step" data-k="vlong" data-s="1" data-max="5"><button type="button" data-v="-1" aria-label="Bớt 1 video dài">−</button><output id="o-vlong"></output><button type="button" data-v="1" aria-label="Thêm 1 video dài">+</button></div></div>
-<div class="row"><span class="lab">Short đã đăng<small>Đăng chéo YouTube, TikTok, FB tính là 1</small></span><div class="step" data-k="vshort" data-s="1" data-max="10"><button type="button" data-v="-1" aria-label="Bớt 1 short">−</button><output id="o-vshort"></output><button type="button" data-v="1" aria-label="Thêm 1 short">+</button></div></div>
-<div class="row" data-only="grab"><label class="tog"><input type="checkbox" id="f-photo"><span>Chụp 1 tấm ảnh<small>Lúc dừng chờ khách</small></span></label></div>
-
-<h3 class="grp">Ngôn ngữ</h3>
-<div class="row"><label class="tog"><input type="checkbox" id="f-lang"><span><span id="l-lang">20 phút tiếng Anh</span><small>Cứ 2 buổi Anh thì 1 buổi Nhật</small></span></label></div>
-
-<h3 class="grp">Sức khỏe và tiền</h3>
-<div class="row" data-only="free"><label class="tog"><input type="checkbox" id="f-gym"><span>Gym<small>3 buổi mỗi tuần</small></span></label></div>
-<div class="row"><label class="lab" for="f-money">Để dành hôm nay<small id="money-note"></small></label><span class="unit"><input type="text" class="num" id="f-money" inputmode="numeric" autocomplete="off"><span aria-hidden="true">nghìn</span></span></div>
-<div class="row"><label class="tog"><input type="checkbox" id="f-sleep"><span><span id="l-sleep">Lên giường trước 23:30</span><small id="l-sleep-s"></small></span></label></div>
-</div>
-
-<div class="card">
-<h2>Việc chính tuần này</h2>
-<p class="hint" id="cw-hint"></p>
-<div id="cw-tasks"></div>
-</div>
-
-<div class="card hub-card" id="hub-widget">
-<div class="hub-head">
-  <div>
-    <h2>Daily Hub · Đà Nẵng</h2>
-    <p class="hint" id="hub-w-meta">Đang tải thời tiết Đà Nẵng…</p>
-  </div>
-  <span class="hub-badge" id="hub-w-temp">--°C</span>
-</div>
-<p class="hub-summary" id="hub-w-summary"></p>
-<div class="hub-extra" id="hub-w-extra" hidden></div>
-<div class="hub-links">
-  <a class="btn pri" href="/hub">Bản tin &amp; Tủ đồ</a>
-  <a class="btn" href="/hub#content">Sáng tạo &amp; Hook</a>
-  <a class="btn" href="/hub#wealth">Ví tiền &amp; Săn deal</a>
-</div>
-</div>
-
-<div class="card">
-<h2>Lịch cả ngày</h2>
-<p class="hint" id="pl-hint">Mốc "cứng" thì giữ đúng giờ, phần còn lại xê dịch được.</p>
-<ul class="sched" id="plan"></ul>
-</div>
-
-<div class="card">
-<h2>Review cuối ngày</h2>
-<p class="hint" id="rv-hint">Viết 1 dòng cho mỗi ô trước khi ngủ.</p>
-<label class="f" for="f-r1">Hôm nay làm được gì</label><textarea id="f-r1" rows="2" placeholder="Ví dụ: viết xong README, gửi 2 CV"></textarea>
-<div data-only="free">
-<label class="f" for="f-r2">Vướng ở đâu</label><textarea id="f-r2" rows="2" placeholder="Ví dụ: Docker build lỗi thư viện torch"></textarea>
-<label class="f" for="f-r3">Sáng mai làm gì đầu tiên</label><textarea id="f-r3" rows="2" placeholder="Ví dụ: sửa Dockerfile, rồi viết test API"></textarea>
-</div>
-</div>
-</div>
-<p class="banner" id="login-banner" hidden>Chưa đăng nhập nên dữ liệu chỉ nằm trên máy này. <a href="#khac">Đăng nhập để đồng bộ</a></p>
-</div>
-</section>
-
-<!-- TUẦN -->
-<section class="view" id="v-tuan" hidden><div class="wrap pad">
-<div class="vhead"><button type="button" class="nb" id="w-prev" aria-label="Tuần trước">‹</button><div><h1 id="w-title">Tuần 1</h1><p class="sub" id="w-sub"></p></div><button type="button" class="nb" id="w-next" aria-label="Tuần sau">›</button></div>
-<div class="strip" id="w-strip"></div>
-<p class="callout" id="w-tip"></p>
-<div class="card" id="w-rows"></div>
-<p class="hint">Bấm một ngày ở trên để mở ngày đó.</p>
-</div></section>
-
-<!-- MỤC TIÊU -->
-<section class="view" id="v-muc-tieu" hidden>
-<div class="hero"><div class="wrap">
-<h1>Mục tiêu</h1>
-<p class="lead"><b>Xương sống:</b> sau Tết có việc IT ở Sài Gòn, kênh vẫn lên đều mỗi tuần. Dài hạn: IT là thu nhập ổn định để theo đam mê content, và content dần có thêm chủ đề công nghệ.</p>
-<p class="gl">90 ngày, từ 08/12 đến 07/03. Mỗi cột là một tuần, mỗi ô là một ngày. Bấm ô để mở ngày đó.</p>
-<div class="grid" id="grid"></div>
-<div class="phase"><span></span><div style="grid-column:2/6">Nền móng</div><div style="grid-column:6/10">Tăng tốc</div><div style="grid-column:10/15">Tết, Sài Gòn</div></div>
-<div class="legend"><span><i class="lg full"></i>Ngày đủ</span><span><i class="lg min"></i>Giữ chuỗi</span><span><i class="lg miss"></i>Bỏ lỡ</span><span><i class="lg fut"></i>Chưa tới</span></div>
-</div></div>
-<div class="wrap pad">
-<h2>Tiết kiệm</h2>
-<div class="card">
-<div id="funds"></div>
-<p class="sum" id="m-sum"></p>
-<details class="edit" id="m-edit"><summary>Sửa mục tiêu và tiền đã có</summary>
-<p class="hint">Nhập theo triệu đồng. Tiền ở ô "Để dành hôm nay" tự đổ vào quỹ đầu tiên chưa đủ, đầy thì tràn sang quỹ sau.</p>
-<div id="fund-in"></div>
-<label class="f" for="m-start">Tiền đã có trước khi dùng web (triệu đồng)</label>
-<input type="number" class="num wide-in" id="m-start" inputmode="decimal" min="0" step="0.1">
-</details>
-</div>
-<h2 class="h2s">Mục tiêu theo giai đoạn</h2>
-<p class="hint">Đo bằng việc mình làm được (số buổi stream, số CV), không đo bằng lượt xem.</p>
-<details class="wk" data-p="1"><summary><b>Trước Tết</b><span class="sub">08/12 → 05/02</span></summary><div class="body"><dl class="goals">
-<dt>IT</dt><dd>Dự án lá cây chạy online. CV tiếng Việt và tiếng Anh. Khoảng 30 CV gửi.</dd>
-<dt>Content</dt><dd>3 buổi stream mỗi tuần đúng lịch. 2 video dài và 3 short mỗi tuần. Mở TikTok và FB, đăng chéo short.</dd>
-<dt>Ngôn ngữ</dt><dd>Giới thiệu bản thân và kể dự án bằng tiếng Anh trong 2 phút. Thuộc Hiragana và Katakana.</dd>
-<dt>Sức khỏe, phong cách</dt><dd>Gym 3 buổi mỗi tuần. Ngủ đúng giờ 5/7 ngày. Một bộ đồ đi phỏng vấn và cắt tóc mới trước tuần 8.</dd>
-<dt>Tiền</dt><dd>Đủ Quỹ xuống Sài Gòn: tiền cọc phòng và 2 tháng tiền sống.</dd>
-</dl></div></details>
-<details class="wk" data-p="2"><summary><b>3 tháng đầu ở Sài Gòn</b><span class="sub">Sau Tết → 06/2027</span></summary><div class="body"><dl class="goals">
-<dt>IT</dt><dd>Có việc IT, tận dụng mùa tuyển dụng sau Tết. Mốc phụ: ít nhất 3 công ty mời phỏng vấn trước 07/03.</dd>
-<dt>Content</dt><dd>Vlog "xuống Sài Gòn" quay bằng điện thoại. Video đầu tiên kể về dự án IT. Thử một game mới ngoài Genshin.</dd>
-<dt>Ngôn ngữ</dt><dd>Phỏng vấn tiếng Anh trôi chảy. Có vốn từ tiếng Nhật N5 cơ bản.</dd>
-<dt>Sức khỏe, phong cách</dt><dd>Có lịch gym ở Sài Gòn. Mỗi tháng một nâng cấp nhỏ về đồ hoặc ngoại hình.</dd>
-<dt>Tiền</dt><dd>Bắt đầu để dành quỹ PC.</dd>
-</dl></div></details>
-<details class="wk" data-p="3"><summary><b>Năm 2027</b><span class="sub">Nửa cuối năm</span></summary><div class="body"><dl class="goals">
-<dt>IT</dt><dd>Lên chính thức, chọn hướng đi sâu.</dd>
-<dt>Content</dt><dd>Vlog quay bằng máy quay. Series IT và công nghệ.</dd>
-<dt>Ngôn ngữ</dt><dd>Chọn kỳ thi N5, sớm nhất 12/2027, khi đã tăng lên 30 phút tiếng Nhật mỗi ngày.</dd>
-<dt>Tiền</dt><dd>PC mới vào giữa năm, xe côn vào cuối năm.</dd>
-</dl></div></details>
-
-<h2 class="h2s">Việc từng tuần</h2>
-<p class="hint">Tuần đang ở được mở sẵn. Việc tick ở đây cũng hiện ở tab Hôm nay.</p>
-<div id="road"></div>
-</div>
-</section>
-
-<!-- CV -->
-<section class="view" id="v-cv" hidden><div class="wrap pad">
-<h1>Nhật ký ứng tuyển</h1>
-<p class="sub">Gửi CV nào ghi ngay CV đó, gắn đúng hướng. Cuối tuần 8 xem hướng nào phản hồi tốt nhất để dồn sức.</p>
-<div class="cvl">
-<form class="card cv-form" id="aform" novalidate>
-<h2>Ghi một CV vừa gửi</h2>
-<div class="aform">
-<div><label class="f" for="a-co">Công ty</label><input type="text" id="a-co" autocomplete="off"></div>
-<div><label class="f" for="a-role">Vị trí</label><input type="text" id="a-role" autocomplete="off" placeholder="Ví dụ: Backend Intern"></div>
-<div><label class="f" for="a-track">Hướng</label><select id="a-track"></select></div>
-<div><label class="f" for="a-date">Ngày gửi</label><input type="date" id="a-date"></div>
-</div>
-<button type="submit" class="pri wide">Lưu CV</button>
-<p class="err" id="a-err" role="alert"></p>
-</form>
-<div class="cv-list"><h2>Đã gửi <span class="sub" id="a-count"></span></h2>
-<p class="hint">Có tin trả lời thì đổi trạng thái ngay trong danh sách.</p>
-<div class="scroll"><table class="stack" id="a-table"><thead><tr><th>Ngày</th><th>Công ty</th><th>Vị trí</th><th>Hướng</th><th>Trạng thái</th><th><span class="sr">Xoá</span></th></tr></thead><tbody></tbody></table></div></div>
-<div class="card cv-stats"><h2>Hướng nào đang được phản hồi</h2><div id="a-stats"></div><p class="hint" id="a-hint"></p></div>
-</div>
-</div></section>
-
-<!-- KHÁC -->
-<section class="view" id="v-khac" hidden><div class="wrap pad">
-<h1>Cài đặt và quy tắc</h1>
-<div class="cols2">
-<div class="card" id="sync-card">
-<h2>Đồng bộ Supabase</h2>
-<p class="sub" id="sync-msg">Đang kiểm tra…</p>
-<div id="auth-off" hidden><p class="hint">Chưa có cấu hình Supabase trên máy chủ, dữ liệu chỉ lưu trên máy này.</p></div>
-<form id="auth-in" hidden novalidate>
-<label class="f" for="u-email">Email</label><input type="email" id="u-email" autocomplete="email" inputmode="email">
-<label class="f" for="u-pass">Mật khẩu (từ 6 ký tự)</label><input type="password" id="u-pass" autocomplete="current-password">
-<div class="btns"><button type="submit" class="pri" id="u-login">Đăng nhập</button><button type="button" id="u-signup">Tạo tài khoản lần đầu</button></div>
-<p class="err" id="u-err" role="alert"></p>
-</form>
-<div id="auth-on" hidden>
-<p>Tài khoản: <b id="u-who"></b></p>
-<div class="btns"><button type="button" id="u-sync">Đồng bộ ngay</button><button type="button" id="u-out">Đăng xuất</button></div>
-</div>
-
-<h2 class="h2s">Sao lưu dự phòng lên SQLite VPS</h2>
-<p class="hint" id="vps-backup-info">Lưu trực tiếp toàn bộ dữ liệu Lộ trình 90 ngày vào máy chủ <code>hub.tranngochung.id.vn</code> (bảo vệ bằng mã PIN của Daily Hub).</p>
-<div class="btns">
-  <button type="button" class="pri" id="vps-save">Lưu bản sao lên VPS</button>
-  <button type="button" id="vps-restore">Khôi phục từ VPS</button>
-  <a class="btn" href="/hub" id="vps-unlock-link" hidden>Mở khóa PIN ở Daily Hub</a>
-</div>
-<p class="hint" id="vps-backup-msg" role="status"></p>
-
-<h2 class="h2s">Sao lưu ra file</h2>
-<p class="hint">Tải toàn bộ dữ liệu về file JSON, hoặc nhập lại. Nhập sẽ ghi đè những ngày trùng.</p>
-<div class="btns"><button type="button" id="x-export">Tải file sao lưu</button><label class="btn" for="x-import">Nhập từ file</label><input type="file" id="x-import" accept="application/json,.json" hidden></div>
-<p class="hint" id="x-msg" role="status"></p>
-</div>
-<div class="card">
-<h2>Ngày chạy Grab cả ngày</h2>
-<p class="hint">Đổi khi lịch chạy thay đổi, ví dụ sau khi xuống Sài Gòn. Áp dụng từ hôm nay, những ngày đã qua giữ nguyên. Muốn đổi riêng một ngày thì chọn "Chạy Grab" hoặc "Ngày tự do" ở đầu tab Hôm nay.</p>
-<div class="dpick" id="gd-pick"></div>
-<h2 class="h2s">Tuần mẫu</h2>
-<p class="hint">Tự đổi theo các ngày chọn ở trên. Ngày tự do nào cũng có stream buổi tối.</p>
-<ul class="sched" id="wk-plan"></ul>
-<h2 class="h2s">Luật giữ nhịp</h2>
-<ul class="rules">
-<li><b>4 mốc cứng:</b> giờ dậy, IT 8:30–11:30 ngày tự do, stream đúng lịch, giờ lên giường. Còn lại xê dịch được.</li>
-<li><b>Ngày đủ:</b> ngày tự do có 3 giờ IT và 2 giờ content. Ngày Grab có 20 phút ngôn ngữ cộng 1 CV hoặc 1 video đã đăng (short hay video dài đều được).</li>
-<li><b>Giữ chuỗi:</b> ngày tự do cần 30 phút IT cộng 1 commit hoặc 1 CV. Ngày Grab chỉ cần 1 trong 3 việc: ngôn ngữ, CV, đăng video. Web tự tính.</li>
-<li><b>Chiều thứ sáu là ô mở:</b> làm content, thử thứ mới (chụp ảnh, phối đồ, game mới) hoặc nghỉ hẳn.</li>
-<li><b>Thêm 1 thì bớt 1:</b> muốn biến thứ mới thành việc cố định thì bớt một việc khác. Chốt ở review tháng, cuối tuần 4, 8 và 12.</li>
-<li><b>Ngày tâm trạng xuống:</b> chỉ cần giữ chuỗi, ra ngoài vận động 20 phút, nhắn cho một người bạn. Không thức khuya để bù.</li>
-<li><b>Sáng thứ hai:</b> 15 phút mở tab Tuần, sửa đúng một chỉ số thấp nhất.</li>
-<li><b>Tuần Tết (tuần 9):</b> chỉ cần giữ chuỗi.</li>
-<li><b>Khi Quỹ Sài Gòn đủ:</b> cân nhắc bớt 1 ngày Grab để thành ngày IT.</li>
-</ul>
-</div>
-</div>
-</div></section>
-</main>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="/config.js"></script>
-<script src="/tracker/app.js"></script>
-<script src="/tracker/hub-bridge.js"></script>
-</body>
+<!doctype html>
+<html lang="vi" data-accent="cobalt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf8f4" />
+    <meta
+      name="description"
+      content="Nhịp — Không gian điều phối ngày điềm tĩnh: Lịch, Việc, Thói quen, Lộ trình 90 ngày và Đời sống Đà Nẵng"
+    />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>Nhịp · My Daily Hub</title>
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var theme = localStorage.getItem('nhip:theme') || 'system';
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = theme === 'dark' || (theme === 'system' && prefersDark);
+          if (isDark) root.classList.add('dark');
+          else root.classList.remove('dark');
+          var accent = localStorage.getItem('nhip:accent') || 'cobalt';
+          root.setAttribute('data-accent', accent);
+          var rm = localStorage.getItem('nhip:reduced-motion') || 'system';
+          if (rm === 'always') root.setAttribute('data-reduced-motion', 'true');
+          else root.removeAttribute('data-reduced-motion');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#181a20' : '#faf8f4');
+        } catch (_e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/client/main.tsx"></script>
+  </body>
 </html>
