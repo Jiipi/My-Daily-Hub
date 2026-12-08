@@ -1,0 +1,187 @@
+import { startTransition, useCallback, useEffect, useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router';
+import { CommandPalette } from './CommandPalette';
+import { Header } from './Header';
+import { MobileTabBar } from './MobileTabBar';
+import { QuickCaptureSheet, type QuickCaptureTab, type SharePrefill } from './QuickCaptureSheet';
+import { Sidebar } from './Sidebar';
+import { ViewTransitionBoundary } from './ViewTransitionBoundary';
+
+const LS_SIDEBAR = 'nhip:sidebar-collapsed';
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"]'));
+}
+
+function extractSharePrefill(search: string): SharePrefill | null {
+  const params = new URLSearchParams(search);
+  const sTitle = params.get('share_title') || '';
+  const sText = params.get('share_text') || '';
+  const sUrl = params.get('share_url') || '';
+  if (!sTitle && !sText && !sUrl) return null;
+  const urlMatch = (sUrl || sText).match(/https?:\/\/[^\s]+/);
+  const cleanUrl = urlMatch ? urlMatch[0] : '';
+  const cleanTitle = [sTitle, sText.replace(cleanUrl, '').trim()].filter(Boolean).join(' · ');
+  return { title: cleanTitle, url: cleanUrl };
+}
+
+export function AppShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LS_SIDEBAR) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [captureTab, setCaptureTab] = useState<QuickCaptureTab>('task');
+  const [sharePrefill, setSharePrefill] = useState<SharePrefill | undefined>(undefined);
+
+  const toggleCollapse = useCallback(() => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LS_SIDEBAR, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const openQuickCapture = useCallback((tab: QuickCaptureTab = 'task', prefill?: SharePrefill) => {
+    setCaptureTab(tab);
+    setSharePrefill(prefill);
+    setCaptureOpen(true);
+  }, []);
+
+  // Legacy URL & PWA Share Target redirects
+  useEffect(() => {
+    const { pathname, hash, search } = location;
+    const share = extractSharePrefill(search);
+
+    if (pathname === '/capture' || (pathname.startsWith('/hub') && share)) {
+      openQuickCapture(share ? 'cooling' : 'task', share ?? undefined);
+      navigate('/', { replace: true });
+      return;
+    }
+
+    if (pathname === '/hub' || pathname === '/hub/') {
+      const h = hash.replace(/^#/, '').toLowerCase();
+      if (h === 'content') {
+        navigate('/content', { replace: true });
+      } else if (h === 'wealth') {
+        navigate('/wealth', { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
+      return;
+    }
+
+    if (pathname === '/' && hash) {
+      const h = hash.replace(/^#/, '').toLowerCase();
+      if (h === 'tuan') navigate('/habits', { replace: true });
+      else if (h === 'muc-tieu' || h === 'lo-trinh') navigate('/goals', { replace: true });
+      else if (h === 'cv') navigate('/cv', { replace: true });
+      else if (h === 'khac') navigate('/settings', { replace: true });
+    }
+  }, [location, navigate, openQuickCapture]);
+
+  // Global keyboard shortcuts: ⌘K/Ctrl+K, N, T, 1-4, Esc
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (commandOpen) setCommandOpen(false);
+        else if (captureOpen) setCaptureOpen(false);
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (commandOpen || captureOpen) return;
+      if (isEditableElement(e.target)) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'n') {
+        e.preventDefault();
+        openQuickCapture('task');
+      } else if (key === 't' || key === '1') {
+        e.preventDefault();
+        startTransition(() => navigate('/'));
+      } else if (key === '2') {
+        e.preventDefault();
+        startTransition(() => navigate('/calendar'));
+      } else if (key === '3') {
+        e.preventDefault();
+        startTransition(() => navigate('/tasks'));
+      } else if (key === '4') {
+        e.preventDefault();
+        startTransition(() => navigate('/habits'));
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [commandOpen, captureOpen, navigate, openQuickCapture]);
+
+  return (
+    <div className="min-h-dvh flex bg-bg text-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg"
+      >
+        Bỏ qua tới nội dung chính
+      </a>
+
+      <Sidebar
+        collapsed={collapsed}
+        onToggleCollapse={toggleCollapse}
+        onOpenCommand={() => setCommandOpen(true)}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        <Header
+          onOpenCommand={() => setCommandOpen(true)}
+          onOpenQuickCapture={() => openQuickCapture('task')}
+        />
+
+        <main
+          id="main-content"
+          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-10"
+        >
+          <ViewTransitionBoundary>
+            <Outlet context={{ openQuickCapture }} />
+          </ViewTransitionBoundary>
+        </main>
+      </div>
+
+      <MobileTabBar onOpenQuickCapture={() => openQuickCapture('task')} />
+
+      <CommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        onOpenQuickCapture={(t) => openQuickCapture(t)}
+      />
+
+      <QuickCaptureSheet
+        open={captureOpen}
+        onOpenChange={setCaptureOpen}
+        defaultTab={captureTab}
+        sharePrefill={sharePrefill}
+      />
+    </div>
+  );
+}
