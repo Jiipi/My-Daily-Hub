@@ -310,6 +310,60 @@ const SCHEMA_STATEMENTS: string[] = [
     day_count INTEGER NOT NULL DEFAULT 0,
     app_count INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS planner_events (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    all_day INTEGER NOT NULL DEFAULT 0 CHECK(all_day IN (0, 1)),
+    color TEXT NOT NULL DEFAULT 'cobalt' CHECK(color IN ('cobalt','sage','amber','terracotta','plum','slate')),
+    location_mode TEXT NOT NULL DEFAULT 'indoor' CHECK(location_mode IN ('indoor','outdoor','transit')),
+    formality TEXT NOT NULL DEFAULT 'casual' CHECK(formality IN ('casual','smart_casual','formal','sporty')),
+    category TEXT NOT NULL DEFAULT 'general' CHECK(category IN ('work_meeting','deep_work','outdoor_errand','social','workout','general')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_planner_events_range ON planner_events(start_at, end_at)`,
+  `CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    project_id TEXT REFERENCES projects_wip(id) ON DELETE SET NULL,
+    due_date_vn TEXT,
+    scheduled_start TEXT,
+    scheduled_end TEXT,
+    priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 3),
+    status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo','done','archived')),
+    sort_order REAL NOT NULL DEFAULT 0,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_date_vn)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_scheduled ON tasks(scheduled_start, scheduled_end)`,
+  `CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT 'cobalt' CHECK(color IN ('cobalt','sage','amber','terracotta','plum','slate')),
+    target_per_week INTEGER NOT NULL DEFAULT 5 CHECK(target_per_week BETWEEN 1 AND 7),
+    sort_order REAL NOT NULL DEFAULT 0,
+    archived_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS habit_logs (
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    date_vn TEXT NOT NULL,
+    value INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (habit_id, date_vn)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_habit_logs_date ON habit_logs(date_vn)`,
+  `CREATE TABLE IF NOT EXISTS tracker_docs (
+    id TEXT PRIMARY KEY,
+    data_json TEXT NOT NULL CHECK(json_valid(data_json)),
+    updated_at TEXT NOT NULL
   )`
 ];
 
@@ -318,6 +372,21 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
 
   if (!schemaInitializedDbs.has(db)) {
     await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+
+    const mitColumns = await db
+      .prepare(`PRAGMA table_info(daily_mits)`)
+      .all<{ name: string }>();
+    const hasTaskIdColumn = mitColumns.results.some((col) => col.name === 'task_id');
+    if (!hasTaskIdColumn) {
+      await db
+        .prepare(
+          `ALTER TABLE daily_mits ADD COLUMN task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL`
+        )
+        .run();
+    }
+    await db
+      .prepare(`CREATE INDEX IF NOT EXISTS idx_daily_mits_task_id ON daily_mits(task_id)`)
+      .run();
 
     await db
       .prepare(

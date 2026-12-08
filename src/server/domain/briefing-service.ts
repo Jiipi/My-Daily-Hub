@@ -177,6 +177,42 @@ function formatVndShort(vnd: number): string {
   return `${vnd.toLocaleString('vi-VN')}₫`;
 }
 
+function plannerEventToCalendarItem(
+  row: {
+    id: string;
+    title: string;
+    start_at: string;
+    end_at: string;
+    all_day: number;
+    category: CalendarEventItem['sanitizedCategory'];
+    location_mode: CalendarEventItem['locationMode'];
+    formality: CalendarEventItem['formality'];
+  },
+  dateVn: string
+): CalendarEventItem {
+  let timeSlot: string;
+  if (row.all_day === 1) {
+    timeSlot = '00:00-23:59';
+  } else {
+    const startDate = row.start_at.slice(0, 10);
+    const endDate = row.end_at.slice(0, 10);
+    const effStart = startDate < dateVn ? '00:00' : row.start_at.slice(11, 16);
+    const effEnd = endDate > dateVn ? '23:59' : row.end_at.slice(11, 16);
+    timeSlot = `${effStart}-${effEnd}`;
+  }
+
+  return {
+    id: row.id,
+    dateVn,
+    eventUid: `planner-${row.id}`,
+    timeSlot,
+    privateTitle: row.title || 'Lịch cá nhân',
+    sanitizedCategory: row.category,
+    locationMode: row.location_mode,
+    formality: row.formality
+  };
+}
+
 export async function buildTodayBriefing(
   env: Env,
   options: { forceRegenerate?: boolean } = {}
@@ -192,6 +228,7 @@ export async function buildTodayBriefing(
     projectRows,
     mitRows,
     calRows,
+    plannerEventRows,
     reviewRow,
     wornLogs,
     negFeedback,
@@ -220,7 +257,7 @@ export async function buildTodayBriefing(
       }>(),
     db
       .prepare(
-        `SELECT m.id, m.date_vn, m.slot, m.project_id, m.title, m.status, m.completed_at,
+        `SELECT m.id, m.date_vn, m.slot, m.project_id, m.task_id, m.title, m.status, m.completed_at,
                 p.title AS project_title, p.domain AS project_domain
          FROM daily_mits m
          LEFT JOIN projects_wip p ON p.id = m.project_id
@@ -233,6 +270,7 @@ export async function buildTodayBriefing(
         date_vn: string;
         slot: 1 | 2 | 3;
         project_id: string | null;
+        task_id: string | null;
         title: string;
         status: DailyMit['status'];
         completed_at: string | null;
@@ -254,6 +292,24 @@ export async function buildTodayBriefing(
         time_slot: string;
         private_title: string | null;
         sanitized_category: CalendarEventItem['sanitizedCategory'];
+        location_mode: CalendarEventItem['locationMode'];
+        formality: CalendarEventItem['formality'];
+      }>(),
+    db
+      .prepare(
+        `SELECT id, title, start_at, end_at, all_day, category, location_mode, formality
+         FROM planner_events
+         WHERE substr(start_at, 1, 10) <= ? AND substr(end_at, 1, 10) >= ?
+         ORDER BY start_at ASC`
+      )
+      .bind(dateVn, dateVn)
+      .all<{
+        id: string;
+        title: string;
+        start_at: string;
+        end_at: string;
+        all_day: number;
+        category: CalendarEventItem['sanitizedCategory'];
         location_mode: CalendarEventItem['locationMode'];
         formality: CalendarEventItem['formality'];
       }>(),
@@ -307,7 +363,7 @@ export async function buildTodayBriefing(
 
   const coolingSummary = await loadCoolingVaultSummary(db, wardrobeItems.length);
 
-  const calendarEvents: CalendarEventItem[] = calRows.results.map((c) => ({
+  const googleEvents: CalendarEventItem[] = calRows.results.map((c) => ({
     id: c.id,
     dateVn: c.date_vn,
     eventUid: c.event_uid,
@@ -317,6 +373,14 @@ export async function buildTodayBriefing(
     locationMode: c.location_mode,
     formality: c.formality
   }));
+
+  const plannerEvents: CalendarEventItem[] = plannerEventRows.results.map((ev) =>
+    plannerEventToCalendarItem(ev, dateVn)
+  );
+
+  const calendarEvents: CalendarEventItem[] = [...googleEvents, ...plannerEvents].sort(
+    (a, b) => a.timeSlot.localeCompare(b.timeSlot) || a.id.localeCompare(b.id)
+  );
 
   const calendarHash = JSON.stringify(
     calendarEvents.map((e) => `${e.timeSlot}:${e.sanitizedCategory}:${e.locationMode}:${e.formality}`)
@@ -409,6 +473,7 @@ export async function buildTodayBriefing(
     projectId: m.project_id,
     projectTitle: m.project_title,
     projectDomain: m.project_domain,
+    taskId: m.task_id,
     title: m.title,
     status: m.status,
     completedAt: m.completed_at

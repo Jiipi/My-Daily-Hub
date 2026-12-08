@@ -70,10 +70,11 @@ import {
 } from './storage/media-store';
 import { buildSanitizedWardrobeTagPrompt } from './privacy/airlock';
 import { autoTagWardrobeImage } from './ai/client';
+import { plannerRoutes } from './routes/planner';
+import { trackerRoutes } from './routes/tracker';
 import type { DaNangClimateMode, WardrobeCategory } from '../shared/types';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
-const MAX_TRACKER_BACKUP_BYTES = 2 * 1024 * 1024;
 const PUBLIC_WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
 
 let publicWeatherCache: {
@@ -264,6 +265,9 @@ app.post('/api/webhooks/calendar', async (c) => {
 // --- 3. Protected Owner API Routes ---
 app.use('/api/*', requireOwnerAuth);
 
+app.route('/api', plannerRoutes);
+app.route('/api/tracker', trackerRoutes);
+
 app.get('/api/media/:fileId', async (c) => {
   const fileId = c.req.param('fileId');
   const row = await c.env.DB.prepare(
@@ -368,21 +372,35 @@ app.post('/api/mits', async (c) => {
   }
 
   const { dateVn } = getVnDateParts();
-  const { slot, title, projectId } = parsed.output;
+  const { slot, title, projectId, taskId } = parsed.output;
   const id = `mit-${dateVn}-${slot}`;
+  const normalizedProjectId = projectId ? projectId.trim() || null : null;
+  const normalizedTaskId = taskId ? taskId.trim() || null : null;
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO daily_mits (id, date_vn, slot, project_id, title, status, completed_at)
-       VALUES (?, ?, ?, ?, ?, 'todo', NULL)
-       ON CONFLICT(date_vn, slot) DO UPDATE SET
-         title = excluded.title,
-         project_id = excluded.project_id,
-         status = 'todo',
-         completed_at = NULL`
-    ).bind(id, dateVn, slot, projectId || null, title),
-    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
-  ]);
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO daily_mits (id, date_vn, slot, project_id, task_id, title, status, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'todo', NULL)
+         ON CONFLICT(date_vn, slot) DO UPDATE SET
+           title = excluded.title,
+           project_id = excluded.project_id,
+           task_id = excluded.task_id,
+           status = 'todo',
+           completed_at = NULL`
+      ).bind(id, dateVn, slot, normalizedProjectId, normalizedTaskId, title),
+      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    ]);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('FOREIGN KEY constraint failed')) {
+      return c.json(
+        { error: 'INVALID_REFERENCE', message: 'Dự án hoặc công việc liên kết không tồn tại.' },
+        400
+      );
+    }
+    throw err;
+  }
 
   return c.json({ ok: true, id });
 });
@@ -395,15 +413,32 @@ app.patch('/api/mits/:id', async (c) => {
     return c.json({ error: 'INVALID_STATUS' }, 400);
   }
   const { dateVn } = getVnDateParts();
-  const completedAt = parsed.output.status === 'done' ? new Date().toISOString() : null;
-  await c.env.DB.batch([
+  const nowIso = new Date().toISOString();
+  const nextStatus = parsed.output.status;
+  const completedAt = nextStatus === 'done' ? nowIso : null;
+
+  const existingMit = await c.env.DB.prepare(`SELECT task_id FROM daily_mits WHERE id = ?`)
+    .bind(id)
+    .first<{ task_id: string | null }>();
+
+  const stmts = [
     c.env.DB.prepare(`UPDATE daily_mits SET status = ?, completed_at = ? WHERE id = ?`).bind(
-      parsed.output.status,
+      nextStatus,
       completedAt,
       id
     ),
     c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
-  ]);
+  ];
+
+  if (existingMit?.task_id && (nextStatus === 'done' || nextStatus === 'todo')) {
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE tasks SET status = ?, completed_at = ?, updated_at = ? WHERE id = ?`
+      ).bind(nextStatus, completedAt, nowIso, existingMit.task_id)
+    );
+  }
+
+  await c.env.DB.batch(stmts);
   return c.json({ ok: true });
 });
 
@@ -1009,78 +1044,6 @@ app.delete('/api/games/:id', async (c) => {
     .bind(c.req.param('id'))
     .run();
   return c.json({ ok: true });
-});
-
-// --- Tracker (Lộ trình 90 ngày) VPS SQLite Backup ---
-app.get('/api/tracker/backup', async (c) => {
-  const row = await c.env.DB.prepare(
-    `SELECT payload_json, day_count, app_count, updated_at FROM tracker_backups WHERE id = 1`
-  ).first<{ payload_json: string; day_count: number; app_count: number; updated_at: string }>();
-
-  if (!row) {
-    return c.json({ exists: false, updatedAt: null, dayCount: 0, appCount: 0, payload: null });
-  }
-
-  let payload: unknown = null;
-  try {
-    payload = JSON.parse(row.payload_json);
-  } catch {
-    payload = null;
-  }
-
-  return c.json({
-    exists: Boolean(payload),
-    updatedAt: row.updated_at,
-    dayCount: row.day_count,
-    appCount: row.app_count,
-    payload
-  });
-});
-
-app.post('/api/tracker/backup', async (c) => {
-  const contentLength = Number(c.req.header('content-length') ?? '0');
-  if (contentLength > MAX_TRACKER_BACKUP_BYTES) {
-    return c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Bản sao lưu vượt quá giới hạn 2MB.' }, 413);
-  }
-
-  const rawText = await c.req.text();
-  if (new TextEncoder().encode(rawText).byteLength > MAX_TRACKER_BACKUP_BYTES) {
-    return c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Bản sao lưu vượt quá giới hạn 2MB.' }, 413);
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(rawText) as Record<string, unknown>;
-  } catch {
-    return c.json({ error: 'INVALID_JSON', message: 'Dữ liệu sao lưu không phải JSON hợp lệ.' }, 400);
-  }
-
-  if (
-    !parsed ||
-    parsed.app !== 'lo-trinh-90-ngay' ||
-    typeof parsed.days !== 'object' ||
-    parsed.days === null ||
-    Array.isArray(parsed.days)
-  ) {
-    return c.json(
-      { error: 'INVALID_BACKUP', message: 'Định dạng sao lưu Lộ trình 90 ngày không hợp lệ.' },
-      400
-    );
-  }
-
-  const dayCount = Object.keys(parsed.days as Record<string, unknown>).length;
-  const appsObj = parsed.apps as { list?: unknown[] } | undefined;
-  const appCount = Array.isArray(appsObj?.list) ? appsObj.list.length : 0;
-  const nowIso = new Date().toISOString();
-
-  await c.env.DB.prepare(
-    `INSERT OR REPLACE INTO tracker_backups (id, payload_json, day_count, app_count, updated_at)
-     VALUES (1, ?, ?, ?, ?)`
-  )
-    .bind(JSON.stringify(parsed), dayCount, appCount, nowIso)
-    .run();
-
-  return c.json({ ok: true, updatedAt: nowIso, dayCount, appCount });
 });
 
 // --- Feedback, Weekly Review & Profile DNA ---

@@ -5,10 +5,27 @@ import {
   sanitizeHttpUrl
 } from './url-safety';
 
-const IsoDateSchema = v.pipe(
+export const IsoDateSchema = v.pipe(
   v.string(),
   v.regex(/^\d{4}-\d{2}-\d{2}$/),
   v.check((val) => isValidIsoDate(val), 'Ngày lịch không hợp lệ.')
+);
+
+export function isValidVnLocalDateTime(val: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(val)) return false;
+  if (!isValidIsoDate(val.slice(0, 10))) return false;
+  const hour = Number(val.slice(11, 13));
+  const minute = Number(val.slice(14, 16));
+  return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
+}
+
+export const VnLocalDateTimeSchema = v.pipe(
+  v.string(),
+  v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+  v.check(
+    (val) => isValidVnLocalDateTime(val),
+    'Ngày giờ VN phải theo dạng YYYY-MM-DDTHH:mm hợp lệ (00:00–23:59).'
+  )
 );
 
 const SafeOptionalHttpUrlSchema = v.optional(
@@ -32,7 +49,8 @@ export const LoginPinSchema = v.object({
 export const UpsertMitSchema = v.object({
   slot: v.picklist([1, 2, 3]),
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
-  projectId: v.optional(v.nullable(v.string()))
+  projectId: v.optional(v.nullable(v.string())),
+  taskId: v.optional(v.nullable(v.string()))
 });
 
 export const ToggleMitSchema = v.object({
@@ -202,4 +220,221 @@ export const GenerateContentBridgeSchema = v.object({
   sourceRefId: v.optional(v.nullable(v.string())),
   sourceSummary: v.pipe(v.string(), v.trim(), v.minLength(2), v.maxLength(400)),
   pillarIndex: v.optional(v.picklist([0, 1, 2]))
+});
+
+// --- Nhịp Planner, Tasks, Habits, Preferences & Tracker Schemas ---
+
+export const EventColorSchema = v.picklist([
+  'cobalt',
+  'sage',
+  'amber',
+  'terracotta',
+  'plum',
+  'slate'
+]);
+
+export const CalendarCategorySchema = v.picklist([
+  'work_meeting',
+  'deep_work',
+  'outdoor_errand',
+  'social',
+  'workout',
+  'general'
+]);
+
+export const LocationModeSchema = v.picklist(['indoor', 'outdoor', 'transit']);
+export const FormalityLevelSchema = v.picklist(['casual', 'smart_casual', 'formal', 'sporty']);
+
+export const CreatePlannerEventSchema = v.pipe(
+  v.object({
+    title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
+    notes: v.optional(v.pipe(v.string(), v.maxLength(2000)), ''),
+    startAt: VnLocalDateTimeSchema,
+    endAt: VnLocalDateTimeSchema,
+    allDay: v.optional(v.boolean(), false),
+    color: v.optional(EventColorSchema, 'cobalt'),
+    locationMode: v.optional(LocationModeSchema, 'indoor'),
+    formality: v.optional(FormalityLevelSchema, 'casual'),
+    category: v.optional(CalendarCategorySchema, 'general')
+  }),
+  v.check(
+    (ev) => (ev.allDay ? ev.endAt >= ev.startAt : ev.endAt > ev.startAt),
+    'Thời gian kết thúc phải sau thời gian bắt đầu.'
+  )
+);
+
+export const UpdatePlannerEventSchema = v.pipe(
+  v.object({
+    title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160))),
+    notes: v.optional(v.pipe(v.string(), v.maxLength(2000))),
+    startAt: v.optional(VnLocalDateTimeSchema),
+    endAt: v.optional(VnLocalDateTimeSchema),
+    allDay: v.optional(v.boolean()),
+    color: v.optional(EventColorSchema),
+    locationMode: v.optional(LocationModeSchema),
+    formality: v.optional(FormalityLevelSchema),
+    category: v.optional(CalendarCategorySchema)
+  }),
+  v.check((ev) => {
+    if (ev.startAt !== undefined && ev.endAt !== undefined) {
+      return ev.allDay === false ? ev.endAt > ev.startAt : ev.endAt >= ev.startAt;
+    }
+    return true;
+  }, 'Thời gian kết thúc phải sau thời gian bắt đầu.')
+);
+
+export const CreateTaskSchema = v.pipe(
+  v.object({
+    title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+    notes: v.optional(v.pipe(v.string(), v.maxLength(4000)), ''),
+    projectId: v.optional(v.nullable(v.string()), null),
+    dueDateVn: v.optional(v.nullable(IsoDateSchema), null),
+    scheduledStart: v.optional(v.nullable(VnLocalDateTimeSchema), null),
+    scheduledEnd: v.optional(v.nullable(VnLocalDateTimeSchema), null),
+    priority: v.optional(v.picklist([0, 1, 2, 3]), 0),
+    status: v.optional(v.picklist(['todo', 'done', 'archived']), 'todo'),
+    sortOrder: v.optional(v.pipe(v.number(), v.finite()))
+  }),
+  v.check((t) => {
+    const hasStart = t.scheduledStart !== null && t.scheduledStart !== undefined;
+    const hasEnd = t.scheduledEnd !== null && t.scheduledEnd !== undefined;
+    if (hasStart !== hasEnd) return false;
+    if (hasStart && hasEnd) {
+      return t.scheduledEnd! > t.scheduledStart!;
+    }
+    return true;
+  }, 'Lịch thời gian của công việc cần đủ giờ bắt đầu và kết thúc (kết thúc sau bắt đầu).')
+);
+
+export const UpdateTaskSchema = v.pipe(
+  v.object({
+    title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))),
+    notes: v.optional(v.pipe(v.string(), v.maxLength(4000))),
+    projectId: v.optional(v.nullable(v.string())),
+    dueDateVn: v.optional(v.nullable(IsoDateSchema)),
+    scheduledStart: v.optional(v.nullable(VnLocalDateTimeSchema)),
+    scheduledEnd: v.optional(v.nullable(VnLocalDateTimeSchema)),
+    priority: v.optional(v.picklist([0, 1, 2, 3])),
+    status: v.optional(v.picklist(['todo', 'done', 'archived'])),
+    sortOrder: v.optional(v.pipe(v.number(), v.finite()))
+  }),
+  v.check((t) => {
+    if (typeof t.scheduledStart === 'string' && typeof t.scheduledEnd === 'string') {
+      return t.scheduledEnd > t.scheduledStart;
+    }
+    return true;
+  }, 'Giờ kết thúc phải sau giờ bắt đầu.')
+);
+
+export const ReorderTasksSchema = v.object({
+  items: v.pipe(
+    v.array(
+      v.object({
+        id: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+        sortOrder: v.pipe(v.number(), v.finite())
+      })
+    ),
+    v.minLength(1),
+    v.maxLength(500)
+  )
+});
+
+export const UpdateProjectSchema = v.object({
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+  domain: v.optional(v.picklist(['work', 'content', 'personal'])),
+  notes: v.optional(v.pipe(v.string(), v.maxLength(500))),
+  status: v.optional(v.picklist(['active', 'paused', 'completed', 'archived']))
+});
+
+export const CreateHabitSchema = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  color: v.optional(EventColorSchema, 'cobalt'),
+  targetPerWeek: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(7)), 5),
+  sortOrder: v.optional(v.pipe(v.number(), v.finite()))
+});
+
+export const UpdateHabitSchema = v.object({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+  color: v.optional(EventColorSchema),
+  targetPerWeek: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(7))),
+  sortOrder: v.optional(v.pipe(v.number(), v.finite())),
+  archivedAt: v.optional(v.nullable(v.string()))
+});
+
+export const PutHabitLogSchema = v.object({
+  value: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100))
+});
+
+export const UserPreferencesSchema = v.strictObject({
+  theme: v.optional(v.picklist(['system', 'light', 'dark'])),
+  accent: v.optional(v.picklist(['cobalt', 'emerald', 'amber', 'rose', 'graphite'])),
+  weekStartsOn: v.optional(v.picklist([0, 1])),
+  timeFormat: v.optional(v.picklist(['24h', '12h'])),
+  defaultCalendarView: v.optional(v.picklist(['day', 'week', 'month', 'agenda'])),
+  reducedMotion: v.optional(v.picklist(['system', 'always', 'never'])),
+  showTemplateSchedule: v.optional(v.boolean())
+});
+
+export const TrackerDayDocSchema = v.strictObject({
+  type: v.optional(v.picklist(['grab', 'free'])),
+  wake: v.optional(v.boolean()),
+  deep: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(24))),
+  commit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(500))),
+  content: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(24))),
+  stream: v.optional(v.boolean()),
+  vlong: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100))),
+  vshort: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100))),
+  photo: v.optional(v.boolean()),
+  lang: v.optional(v.boolean()),
+  gym: v.optional(v.boolean()),
+  money: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(10_000_000_000))),
+  sleep: v.optional(v.boolean()),
+  r1: v.optional(v.pipe(v.string(), v.maxLength(1000))),
+  r2: v.optional(v.pipe(v.string(), v.maxLength(1000))),
+  r3: v.optional(v.pipe(v.string(), v.maxLength(1000)))
+});
+
+export const TrackerRoadDocSchema = v.strictObject({
+  done: v.record(v.pipe(v.string(), v.minLength(1), v.maxLength(32)), v.boolean())
+});
+
+export const TrackerAppItemSchema = v.strictObject({
+  id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+  co: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
+  role: v.optional(v.pipe(v.string(), v.maxLength(160)), ''),
+  track: v.picklist(['web', 'devops', 'data', 'ai']),
+  date: IsoDateSchema,
+  status: v.picklist(['sent', 'reply', 'interview', 'offer', 'reject'])
+});
+
+export const TrackerAppsDocSchema = v.strictObject({
+  list: v.pipe(v.array(TrackerAppItemSchema), v.maxLength(2000))
+});
+
+export const TrackerGrabRuleSchema = v.strictObject({
+  from: IsoDateSchema,
+  days: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(6))),
+    v.maxLength(7)
+  )
+});
+
+export const TrackerPrefsDocSchema = v.strictObject({
+  grab: v.pipe(v.array(TrackerGrabRuleSchema), v.minLength(1), v.maxLength(365)),
+  start: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0),
+  targets: v.strictObject({
+    sg: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0),
+    pc: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0),
+    moto: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0)
+  })
+});
+
+export const TrackerImportSchema = v.object({
+  app: v.literal('lo-trinh-90-ngay'),
+  version: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10))),
+  exportedAt: v.optional(v.string()),
+  days: v.record(IsoDateSchema, TrackerDayDocSchema),
+  road: v.optional(TrackerRoadDocSchema),
+  apps: v.optional(TrackerAppsDocSchema),
+  prefs: v.optional(TrackerPrefsDocSchema)
 });
