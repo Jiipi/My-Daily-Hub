@@ -58,19 +58,30 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
   let durationMin = 60;
   let priority: TaskPriority = 0;
 
-  const consume = (re: RegExp, fn: (m: RegExpMatchArray) => void) => {
+  const consume = (re: RegExp, fn: (m: RegExpMatchArray) => boolean | void) => {
     const m = working.match(re);
     if (!m) return false;
-    fn(m);
+    const accepted = fn(m);
+    if (accepted === false) return false;
     working = `${working.slice(0, m.index ?? 0)} ${working.slice((m.index ?? 0) + m[0].length)}`.replace(/\s+/g, ' ').trim();
     return true;
   };
 
-  // 1. Priority tokens (!3 / p3 / gấp)
-  consume(/(?:^|\s)(?:!([1-3])|p([1-3]))(?=\s|$)/i, (m) => {
+  // 1. Priority tokens (!1..3 / p1..3 / gấp)
+  const matchedPrioCode = consume(/(?:^|\s)(?:!([1-3])|p([1-3]))(?=\s|$)/i, (m) => {
     const n = Number(m[1] ?? m[2]);
-    if (n >= 1 && n <= 3) priority = n as TaskPriority;
+    if (n >= 1 && n <= 3) {
+      priority = n as TaskPriority;
+      return true;
+    }
+    return false;
   });
+  if (!matchedPrioCode) {
+    consume(/(?:^|\s)(gấp|khẩn)(?=\s|$)/i, () => {
+      priority = 3;
+      return true;
+    });
+  }
 
   // 2. Period + relative day combos ("sáng mai", "chiều nay", "tối nay", "sáng nay")
   consume(/(?:^|\s)(sáng|chiều|tối)\s+(nay|mai|mốt)(?=\s|$)/i, (m) => {
@@ -79,6 +90,7 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
     periodHint = period === 'sáng' ? 'morning' : period === 'chiều' ? 'afternoon' : 'evening';
     dueDateVn =
       dayWord === 'nay' ? todayVn : dayWord === 'mai' ? addDaysVn(todayVn, 1) : addDaysVn(todayVn, 2);
+    return true;
   });
 
   // 3. Explicit dd/mm or dd/mm/yyyy
@@ -88,16 +100,16 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
       const mo = Number(m[2]);
       const todayYear = Number(todayVn.slice(0, 4));
       let y = m[3] ? Number(m[3]) : todayYear;
-      if (isValidYmd(y, mo, d)) {
-        let candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
-        if (!m[3] && candidate < todayVn) {
-          y = todayYear + 1;
-          if (isValidYmd(y, mo, d)) {
-            candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
-          }
+      if (!isValidYmd(y, mo, d)) return false;
+      let candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
+      if (!m[3] && candidate < todayVn) {
+        y = todayYear + 1;
+        if (isValidYmd(y, mo, d)) {
+          candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
         }
-        dueDateVn = candidate;
       }
+      dueDateVn = candidate;
+      return true;
     });
   }
 
@@ -108,6 +120,7 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
       if (w === 'hôm nay') dueDateVn = todayVn;
       else if (w === 'mai' || w === 'ngày mai') dueDateVn = addDaysVn(todayVn, 1);
       else dueDateVn = addDaysVn(todayVn, 2);
+      return true;
     });
   }
 
@@ -117,6 +130,7 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
       const digit = m[1] ?? m[2];
       const targetDow = digit ? Number(digit) - 1 : 0; // T2=1..T7=6, CN=0
       dueDateVn = nextWeekdayVn(todayVn, targetDow);
+      return true;
     });
   }
 
@@ -125,6 +139,7 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
     consume(/(?:^|\s)(sáng|chiều|tối)(?=\s+\d{1,2}(?:h|:))/i, (m) => {
       const p = m[1].toLowerCase();
       periodHint = p === 'sáng' ? 'morning' : p === 'chiều' ? 'afternoon' : 'evening';
+      return true;
     });
   }
 
@@ -145,7 +160,9 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
         startMin = sm;
         const diff = eh * 60 + em - (sh * 60 + sm);
         durationMin = diff > 0 ? diff : 60;
+        return true;
       }
+      return false;
     }
   );
 
@@ -158,7 +175,9 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
       if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
         startHour = h;
         startMin = min;
+        return true;
       }
+      return false;
     });
   }
 

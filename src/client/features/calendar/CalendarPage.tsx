@@ -195,35 +195,53 @@ export function CalendarPage() {
     const nextEnd = `${tgt.dateVn}T${minutesToHHmm(endMin)}`;
 
     if (src.kind === 'task-item') {
-      void updateTask.mutateAsync({
-        id: src.id,
-        payload: {
-          dueDateVn: tgt.dateVn,
-          scheduledStart: nextStart,
-          scheduledEnd: nextEnd
-        }
-      });
-      toast.success(`Đã xếp "${src.title ?? 'việc'}" vào ${tgt.dateVn} ${minutesToHHmm(startMin)}`);
-      return;
-    }
-
-    if (src.kind === 'calendar-event') {
-      if (src.source === 'task' && typeof src.taskId === 'string') {
-        void updateTask.mutateAsync({
-          id: src.taskId,
+      updateTask.mutate(
+        {
+          id: src.id,
           payload: {
             dueDateVn: tgt.dateVn,
             scheduledStart: nextStart,
             scheduledEnd: nextEnd
           }
-        });
-        toast.success(`Đã dời lịch việc sang ${minutesToHHmm(startMin)}`);
+        },
+        {
+          onSuccess: () => {
+            toast.success(`Đã xếp "${src.title ?? 'việc'}" vào ${tgt.dateVn} ${minutesToHHmm(startMin)}`);
+          }
+        }
+      );
+      return;
+    }
+
+    if (src.kind === 'calendar-event') {
+      if (src.source === 'task' && typeof src.taskId === 'string') {
+        updateTask.mutate(
+          {
+            id: src.taskId,
+            payload: {
+              dueDateVn: tgt.dateVn,
+              scheduledStart: nextStart,
+              scheduledEnd: nextEnd
+            }
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Đã dời lịch việc sang ${minutesToHHmm(startMin)}`);
+            }
+          }
+        );
       } else {
-        void updateEvent.mutateAsync({
-          id: src.id,
-          payload: { startAt: nextStart, endAt: nextEnd }
-        });
-        toast.success(`Đã dời sự kiện sang ${minutesToHHmm(startMin)}`);
+        updateEvent.mutate(
+          {
+            id: src.id,
+            payload: { startAt: nextStart, endAt: nextEnd }
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Đã dời sự kiện sang ${minutesToHHmm(startMin)}`);
+            }
+          }
+        );
       }
     }
   };
@@ -232,17 +250,30 @@ export function CalendarPage() {
     const dateVn = item.startAt.slice(0, 10);
     const nextEnd = `${dateVn}T${minutesToHHmm(nextEndMin)}`;
     if (item.source === 'task' && item.taskId) {
-      void updateTask.mutateAsync({
-        id: item.taskId,
-        payload: { scheduledEnd: nextEnd }
-      });
+      updateTask.mutate(
+        {
+          id: item.taskId,
+          payload: { scheduledEnd: nextEnd }
+        },
+        {
+          onSuccess: () => {
+            toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
+          }
+        }
+      );
     } else if (item.source === 'planner') {
-      void updateEvent.mutateAsync({
-        id: item.id,
-        payload: { endAt: nextEnd }
-      });
+      updateEvent.mutate(
+        {
+          id: item.id,
+          payload: { endAt: nextEnd }
+        },
+        {
+          onSuccess: () => {
+            toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
+          }
+        }
+      );
     }
-    toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
   };
 
   const rangeTitle = useMemo(() => {
@@ -406,15 +437,15 @@ export function CalendarPage() {
                     timeFormat={preferences.timeFormat}
                     onClickSlot={(d, m) => openNewEvent(d, m)}
                     onEditEvent={openEditEvent}
-                    onDeleteEvent={(id) => void deleteEvent.mutateAsync(id)}
+                    onDeleteEvent={(id) => deleteEvent.mutate(id)}
                     onToggleTask={(taskId, done) =>
-                      void updateTask.mutateAsync({
+                      updateTask.mutate({
                         id: taskId,
                         payload: { status: done ? 'done' : 'todo' }
                       })
                     }
                     onUnscheduleTask={(taskId) =>
-                      void updateTask.mutateAsync({
+                      updateTask.mutate({
                         id: taskId,
                         payload: { scheduledStart: null, scheduledEnd: null }
                       })
@@ -556,11 +587,11 @@ export function CalendarPage() {
                                     >
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-1.5">
-                                          {ev.readonly && <Lock className="size-3 shrink-0 opacity-75" />}
+                                          {ev.readonly && <Lock className="size-3 shrink-0" aria-hidden="true" />}
                                           <span className="text-sm font-medium truncate">{ev.title}</span>
                                         </div>
                                         {ev.source === 'google' && (
-                                          <span className="text-[11px] opacity-75">Google · Chỉ đọc</span>
+                                          <span className="text-[11px]">Google · Chỉ đọc</span>
                                         )}
                                       </div>
                                       <span className="font-mono text-xs tabular-nums shrink-0">

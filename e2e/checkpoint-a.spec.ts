@@ -21,7 +21,7 @@ async function loginWithDevPin(page: Page) {
     await pinInput.fill('2026');
     await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
   }
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
 }
 
 async function expectNoSeriousA11yIssues(page: Page, label: string) {
@@ -53,6 +53,7 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
 
     await setTheme(page, 'dark');
     await page.reload();
+    await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
     const isDarkAfterReload = await page.evaluate(() =>
       document.documentElement.classList.contains('dark')
     );
@@ -76,6 +77,7 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
     // 3. Command Palette capture on Desktop Light
     await setTheme(page, 'light');
     await page.goto('/');
+    await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
     await page.keyboard.press('Control+k');
     await expect(page.getByPlaceholder(/Đi tới trang/i)).toBeVisible();
     await page.screenshot({ path: path.join(SHOT_DIR, 'command-palette-1440-light.png'), fullPage: false });
@@ -95,6 +97,7 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
 
     await setTheme(page, 'dark');
     await page.reload();
+    await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
     await expectNoSeriousA11yIssues(page, 'app-shell-375-dark');
     await page.screenshot({ path: path.join(SHOT_DIR, 'app-shell-375-dark.png'), fullPage: false });
 

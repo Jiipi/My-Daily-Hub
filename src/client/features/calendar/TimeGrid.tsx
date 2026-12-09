@@ -99,7 +99,13 @@ interface EventBlockProps {
   onResizeEnd: (item: UnifiedCalendarItem, nextEndMin: number) => void;
 }
 
-function CalendarEventBlock({
+interface EventCardInnerProps extends EventBlockProps {
+  containerRef?: (el: Element | null) => void;
+  handleRef?: (el: Element | null) => void;
+  isDragging?: boolean;
+}
+
+function CalendarEventCardInner({
   item,
   topPct,
   heightPct,
@@ -110,35 +116,34 @@ function CalendarEventBlock({
   onDeleteEvent,
   onToggleTask,
   onUnscheduleTask,
-  onResizeEnd
-}: EventBlockProps) {
+  onResizeEnd,
+  containerRef,
+  handleRef,
+  isDragging = false
+}: EventCardInnerProps) {
   const startMin = parseLocalTimeMinutes(item.startAt);
-  const endMin = Math.max(startMin + 15, parseLocalTimeMinutes(item.endAt));
-  const durationMin = endMin - startMin;
+  const crossesMidnight = item.endAt.slice(0, 10) > item.startAt.slice(0, 10);
+  const rawEndMin = crossesMidnight ? DAY_END_MIN : parseLocalTimeMinutes(item.endAt);
+  const endMin = Math.max(startMin + 15, rawEndMin);
   const dateVn = item.startAt.slice(0, 10);
-
-  const { ref: dragRef, isDragging } = useDraggable<DragPayload>({
-    id: `cal-item:${item.source}:${item.id}`,
-    disabled: item.readonly,
-    data: {
-      kind: 'calendar-event',
-      id: item.id,
-      durationMin,
-      sourceDateVn: dateVn,
-      title: item.title,
-      source: item.source,
-      taskId: item.taskId
-    }
-  });
 
   const [resizingEndMin, setResizingEndMin] = useState<number | null>(null);
   const startYRef = useRef(0);
   const baseEndRef = useRef(endMin);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
+  }, []);
 
   const handleResizePointerDown = (e: React.PointerEvent) => {
     if (item.readonly) return;
     e.stopPropagation();
     e.preventDefault();
+    resizeCleanupRef.current?.();
     startYRef.current = e.clientY;
     baseEndRef.current = endMin;
     setResizingEndMin(endMin);
@@ -150,9 +155,15 @@ function CalendarEventBlock({
       setResizingEndMin(candidate);
     };
 
-    const onUp = (ev: PointerEvent) => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      resizeCleanupRef.current = null;
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      cleanup();
       const deltaPx = ev.clientY - startYRef.current;
       const deltaMin = snapMinutes((deltaPx / HOUR_HEIGHT_PX) * 60, 15);
       const finalEnd = Math.max(startMin + 15, Math.min(DAY_END_MIN - 1, baseEndRef.current + deltaMin));
@@ -162,8 +173,15 @@ function CalendarEventBlock({
       }
     };
 
+    const onCancel = () => {
+      cleanup();
+      setResizingEndMin(null);
+    };
+
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
   };
 
   const effectiveEnd = resizingEndMin ?? endMin;
@@ -182,7 +200,7 @@ function CalendarEventBlock({
 
   return (
     <div
-      ref={dragRef}
+      ref={containerRef}
       data-testid={`cal-event-${item.id}`}
       style={{
         top: `${topPct}%`,
@@ -195,24 +213,27 @@ function CalendarEventBlock({
         meta.bg,
         meta.fg,
         meta.border,
-        isDragging && 'opacity-45 ring-2 ring-accent',
-        isDoneTask && 'opacity-65'
+        isDragging && 'opacity-45 ring-2 ring-accent'
       )}
     >
       <Popover>
         <PopoverTrigger
           render={
             <button
+              ref={handleRef}
               type="button"
-              className="w-full h-full px-2 py-1 text-left flex flex-col justify-start overflow-hidden cursor-pointer rounded-md"
+              className={cn(
+                'w-full h-full px-2 py-1 text-left flex flex-col justify-start overflow-hidden rounded-md',
+                item.readonly ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing touch-none'
+              )}
             >
               <div className="flex items-center gap-1 min-w-0 w-full">
-                {item.readonly && <Lock className="size-3 shrink-0 opacity-70" />}
+                {item.readonly && <Lock className="size-3 shrink-0" aria-hidden="true" />}
                 <span className={cn('text-xs font-semibold truncate', isDoneTask && 'line-through')}>
                   {item.title}
                 </span>
               </div>
-              <span className="text-[10px] font-mono tabular-nums opacity-80 truncate">
+              <span className="text-[10px] font-mono tabular-nums truncate">
                 {startStr}–{endStr}
               </span>
             </button>
@@ -309,6 +330,43 @@ function CalendarEventBlock({
   );
 }
 
+function DraggableCalendarEventBlock(props: EventBlockProps) {
+  const { item } = props;
+  const startMin = parseLocalTimeMinutes(item.startAt);
+  const endMin = Math.max(startMin + 15, parseLocalTimeMinutes(item.endAt));
+  const durationMin = endMin - startMin;
+  const dateVn = item.startAt.slice(0, 10);
+
+  const { ref, handleRef, isDragging } = useDraggable<DragPayload>({
+    id: `cal-item:${item.source}:${item.id}`,
+    data: {
+      kind: 'calendar-event',
+      id: item.id,
+      durationMin,
+      sourceDateVn: dateVn,
+      title: item.title,
+      source: item.source,
+      taskId: item.taskId
+    }
+  });
+
+  return (
+    <CalendarEventCardInner
+      {...props}
+      containerRef={ref}
+      handleRef={handleRef}
+      isDragging={isDragging}
+    />
+  );
+}
+
+function CalendarEventBlock(props: EventBlockProps) {
+  if (props.item.readonly) {
+    return <CalendarEventCardInner {...props} />;
+  }
+  return <DraggableCalendarEventBlock {...props} />;
+}
+
 interface TimeGridProps {
   days: string[];
   todayVn: string;
@@ -376,15 +434,17 @@ export function TimeGrid({
     for (const d of days) {
       const dayItems = items
         .filter((it) => !it.allDay && it.startAt.slice(0, 10) === d)
-        .map((it) => ({
-          id: it.id,
-          item: it,
-          startMin: parseLocalTimeMinutes(it.startAt),
-          endMin: Math.max(
-            parseLocalTimeMinutes(it.startAt) + 15,
-            parseLocalTimeMinutes(it.endAt)
-          )
-        }));
+        .map((it) => {
+          const sMin = parseLocalTimeMinutes(it.startAt);
+          const crossesNextDay = it.endAt.slice(0, 10) > d;
+          const eMin = crossesNextDay ? DAY_END_MIN : parseLocalTimeMinutes(it.endAt);
+          return {
+            id: it.id,
+            item: it,
+            startMin: sMin,
+            endMin: Math.max(sMin + 15, eMin)
+          };
+        });
       map[d] = layoutOverlappingBlocks(dayItems, DAY_START_MIN, DAY_END_MIN);
     }
     return map;
@@ -548,14 +608,23 @@ export function TimeGrid({
                     ((Math.min(eMin, DAY_END_MIN) - Math.max(sMin, DAY_START_MIN)) /
                       (DAY_END_MIN - DAY_START_MIN)) *
                     100;
+                  const isShort = eMin - sMin <= 20;
                   return (
                     <div
                       key={`${d}-tpl-${i}`}
                       aria-hidden="true"
                       style={{ top: `${topPct}%`, height: `${heightPct}%` }}
-                      className="pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-border-strong/55 bg-surface-2/45 px-1.5 py-0.5 overflow-hidden"
+                      className={cn(
+                        'pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-border-strong/55 bg-surface-2/45 px-1.5 overflow-hidden',
+                        isShort ? 'py-0 flex items-center' : 'py-0.5'
+                      )}
                     >
-                      <span className="text-[10px] font-medium text-ink-muted truncate block">
+                      <span
+                        className={cn(
+                          'font-medium text-ink-muted truncate block',
+                          isShort ? 'text-[9px] leading-none' : 'text-[10px]'
+                        )}
+                      >
                         {blk.l}
                         {blk.hard ? ' · cứng' : ''}
                       </span>

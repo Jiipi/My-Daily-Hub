@@ -102,13 +102,20 @@ export function SettingsPage() {
     }
   }, [dnaQuery.data]);
 
+  const showSettingsError = (fallback: string) => (err: unknown) => {
+    if ((err as { status?: number })?.status !== 401) {
+      toast.error(err instanceof Error ? err.message : fallback);
+    }
+  };
+
   const saveDnaMutation = useMutation({
     mutationFn: api.updateProfileDna,
     onSuccess: () => {
       toast.success('Đã lưu Hồ sơ DNA');
       void queryClient.invalidateQueries({ queryKey: ['profile-dna'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-    }
+    },
+    onError: showSettingsError('Không thể lưu Hồ sơ DNA')
   });
 
   // Dev tools (Weather override & cron trigger)
@@ -121,14 +128,16 @@ export function SettingsPage() {
     onSuccess: () => {
       toast.success('Đã chuyển kịch bản thời tiết Đà Nẵng');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-    }
+    },
+    onError: showSettingsError('Không thể đổi kịch bản thời tiết')
   });
   const runCronMutation = useMutation({
     mutationFn: () => api.regenerateBriefing(),
     onSuccess: () => {
       toast.success('Đã chạy Cron 05:50 sáng (Thời tiết + Lịch + Game Radar)');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-    }
+    },
+    onError: showSettingsError('Không thể chạy Cron 05:50')
   });
 
   // 3-source Import preview dialog
@@ -172,16 +181,16 @@ export function SettingsPage() {
 
   const handleLoadFromVpsBackup = async () => {
     try {
-      const res = await fetch('/api/tracker/backup', { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { exists: boolean; payload: unknown };
+      const data = await api.getTrackerBackup();
       if (!data.exists || !data.payload) {
         toast.error('Chưa có bản sao lưu nào trong bảng tracker_backups trên VPS.');
         return;
       }
       openImportPreview('Bản sao lưu VPS SQLite (/api/tracker/backup)', data.payload);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không tải được bản sao lưu VPS');
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không tải được bản sao lưu VPS');
+      }
     }
   };
 
@@ -716,7 +725,7 @@ export function SettingsPage() {
       <Dialog open={Boolean(preview)} onOpenChange={(o) => !o && setPreview(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-display text-xl">Xem trước trước khi nhập</DialogTitle>
+            <DialogTitle className="font-display text-xl">Xem trước dữ liệu trước khi nhập</DialogTitle>
             <DialogDescription>
               Nguồn: <strong>{preview?.sourceLabel}</strong>
             </DialogDescription>

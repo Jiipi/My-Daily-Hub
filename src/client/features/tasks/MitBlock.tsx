@@ -40,19 +40,25 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
     setProjectId(existing?.projectId ?? '');
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSlot || !title.trim()) return;
-    await upsertMit.mutateAsync({
-      slot: editingSlot,
-      title: title.trim(),
-      projectId: projectId || null,
-      taskId: linkedTaskId || null
-    });
-    setEditingSlot(null);
-    setTitle('');
-    setLinkedTaskId('');
-    setProjectId('');
+    upsertMit.mutate(
+      {
+        slot: editingSlot,
+        title: title.trim(),
+        projectId: projectId || null,
+        taskId: linkedTaskId || null
+      },
+      {
+        onSuccess: () => {
+          setEditingSlot(null);
+          setTitle('');
+          setLinkedTaskId('');
+          setProjectId('');
+        }
+      }
+    );
   };
 
   const handleSelectTask = (tid: string) => {

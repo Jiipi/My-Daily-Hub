@@ -1,11 +1,27 @@
-import { startTransition, useCallback, useEffect, useState } from 'react';
+import { startTransition, Suspense, useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
+import { Skeleton } from '@/components/ui/skeleton';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
 import { MobileTabBar } from './MobileTabBar';
 import { QuickCaptureSheet, type QuickCaptureTab, type SharePrefill } from './QuickCaptureSheet';
 import { Sidebar } from './Sidebar';
 import { ViewTransitionBoundary } from './ViewTransitionBoundary';
+
+function RouteLoadingFallback() {
+  return (
+    <div role="status" className="space-y-5" aria-busy="true" aria-label="Đang tải trang">
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-36" />
+        <Skeleton className="h-9 w-72" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Skeleton className="h-64 lg:col-span-7 rounded-[var(--radius-lg)]" />
+        <Skeleton className="h-64 lg:col-span-5 rounded-[var(--radius-lg)]" />
+      </div>
+    </div>
+  );
+}
 
 const LS_SIDEBAR = 'nhip:sidebar-collapsed';
 
@@ -163,7 +179,9 @@ export function AppShell() {
           className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-10"
         >
           <ViewTransitionBoundary>
-            <Outlet context={{ openQuickCapture }} />
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Outlet context={{ openQuickCapture }} />
+            </Suspense>
           </ViewTransitionBoundary>
         </main>
       </div>

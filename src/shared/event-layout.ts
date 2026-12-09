@@ -43,11 +43,11 @@ export function layoutOverlappingBlocks<T extends TimeBlockInput>(
 
   const totalSpan = Math.max(60, dayEndMin - dayStartMin);
   const sorted = items
-    .map((item) => ({
-      item,
-      start: Math.max(dayStartMin, Math.min(dayEndMin - 15, item.startMin)),
-      end: Math.max(item.startMin + 15, Math.min(dayEndMin, item.endMin))
-    }))
+    .map((item) => {
+      const start = Math.max(dayStartMin, Math.min(dayEndMin - 15, item.startMin));
+      const end = Math.min(dayEndMin, Math.max(start + 15, item.endMin));
+      return { item, start, end };
+    })
     .sort((a, b) => a.start - b.start || b.end - a.end);
 
   const clusters: Array<typeof sorted> = [];

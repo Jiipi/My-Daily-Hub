@@ -117,9 +117,15 @@ describe('Shared Pure Logic — Lộ trình 90 ngày, NL Parser & Calendar Layou
     expect(p4.dueDateVn).toBe('2026-12-09');
     expect(p4.scheduledStart).toBe('2026-12-09T15:00');
     expect(p4.title).toBe('gọi khách');
+
+    // Invalid date-like tokens (e.g. "50/50") must remain intact in title; "gấp" sets P3
+    const p5 = parseVietnameseQuickAdd('Chia tiền 50/50 với Minh gấp', today);
+    expect(p5.dueDateVn).toBeNull();
+    expect(p5.priority).toBe(3);
+    expect(p5.title).toBe('Chia tiền 50/50 với Minh');
   });
 
-  it('lays out overlapping calendar events side-by-side in non-colliding columns', () => {
+  it('lays out overlapping calendar events side-by-side and clamps early/late boundaries safely', () => {
     const layout = layoutOverlappingBlocks([
       { id: 'a', startMin: 540, endMin: 660 }, // 09:00-11:00
       { id: 'b', startMin: 570, endMin: 630 }, // 09:30-10:30 (overlaps a)
@@ -134,5 +140,20 @@ describe('Shared Pure Logic — Lộ trình 90 ngày, NL Parser & Calendar Layou
     expect(byId.c.column).toBe(1);
     expect(byId.d.columnCount).toBe(1);
     expect(byId.d.column).toBe(0);
+
+    // Pre-05:00 event clamped into 05:00..24:00 grid must not collide in column 0 with a 05:00 event
+    const clamped = layoutOverlappingBlocks(
+      [
+        { id: 'early', startMin: 60, endMin: 120 },  // 01:00-02:00
+        { id: 'five', startMin: 300, endMin: 360 },  // 05:00-06:00
+        { id: 'late', startMin: 1430, endMin: 1439 } // 23:50-23:59
+      ],
+      300,
+      1440
+    );
+    const cById = Object.fromEntries(clamped.map((x) => [x.item.id, x]));
+    expect(cById.early.columnCount).toBe(2);
+    expect(cById.early.column).not.toBe(cById.five.column);
+    expect(cById.late.topPct + cById.late.heightPct).toBeLessThanOrEqual(101);
   });
 });

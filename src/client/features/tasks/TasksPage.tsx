@@ -52,43 +52,45 @@ const PRIORITY_META: Record<TaskPriority, { label: string; cls: string }> = {
   3: { label: 'P3 · Gấp', cls: 'text-status-danger-fg bg-status-danger-soft border-status-danger/35' }
 };
 
-interface SortableTaskRowProps {
+interface TaskRowBaseProps {
   task: PlannerTask;
-  index: number;
   projectTitle?: string;
   todayVn: string;
   onToggleDone: (task: PlannerTask) => void;
   onSchedule: (task: PlannerTask, dateVn: string, startHHmm: string, endHHmm: string) => void;
   onChangePriority: (task: PlannerTask, priority: TaskPriority) => void;
   onRequestDelete: (task: PlannerTask) => void;
+  containerRef?: (el: Element | null) => void;
+  handleRef?: (el: Element | null) => void;
+  isDragging?: boolean;
+  sortable?: boolean;
 }
 
-function SortableTaskRow({
+function TaskRowInner({
   task,
-  index,
   projectTitle,
   todayVn,
   onToggleDone,
   onSchedule,
   onChangePriority,
-  onRequestDelete
-}: SortableTaskRowProps) {
-  const { ref, handleRef, isDragging } = useSortable({
-    id: task.id,
-    index
-  });
-
+  onRequestDelete,
+  containerRef,
+  handleRef,
+  isDragging = false,
+  sortable = false
+}: TaskRowBaseProps) {
   const [schedDate, setSchedDate] = useState(task.dueDateVn || todayVn);
   const [schedStart, setSchedStart] = useState(task.scheduledStart?.slice(11, 16) || '09:00');
   const [schedEnd, setSchedEnd] = useState(task.scheduledEnd?.slice(11, 16) || '10:00');
   const [schedOpen, setSchedOpen] = useState(false);
 
   const isDone = task.status === 'done';
+  const isOverdue = !isDone && Boolean(task.dueDateVn && task.dueDateVn < todayVn);
   const prio = PRIORITY_META[task.priority];
 
   return (
     <div
-      ref={ref}
+      ref={containerRef}
       data-testid={`task-row-${task.id}`}
       className={cn(
         'rounded-lg border border-border bg-surface px-3 py-2.5 flex items-center gap-2.5 transition-all duration-180',
@@ -96,14 +98,16 @@ function SortableTaskRow({
         isDone && 'bg-surface-2/50'
       )}
     >
-      <button
-        ref={handleRef}
-        type="button"
-        aria-label={`Kéo sắp xếp ${task.title}`}
-        className="text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none"
-      >
-        <GripVertical className="size-4" />
-      </button>
+      {sortable && (
+        <button
+          ref={handleRef}
+          type="button"
+          aria-label={`Kéo sắp xếp ${task.title}`}
+          className="text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none"
+        >
+          <GripVertical className="size-4" />
+        </button>
+      )}
 
       <Checkbox
         aria-label={`Hoàn thành việc ${task.title}`}
@@ -121,6 +125,14 @@ function SortableTaskRow({
           >
             {task.title}
           </span>
+          {isOverdue && (
+            <Badge
+              variant="outline"
+              className="text-[10px] h-5 text-status-danger-fg bg-status-danger-soft border-status-danger/35"
+            >
+              Quá hạn
+            </Badge>
+          )}
           {task.mitSlot && (
             <Badge variant="secondary" className="text-[10px] font-mono h-5">
               MIT #{task.mitSlot}
@@ -133,7 +145,11 @@ function SortableTaskRow({
           )}
         </div>
         <div className="flex items-center gap-2.5 text-[11px] text-ink-muted font-mono mt-0.5 flex-wrap">
-          {task.dueDateVn && <span>{task.dueDateVn}</span>}
+          {task.dueDateVn && (
+            <span className={cn(isOverdue && 'text-status-danger-fg font-semibold')}>
+              {task.dueDateVn}
+            </span>
+          )}
           {task.scheduledStart && task.scheduledEnd && (
             <span className="inline-flex items-center gap-1 text-accent">
               <Clock className="size-3" />
@@ -208,6 +224,10 @@ function SortableTaskRow({
               size="sm"
               className="w-full"
               onClick={() => {
+                if (schedEnd <= schedStart) {
+                  toast.error('Giờ kết thúc phải sau giờ bắt đầu.');
+                  return;
+                }
                 onSchedule(task, schedDate, schedStart, schedEnd);
                 setSchedOpen(false);
               }}
@@ -227,6 +247,27 @@ function SortableTaskRow({
         <Trash2 className="size-4" />
       </button>
     </div>
+  );
+}
+
+interface SortableTaskRowProps extends Omit<TaskRowBaseProps, 'containerRef' | 'handleRef' | 'isDragging' | 'sortable'> {
+  index: number;
+}
+
+function SortableTaskRow({ index, ...rest }: SortableTaskRowProps) {
+  const { ref, handleRef, isDragging } = useSortable({
+    id: rest.task.id,
+    index
+  });
+
+  return (
+    <TaskRowInner
+      {...rest}
+      containerRef={ref}
+      handleRef={handleRef}
+      isDragging={isDragging}
+      sortable
+    />
   );
 }
 
@@ -284,7 +325,14 @@ export function TasksPage() {
       return byPrio.filter((t) => !t.dueDateVn && !t.projectId && !t.scheduledStart);
     }
     if (tab === 'today') {
-      return byPrio.filter((t) => t.dueDateVn === todayVn || t.scheduledStart?.startsWith(todayVn));
+      return byPrio.filter((t) => {
+        const isTodayMatch = t.dueDateVn === todayVn || t.scheduledStart?.startsWith(todayVn);
+        const isOverdueTodo =
+          t.status === 'todo' &&
+          ((Boolean(t.dueDateVn) && t.dueDateVn! < todayVn) ||
+            (Boolean(t.scheduledStart) && t.scheduledStart!.slice(0, 10) < todayVn));
+        return isTodayMatch || isOverdueTodo;
+      });
     }
     if (tab === 'upcoming') {
       return byPrio.filter((t) => Boolean(t.dueDateVn && t.dueDateVn > todayVn));
@@ -353,15 +401,25 @@ export function TasksPage() {
     startHHmm: string,
     endHHmm: string
   ) => {
-    updateTask.mutate({
-      id: task.id,
-      payload: {
-        dueDateVn: dateVn,
-        scheduledStart: `${dateVn}T${startHHmm}`,
-        scheduledEnd: `${dateVn}T${endHHmm}`
+    if (endHHmm <= startHHmm) {
+      toast.error('Giờ kết thúc phải sau giờ bắt đầu.');
+      return;
+    }
+    updateTask.mutate(
+      {
+        id: task.id,
+        payload: {
+          dueDateVn: dateVn,
+          scheduledStart: `${dateVn}T${startHHmm}`,
+          scheduledEnd: `${dateVn}T${endHHmm}`
+        }
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Đã xếp "${task.title}" vào ${dateVn} ${startHHmm}–${endHHmm}`);
+        }
       }
-    });
-    toast.success(`Đã xếp "${task.title}" vào ${dateVn} ${startHHmm}–${endHHmm}`);
+    );
   };
 
   const handleDragEnd = (event: {
@@ -389,16 +447,22 @@ export function TasksPage() {
     );
   };
 
-  const handleCreateProject = async (e: React.FormEvent) => {
+  const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!projTitle.trim()) return;
-    await createProject.mutateAsync({
-      domain: projDomain,
-      title: projTitle.trim(),
-      notes: projNotes.trim()
-    });
-    setProjTitle('');
-    setProjNotes('');
+    createProject.mutate(
+      {
+        domain: projDomain,
+        title: projTitle.trim(),
+        notes: projNotes.trim()
+      },
+      {
+        onSuccess: () => {
+          setProjTitle('');
+          setProjNotes('');
+        }
+      }
+    );
   };
 
   return (
@@ -517,11 +581,10 @@ export function TasksPage() {
                     </button>
                     {showCompleted && (
                       <div className="space-y-2 mt-2">
-                        {doneTasks.map((task, idx) => (
-                          <SortableTaskRow
+                        {doneTasks.map((task) => (
+                          <TaskRowInner
                             key={task.id}
                             task={task}
-                            index={idx}
                             projectTitle={
                               task.projectId ? projectMap.get(task.projectId) : undefined
                             }
@@ -609,83 +672,130 @@ export function TasksPage() {
                   </CardContent>
                 </Card>
               ) : (
-                projects.map((p) => (
-                  <Card key={p.id}>
-                    <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-ink">{p.title}</span>
-                          <Badge
-                            variant={p.status === 'active' ? 'default' : 'secondary'}
-                            className="text-[11px]"
-                          >
-                            {p.status === 'active'
-                              ? 'Đang chạy'
-                              : p.status === 'paused'
-                                ? 'Tạm dừng'
-                                : p.status === 'completed'
-                                  ? 'Hoàn thành'
-                                  : 'Lưu trữ'}
-                          </Badge>
-                          <Badge variant="outline" className="text-[11px]">
-                            {p.domain === 'work'
-                              ? 'Công việc'
-                              : p.domain === 'content'
-                                ? 'Nội dung'
-                                : 'Cá nhân'}
-                          </Badge>
-                        </div>
-                        {p.notes && <p className="text-xs text-ink-muted">{p.notes}</p>}
-                      </div>
+                projects.map((p) => {
+                  const linkedTasks = allTasks.filter(
+                    (t) => t.projectId === p.id && t.status !== 'archived'
+                  );
+                  return (
+                    <Card key={p.id}>
+                      <CardContent className="p-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-semibold text-ink">{p.title}</span>
+                              <Badge
+                                variant={p.status === 'active' ? 'default' : 'secondary'}
+                                className="text-[11px]"
+                              >
+                                {p.status === 'active'
+                                  ? 'Đang chạy'
+                                  : p.status === 'paused'
+                                    ? 'Tạm dừng'
+                                    : p.status === 'completed'
+                                      ? 'Hoàn thành'
+                                      : 'Lưu trữ'}
+                              </Badge>
+                              <Badge variant="outline" className="text-[11px]">
+                                {p.domain === 'work'
+                                  ? 'Công việc'
+                                  : p.domain === 'content'
+                                    ? 'Nội dung'
+                                    : 'Cá nhân'}
+                              </Badge>
+                              {linkedTasks.length > 0 && (
+                                <span className="text-[11px] font-mono text-ink-muted">
+                                  {linkedTasks.filter((t) => t.status === 'done').length}/{linkedTasks.length} việc
+                                </span>
+                              )}
+                            </div>
+                            {p.notes && <p className="text-xs text-ink-muted">{p.notes}</p>}
+                          </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {p.status === 'active' ? (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() =>
-                              updateProject.mutate({ id: p.id, payload: { status: 'paused' } })
-                            }
-                          >
-                            <PauseCircle className="size-3.5" />
-                            <span>Tạm dừng</span>
-                          </Button>
-                        ) : (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() =>
-                              updateProject.mutate({ id: p.id, payload: { status: 'active' } })
-                            }
-                          >
-                            <PlayCircle className="size-3.5" />
-                            <span>Mở lại</span>
-                          </Button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {p.status === 'active' ? (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                onClick={() =>
+                                  updateProject.mutate({ id: p.id, payload: { status: 'paused' } })
+                                }
+                              >
+                                <PauseCircle className="size-3.5" />
+                                <span>Tạm dừng</span>
+                              </Button>
+                            ) : (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                onClick={() =>
+                                  updateProject.mutate({ id: p.id, payload: { status: 'active' } })
+                                }
+                              >
+                                <PlayCircle className="size-3.5" />
+                                <span>Mở lại</span>
+                              </Button>
+                            )}
+                            {p.status !== 'completed' && (
+                              <Button
+                                size="xs"
+                                variant="secondary"
+                                onClick={() =>
+                                  updateProject.mutate({ id: p.id, payload: { status: 'completed' } })
+                                }
+                              >
+                                <CheckCircle2 className="size-3.5" />
+                                <span>Xong</span>
+                              </Button>
+                            )}
+                            <Button
+                              size="icon-xs"
+                              variant="ghost"
+                              onClick={() => deleteProject.mutate(p.id)}
+                              aria-label={`Xóa dự án ${p.title}`}
+                            >
+                              <Trash2 className="size-3.5 text-status-danger" />
+                            </Button>
+                          </div>
+                        </div>
+
+                        {linkedTasks.length > 0 && (
+                          <div className="border-t border-border pt-2.5 space-y-1.5">
+                            {linkedTasks.map((t) => {
+                              const done = t.status === 'done';
+                              return (
+                                <div
+                                  key={t.id}
+                                  className="flex items-center justify-between gap-2 text-xs rounded-md bg-bg px-2.5 py-1.5 border border-border/70"
+                                >
+                                  <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                    <Checkbox
+                                      aria-label={`Hoàn thành việc ${t.title}`}
+                                      checked={done}
+                                      onCheckedChange={() => handleToggleDone(t)}
+                                    />
+                                    <span
+                                      className={cn(
+                                        'truncate font-medium',
+                                        done ? 'line-through text-ink-muted' : 'text-ink'
+                                      )}
+                                    >
+                                      {t.title}
+                                    </span>
+                                  </label>
+                                  {t.dueDateVn && (
+                                    <span className="font-mono text-[11px] text-ink-muted shrink-0">
+                                      {t.dueDateVn}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         )}
-                        {p.status !== 'completed' && (
-                          <Button
-                            size="xs"
-                            variant="secondary"
-                            onClick={() =>
-                              updateProject.mutate({ id: p.id, payload: { status: 'completed' } })
-                            }
-                          >
-                            <CheckCircle2 className="size-3.5" />
-                            <span>Xong</span>
-                          </Button>
-                        )}
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          onClick={() => deleteProject.mutate(p.id)}
-                          aria-label={`Xóa dự án ${p.title}`}
-                        >
-                          <Trash2 className="size-3.5 text-status-danger" />
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))
+                      </CardContent>
+                    </Card>
+                  );
+                })
               )}
             </div>
           </div>

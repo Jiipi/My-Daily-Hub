@@ -380,6 +380,7 @@ export function GoalsPage() {
                                     className="flex items-start gap-3 px-4 py-3 min-h-11 cursor-pointer hover:bg-surface-2/50 transition-colors duration-120"
                                   >
                                     <Checkbox
+                                      aria-label={`${tag}: ${text}`}
                                       checked={checked}
                                       onCheckedChange={(val) =>
                                         handleToggleRoadTask(taskId, Boolean(val))

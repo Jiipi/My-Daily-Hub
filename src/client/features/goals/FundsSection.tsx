@@ -45,14 +45,22 @@ export function FundsSection({ state }: FundsSectionProps) {
   const [draftPc, setDraftPc] = useState(() => vndToMillionsStr(state.prefs.targets.pc));
   const [draftMoto, setDraftMoto] = useState(() => vndToMillionsStr(state.prefs.targets.moto));
   const [draftStart, setDraftStart] = useState(() => vndToMillionsStr(state.prefs.start));
+  const [draftDirty, setDraftDirty] = useState(false);
 
-  // Sync incoming prefs when loaded from SQLite
+  // Sync incoming prefs when loaded from SQLite (skip if user has unsaved edits)
   useEffect(() => {
+    if (draftDirty) return;
     setDraftSg(vndToMillionsStr(state.prefs.targets.sg));
     setDraftPc(vndToMillionsStr(state.prefs.targets.pc));
     setDraftMoto(vndToMillionsStr(state.prefs.targets.moto));
     setDraftStart(vndToMillionsStr(state.prefs.start));
-  }, [state.prefs.targets.sg, state.prefs.targets.pc, state.prefs.targets.moto, state.prefs.start]);
+  }, [
+    draftDirty,
+    state.prefs.targets.sg,
+    state.prefs.targets.pc,
+    state.prefs.targets.moto,
+    state.prefs.start
+  ]);
 
   useEffect(() => {
     if (!userToggledEditor) {
@@ -62,7 +70,12 @@ export function FundsSection({ state }: FundsSectionProps) {
 
   const handleToggleEditor = () => {
     setUserToggledEditor(true);
-    setEditorOpen((prev) => !prev);
+    if (editorOpen) {
+      setDraftDirty(false);
+      setEditorOpen(false);
+    } else {
+      setEditorOpen(true);
+    }
   };
 
   const handleSavePrefs = (e: React.FormEvent) => {
@@ -81,6 +94,7 @@ export function FundsSection({ state }: FundsSectionProps) {
       { id: 'prefs', data: nextPrefs },
       {
         onSuccess: () => {
+          setDraftDirty(false);
           toast.success('Đã lưu mục tiêu 3 quỹ tiết kiệm');
         }
       }
@@ -223,7 +237,10 @@ export function FundsSection({ state }: FundsSectionProps) {
                     min="0"
                     step="0.5"
                     value={draftSg}
-                    onChange={(e) => setDraftSg(e.target.value)}
+                    onChange={(e) => {
+                      setDraftDirty(true);
+                      setDraftSg(e.target.value);
+                    }}
                     placeholder="Ví dụ: 15"
                     className="bg-surface font-mono tabular-nums"
                   />
@@ -240,7 +257,10 @@ export function FundsSection({ state }: FundsSectionProps) {
                     min="0"
                     step="0.5"
                     value={draftPc}
-                    onChange={(e) => setDraftPc(e.target.value)}
+                    onChange={(e) => {
+                      setDraftDirty(true);
+                      setDraftPc(e.target.value);
+                    }}
                     placeholder="Ví dụ: 25"
                     className="bg-surface font-mono tabular-nums"
                   />
@@ -257,7 +277,10 @@ export function FundsSection({ state }: FundsSectionProps) {
                     min="0"
                     step="0.5"
                     value={draftMoto}
-                    onChange={(e) => setDraftMoto(e.target.value)}
+                    onChange={(e) => {
+                      setDraftDirty(true);
+                      setDraftMoto(e.target.value);
+                    }}
                     placeholder="Ví dụ: 45"
                     className="bg-surface font-mono tabular-nums"
                   />
@@ -274,7 +297,10 @@ export function FundsSection({ state }: FundsSectionProps) {
                     min="0"
                     step="0.1"
                     value={draftStart}
-                    onChange={(e) => setDraftStart(e.target.value)}
+                    onChange={(e) => {
+                      setDraftDirty(true);
+                      setDraftStart(e.target.value);
+                    }}
                     placeholder="Ví dụ: 3.5"
                     className="bg-surface font-mono tabular-nums"
                   />

@@ -368,7 +368,7 @@ export function HabitsPage() {
                           <span className="text-[11px] font-mono text-ink-muted">
                             {WD_SHORT[weekdayIdx]}
                           </span>
-                          <span className="text-xs text-ink-muted/60 mt-1">—</span>
+                          <span className="text-xs text-ink-muted mt-1">—</span>
                         </div>
                       );
                     }
@@ -400,7 +400,7 @@ export function HabitsPage() {
                           isToday && 'ring-2 ring-ink ring-offset-2 ring-offset-surface'
                         )}
                       >
-                        <span className="text-[11px] font-medium leading-none opacity-85">
+                        <span className="text-[11px] font-medium leading-none">
                           {WD_SHORT[dow]}
                         </span>
                         <span className="font-mono text-sm sm:text-base font-semibold tabular-nums leading-none">

@@ -93,7 +93,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const isEdit = Boolean(draft?.id);
   const busy = createEvent.isPending || updateEvent.isPending || deleteEvent.isPending;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !dateVn) return;
 
@@ -110,17 +110,18 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     };
 
     if (isEdit && draft?.id) {
-      await updateEvent.mutateAsync({ id: draft.id, payload });
+      updateEvent.mutate(
+        { id: draft.id, payload },
+        { onSuccess: () => onOpenChange(false) }
+      );
     } else {
-      await createEvent.mutateAsync(payload);
+      createEvent.mutate(payload, { onSuccess: () => onOpenChange(false) });
     }
-    onOpenChange(false);
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!draft?.id) return;
-    await deleteEvent.mutateAsync(draft.id);
-    onOpenChange(false);
+    deleteEvent.mutate(draft.id, { onSuccess: () => onOpenChange(false) });
   };
 
   return (

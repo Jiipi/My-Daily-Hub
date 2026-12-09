@@ -56,11 +56,11 @@ export function TodayTimelineCard({
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
+      <CardHeader className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <CardTitle className="flex items-center gap-2">
-            <CalendarDays className="size-4 text-accent shrink-0" />
-            <span className="truncate">Dòng thời gian hôm nay</span>
+            <CalendarDays className="size-4 text-accent shrink-0" aria-hidden="true" />
+            <span>Dòng thời gian hôm nay</span>
           </CardTitle>
           <CardDescription>
             {isToday ? (
@@ -70,8 +70,13 @@ export function TodayTimelineCard({
           </CardDescription>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button variant="ghost" size="sm" onClick={onAddEvent}>
-            <Plus className="size-3.5" />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onAddEvent}
+            aria-label="Thêm sự kiện mới"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Sự kiện</span>
           </Button>
           <Button
@@ -117,13 +122,13 @@ export function TodayTimelineCard({
                           <span
                             className={cn(
                               'text-sm font-medium truncate',
-                              ev.taskStatus === 'done' && 'line-through opacity-70'
+                              ev.taskStatus === 'done' && 'line-through'
                             )}
                           >
                             {ev.title}
                           </span>
                         </div>
-                        <div className="text-[11px] opacity-80">
+                        <div className="text-[11px]">
                           {ev.source === 'google'
                             ? 'Google Calendar · Chỉ đọc'
                             : ev.source === 'task'
@@ -157,16 +162,30 @@ export function TodayTimelineCard({
                         className={cn(
                           'px-3 py-2 flex items-start gap-3 text-xs transition-colors',
                           isActive && 'bg-accent-soft/75 border-l-[3px] border-l-accent',
-                          isPast && 'opacity-55'
+                          isPast && 'bg-surface-2/40'
                         )}
                       >
-                        <span className="font-mono tabular-nums text-ink-secondary shrink-0 w-22">
+                        <span
+                          className={cn(
+                            'font-mono tabular-nums shrink-0 w-22',
+                            isPast ? 'text-ink-muted' : 'text-ink-secondary'
+                          )}
+                        >
                           {b.t}
                           {b.e ? `–${b.e}` : ''}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={cn('font-medium text-ink', isActive && 'text-accent-soft-fg font-semibold')}>
+                            <span
+                              className={cn(
+                                'font-medium',
+                                isActive
+                                  ? 'text-accent-soft-fg font-semibold'
+                                  : isPast
+                                    ? 'text-ink-muted line-through decoration-border-strong'
+                                    : 'text-ink'
+                              )}
+                            >
                               {b.l}
                             </span>
                             {b.hard && (

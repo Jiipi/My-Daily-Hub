@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, registerUnauthorizedHandler } from '@/lib/api';
 
 interface AuthContextValue {
   authChecked: boolean;
@@ -42,6 +42,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const markUnauthenticated = useCallback(() => {
     setAuthenticated(false);
   }, []);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(markUnauthenticated);
+    return () => registerUnauthorizedHandler(null);
+  }, [markUnauthenticated]);
 
   const logout = useCallback(async () => {
     try {

@@ -354,15 +354,27 @@ export function StyleguidePage() {
 
               <div className="flex flex-wrap items-center gap-6">
                 <label className="inline-flex items-center gap-2.5 text-sm text-ink cursor-pointer">
-                  <Checkbox checked={checkedA} onCheckedChange={(v) => setCheckedA(Boolean(v))} />
+                  <Checkbox
+                    aria-label="Hoàn thành MIT #1"
+                    checked={checkedA}
+                    onCheckedChange={(v) => setCheckedA(Boolean(v))}
+                  />
                   <span>Hoàn thành MIT #1</span>
                 </label>
                 <label className="inline-flex items-center gap-2.5 text-sm text-ink cursor-pointer">
-                  <Checkbox checked={checkedB} onCheckedChange={(v) => setCheckedB(Boolean(v))} />
+                  <Checkbox
+                    aria-label="20 phút tiếng Anh"
+                    checked={checkedB}
+                    onCheckedChange={(v) => setCheckedB(Boolean(v))}
+                  />
                   <span>20 phút tiếng Anh</span>
                 </label>
                 <label className="inline-flex items-center gap-2.5 text-sm text-ink cursor-pointer">
-                  <Switch checked={switchVal} onCheckedChange={(v) => setSwitchVal(Boolean(v))} />
+                  <Switch
+                    aria-label="Khung ngày mẫu"
+                    checked={switchVal}
+                    onCheckedChange={(v) => setSwitchVal(Boolean(v))}
+                  />
                   <span>Khung ngày mẫu</span>
                 </label>
               </div>

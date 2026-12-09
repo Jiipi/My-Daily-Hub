@@ -28,24 +28,31 @@ export function QuickAddBar({
     return parseVietnameseQuickAdd(text, todayVn);
   }, [text, todayVn]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!parsed || !parsed.title) return;
 
-    await createTask.mutateAsync({
-      title: parsed.title,
-      dueDateVn: parsed.dueDateVn ?? defaultDueDateVn,
-      scheduledStart: parsed.scheduledStart,
-      scheduledEnd: parsed.scheduledEnd,
-      priority: parsed.priority,
-      projectId: defaultProjectId
-    });
-    toast.success(
-      parsed.scheduledStart
-        ? `Đã thêm "${parsed.title}" (${parsed.scheduledStart.slice(0, 10)} ${parsed.scheduledStart.slice(11, 16)})`
-        : `Đã thêm "${parsed.title}"`
+    const snapshot = parsed;
+    createTask.mutate(
+      {
+        title: snapshot.title,
+        dueDateVn: snapshot.dueDateVn ?? defaultDueDateVn,
+        scheduledStart: snapshot.scheduledStart,
+        scheduledEnd: snapshot.scheduledEnd,
+        priority: snapshot.priority,
+        projectId: defaultProjectId
+      },
+      {
+        onSuccess: () => {
+          toast.success(
+            snapshot.scheduledStart
+              ? `Đã thêm "${snapshot.title}" (${snapshot.scheduledStart.slice(0, 10)} ${snapshot.scheduledStart.slice(11, 16)})`
+              : `Đã thêm "${snapshot.title}"`
+          );
+          setText('');
+        }
+      }
     );
-    setText('');
   };
 
   return (

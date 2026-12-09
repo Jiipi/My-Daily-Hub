@@ -27,7 +27,8 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'node dist/server/node-server.mjs',
+    command:
+      'node -e "const fs=require(\'node:fs\');for(const s of [\'\',\'-wal\',\'-shm\'])try{fs.unlinkSync(\'.scratch/e2e.sqlite\'+s)}catch{}" && node dist/server/node-server.mjs',
     url: 'http://127.0.0.1:3198/api/health',
     reuseExistingServer: false,
     timeout: 20_000,
@@ -35,6 +36,7 @@ export default defineConfig({
       ...process.env,
       APP_ENV: 'development',
       APP_ACCESS_PIN: '2026',
+      GAS_WEBHOOK_SECRET: 'nhip-e2e-webhook-secret-2026',
       HOST: '127.0.0.1',
       PORT: '3198',
       DB_PATH: e2eDbPath,

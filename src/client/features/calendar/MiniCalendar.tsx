@@ -90,8 +90,8 @@ export function MiniCalendar({
                   : isToday
                     ? 'bg-accent-soft text-accent-soft-fg font-semibold'
                     : inMonth
-                      ? 'text-ink hover:bg-surface-2'
-                      : 'text-ink-muted/45 hover:bg-surface-2'
+                      ? 'text-ink font-medium hover:bg-surface-2'
+                      : 'text-ink-muted hover:bg-surface-2'
               )}
             >
               {Number(d.slice(8, 10))}

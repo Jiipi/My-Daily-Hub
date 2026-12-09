@@ -190,6 +190,12 @@ export function TodayPage() {
     setQcvOpen(false);
   };
 
+  const showApiError = (fallback: string) => (err: unknown) => {
+    if ((err as { status?: number })?.status !== 401) {
+      toast.error(err instanceof Error ? err.message : fallback);
+    }
+  };
+
   const wearOutfitMutation = useMutation({
     mutationFn: ({ itemIds, source }: { itemIds: string[]; source: 'ai_pick' | 'deterministic_fallback' }) =>
       api.wearOutfit(itemIds, source),
@@ -197,7 +203,8 @@ export function TodayPage() {
       toast.success(`Đã mặc set đồ · Khóa giặt tự động đến ${res.washUntilDateVn}`);
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
-    }
+    },
+    onError: showApiError('Không thể ghi nhận set đồ mặc hôm nay')
   });
 
   const seedClosetMutation = useMutation({
@@ -206,7 +213,8 @@ export function TodayPage() {
       toast.success(`Đã nạp ${res.count} món đồ thực chiến Đà Nẵng`);
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
-    }
+    },
+    onError: showApiError('Không thể nạp 10 món đồ mẫu')
   });
 
   const feedbackMutation = useMutation({
@@ -214,7 +222,8 @@ export function TodayPage() {
     onSuccess: (_res, vars) => {
       toast.success(vars.vote === 1 ? 'Đã ghi nhớ gu phối đồ hợp hôm nay' : 'Đã hạ ưu tiên phối đồ này');
       if (vars.vote === -1) void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-    }
+    },
+    onError: showApiError('Không thể gửi phản hồi phối đồ')
   });
 
   const generateIdeaMutation = useMutation({
@@ -223,7 +232,8 @@ export function TodayPage() {
       toast.success('Đã rút 3 góc mở bài mới ngay trên Hôm nay');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['content'] });
-    }
+    },
+    onError: showApiError('Không thể sinh ý tưởng nội dung')
   });
 
   const weeklyReviewMutation = useMutation({
@@ -231,15 +241,32 @@ export function TodayPage() {
     onSuccess: () => {
       toast.success('Đã lưu Rà soát Tuần');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-    }
+    },
+    onError: showApiError('Không thể lưu Rà soát Tuần')
   });
 
-  const handleAlertAction = async (card: ConditionalAlertCard) => {
-    if (card.type === 'maintenance_due') {
-      await api.markMaintenanceServiced(card.refId);
+  const markServicedMutation = useMutation({
+    mutationFn: (assetId: string) => api.markMaintenanceServiced(assetId),
+    onSuccess: () => {
       toast.success('Đã ghi nhận bảo dưỡng hôm nay');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['protection'] });
+    },
+    onError: showApiError('Không thể ghi nhận bảo dưỡng')
+  });
+
+  const markIdeaCopiedMutation = useMutation({
+    mutationFn: (ideaId: string) => api.markIdeaCopiedToStudio(ideaId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['content'] });
+    },
+    onError: showApiError('Không thể cập nhật trạng thái dàn ý')
+  });
+
+  const handleAlertAction = (card: ConditionalAlertCard) => {
+    if (card.type === 'maintenance_due') {
+      markServicedMutation.mutate(card.refId);
     } else {
       startTransition(() => navigate('/wealth'));
     }
@@ -533,7 +560,9 @@ export function TodayPage() {
                   rows={2}
                   value={r1}
                   onChange={(e) => setR1(e.target.value)}
-                  onBlur={() => saveDayPatch({ r1 })}
+                  onBlur={() => {
+                    if (r1 !== dayDoc.r1) saveDayPatch({ r1 });
+                  }}
                   placeholder="Ví dụ: viết xong README, gửi 2 CV"
                 />
               </div>
@@ -546,7 +575,9 @@ export function TodayPage() {
                       rows={2}
                       value={r2}
                       onChange={(e) => setR2(e.target.value)}
-                      onBlur={() => saveDayPatch({ r2 })}
+                      onBlur={() => {
+                        if (r2 !== dayDoc.r2) saveDayPatch({ r2 });
+                      }}
                       placeholder="Ví dụ: chưa chốt lịch phỏng vấn"
                     />
                   </div>
@@ -557,7 +588,9 @@ export function TodayPage() {
                       rows={2}
                       value={r3}
                       onChange={(e) => setR3(e.target.value)}
-                      onBlur={() => saveDayPatch({ r3 })}
+                      onBlur={() => {
+                        if (r3 !== dayDoc.r3) saveDayPatch({ r3 });
+                      }}
                       placeholder="Ví dụ: xử lý test API đầu tiên lúc 8:30"
                     />
                   </div>
@@ -667,6 +700,7 @@ export function TodayPage() {
               {/* Wake */}
               <label className="flex items-center gap-2.5 py-1 cursor-pointer">
                 <Checkbox
+                  aria-label={g ? 'Dậy lúc 5:45' : 'Dậy lúc 7:30'}
                   checked={dayDoc.wake}
                   onCheckedChange={(v) => saveDayPatch({ wake: Boolean(v) })}
                 />
@@ -827,6 +861,7 @@ export function TodayPage() {
 
                     <label className="flex items-center gap-2.5 cursor-pointer">
                       <Checkbox
+                        aria-label="Đã stream"
                         checked={dayDoc.stream}
                         onCheckedChange={(v) => saveDayPatch({ stream: Boolean(v) })}
                       />
@@ -896,6 +931,7 @@ export function TodayPage() {
                 {g && (
                   <label className="flex items-center gap-2.5 cursor-pointer">
                     <Checkbox
+                      aria-label="Chụp 1 tấm ảnh lúc dừng chờ khách"
                       checked={dayDoc.photo}
                       onCheckedChange={(v) => saveDayPatch({ photo: Boolean(v) })}
                     />
@@ -911,6 +947,7 @@ export function TodayPage() {
                 </div>
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <Checkbox
+                    aria-label={`20 phút tiếng ${lang}`}
                     checked={dayDoc.lang}
                     onCheckedChange={(v) => saveDayPatch({ lang: Boolean(v) })}
                   />
@@ -922,6 +959,7 @@ export function TodayPage() {
                 {!g && (
                   <label className="flex items-center gap-2.5 cursor-pointer">
                     <Checkbox
+                      aria-label="Gym (3 buổi/tuần)"
                       checked={dayDoc.gym}
                       onCheckedChange={(v) => saveDayPatch({ gym: Boolean(v) })}
                     />
@@ -947,7 +985,7 @@ export function TodayPage() {
                       onBlur={() => {
                         const raw = Number(moneyInput.replace(/\D/g, ''));
                         const vnd = raw >= 10_000 ? raw : raw * 1000;
-                        saveDayPatch({ money: vnd });
+                        if (vnd !== dayDoc.money) saveDayPatch({ money: vnd });
                       }}
                       placeholder="450"
                       className="w-20 h-8 text-right font-mono text-xs"
@@ -958,6 +996,7 @@ export function TodayPage() {
 
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <Checkbox
+                    aria-label={`Lên giường trước ${bed}`}
                     checked={dayDoc.sleep}
                     onCheckedChange={(v) => saveDayPatch({ sleep: Boolean(v) })}
                   />
@@ -1138,7 +1177,7 @@ export function TodayPage() {
                     onClick={() => {
                       const text = formatIdeaForGeminiNotebook(b.todayContentSpotlight!);
                       void navigator.clipboard?.writeText(text);
-                      void api.markIdeaCopiedToStudio(b.todayContentSpotlight!.id);
+                      markIdeaCopiedMutation.mutate(b.todayContentSpotlight!.id);
                       toast.success('Đã sao chép dàn ý cho Gemini Notebook');
                     }}
                   >

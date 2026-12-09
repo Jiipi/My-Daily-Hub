@@ -32,6 +32,12 @@ import type {
   YoutubePainSignal
 } from '../../shared/types';
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -44,6 +50,9 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/')) {
+      unauthorizedHandler?.();
+    }
     const errMessage =
       (data as { message?: string; error?: string }).message ||
       (data as { error?: string }).error ||
@@ -279,6 +288,9 @@ export const api = {
     }),
 
   exportTrackerV2: () => requestJson<TrackerExportV2>('/api/tracker/export'),
+
+  getTrackerBackup: () =>
+    requestJson<{ exists: boolean; payload: unknown }>('/api/tracker/backup'),
 
   // --- Existing Core Briefing, Wardrobe, Content, Wealth APIs ---
   getTodayBriefing: () => requestJson<TodayBriefingResponse>('/api/briefing/today'),

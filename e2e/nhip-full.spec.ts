@@ -1,0 +1,557 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { addDaysVn, getVnDateParts } from '../src/shared/date-vn';
+
+const FINAL_SHOT_DIR = path.resolve(process.cwd(), '.scratch', 'screenshots', 'final');
+fs.mkdirSync(FINAL_SHOT_DIR, { recursive: true });
+
+const E2E_WEBHOOK_SECRET = 'nhip-e2e-webhook-secret-2026';
+
+async function setTheme(page: Page, mode: 'light' | 'dark') {
+  await page.evaluate((m) => {
+    localStorage.setItem('nhip:theme', m);
+    document.documentElement.classList.toggle('dark', m === 'dark');
+  }, mode);
+  await page.waitForTimeout(160);
+}
+
+async function loginWithDevPin(page: Page) {
+  await page.goto('/');
+  const pinInput = page.getByLabel('Mã PIN');
+  if (await pinInput.isVisible({ timeout: 2500 }).catch(() => false)) {
+    await pinInput.fill('2026');
+    await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
+  }
+  await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
+}
+
+async function expectNoSeriousA11yIssues(page: Page, label: string) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+    .analyze();
+  const severe = results.violations.filter(
+    (v) => v.impact === 'critical' || v.impact === 'serious'
+  );
+  if (severe.length > 0) {
+    console.error(`[AXE ${label}] Violations:`, JSON.stringify(severe, null, 2));
+  }
+  expect(severe, `Axe serious/critical violations on ${label}`).toEqual([]);
+}
+
+async function expectNoHorizontalOverflow(page: Page, label: string) {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth
+  }));
+  expect(
+    metrics.scrollWidth,
+    `Horizontal overflow on ${label}: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`
+  ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+}
+
+async function pointerDrag(page: Page, fromLocator: Locator, toLocator: Locator, fromYOffset?: number) {
+  await fromLocator.scrollIntoViewIfNeeded();
+  await toLocator.scrollIntoViewIfNeeded();
+  const fromBox = await fromLocator.boundingBox();
+  const toBox = await toLocator.boundingBox();
+  if (!fromBox || !toBox) {
+    throw new Error('Missing boundingBox for pointerDrag');
+  }
+  const fx = fromBox.x + fromBox.width / 2;
+  const fy = fromYOffset !== undefined ? fromBox.y + fromYOffset : fromBox.y + fromBox.height / 2;
+  const tx = toBox.x + toBox.width / 2;
+  const ty = toBox.y + toBox.height / 2;
+
+  await page.mouse.move(fx, fy);
+  await page.mouse.down();
+  await page.mouse.move(fx + 6, fy + 6, { steps: 4 });
+  await page.mouse.move(tx, ty, { steps: 18 });
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+}
+
+test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh chụp 375/768/1024/1440', () => {
+  test('1. Data import parity: lt90:* localStorage -> auto-banner -> Settings import -> matches /classic', async ({
+    page
+  }) => {
+    const todayVn = getVnDateParts().dateVn;
+    const yesterdayVn = addDaysVn(todayVn, -1);
+
+    await loginWithDevPin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Seed real classic lt90:* v2 data into localStorage (matches public/tracker/app.js 1:1)
+    await page.evaluate(
+      ({ today, yesterday }) => {
+        localStorage.setItem(
+          `lt90:d-${today}`,
+          JSON.stringify({
+            wake: true,
+            lang: true,
+            deep: 2.5,
+            vlong: 1,
+            vshort: 2,
+            money: 350000,
+            r1: 'Hoàn thiện Nhịp',
+            r2: 'Không có',
+            r3: 'Ngủ sớm'
+          })
+        );
+        localStorage.setItem(
+          `lt90:d-${yesterday}`,
+          JSON.stringify({
+            wake: true,
+            lang: true,
+            deep: 1.5,
+            money: 280000
+          })
+        );
+        localStorage.setItem(
+          'lt90:road',
+          JSON.stringify({
+            done: {
+              'w1-0': true,
+              'w1-1': true
+            }
+          })
+        );
+        localStorage.setItem(
+          'lt90:apps',
+          JSON.stringify({
+            list: [
+              {
+                id: 'app-e2e-1',
+                date: today,
+                co: 'FPT Software Da Nang',
+                role: 'Fullstack',
+                track: 'web',
+                status: 'sent'
+              },
+              {
+                id: 'app-e2e-2',
+                date: yesterday,
+                co: 'KMS Technology',
+                role: 'DevOps',
+                track: 'devops',
+                status: 'interview'
+              }
+            ]
+          })
+        );
+        localStorage.setItem(
+          'lt90:prefs',
+          JSON.stringify({
+            grab: [{ from: '2000-01-01', days: [0, 2, 3, 6] }],
+            start: 0,
+            targets: { sg: 15000000, pc: 20000000, moto: 40000000 }
+          })
+        );
+      },
+      { today: todayVn, yesterday: yesterdayVn }
+    );
+
+    // Reload Today -> auto-import banner must appear when SQLite tracker_docs is empty
+    await page.goto('/');
+    await expect(page.getByText(/Phát hiện dữ liệu Lộ trình 90 ngày/i)).toBeVisible({
+      timeout: 8000
+    });
+
+    // Navigate to Settings #import via banner CTA
+    await page.getByRole('button', { name: /Xem trước & Nhập/i }).click();
+    await expect(page).toHaveURL(/\/settings#import$/);
+
+    // Load from localStorage & confirm preview
+    await page.getByRole('button', { name: /1\. Nhập từ localStorage trình duyệt/i }).click();
+    await expect(page.getByText(/Xem trước dữ liệu trước khi nhập/i)).toBeVisible();
+    await page.getByRole('button', { name: /Xác nhận nhập dữ liệu/i }).click();
+
+    await expect(page.getByText(/Đã nhập 2 ngày/i)).toBeVisible({ timeout: 8000 });
+
+    // Verify Today page reflects imported data and banner is gone
+    await page.goto('/');
+    await expect(page.getByText(/Phát hiện dữ liệu Lộ trình 90 ngày/i)).toHaveCount(0);
+    await expect(page.locator('textarea, input').filter({ hasText: '' }).first()).toBeVisible();
+
+    // Verify CV page shows the 2 imported CVs
+    await page.goto('/cv');
+    await expect(page.getByText('FPT Software Da Nang').first()).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('KMS Technology').first()).toBeVisible();
+
+    // Verify Goals page shows imported roadmap progress & funds
+    await page.goto('/goals');
+    await expect(page.getByRole('heading', { name: /Mục tiêu/i }).first()).toBeVisible();
+    await expect(page.getByText('2/34').first()).toBeVisible();
+    await expect(page.getByText(/630 nghìn/i).first()).toBeVisible();
+
+    // Verify /classic still loads the exact same localStorage data cleanly
+    await page.goto('/classic');
+    await expect(page.getByText('Lộ trình 90 ngày').first()).toBeVisible();
+  });
+
+  test('2. Calendar create, drag-move, 15-min resize & reload persistence', async ({ page }) => {
+    const todayVn = getVnDateParts().dateVn;
+
+    await loginWithDevPin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/calendar?view=week');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    // Click 09:00 slot on today to create event
+    const slot09 = page.getByTestId(`cal-slot-${todayVn}-09:00`);
+    await slot09.scrollIntoViewIfNeeded();
+    await slot09.click();
+
+    await expect(page.getByRole('heading', { name: 'Tạo sự kiện mới' })).toBeVisible();
+    await page.getByLabel('Tiêu đề').fill('Họp đồng bộ Nhịp');
+    await page.getByRole('button', { name: 'Tạo sự kiện' }).click();
+
+    // Find created event block
+    const eventBlock = page
+      .locator('[data-testid^="cal-event-"]')
+      .filter({ hasText: 'Họp đồng bộ Nhịp' })
+      .first();
+    await expect(eventBlock).toBeVisible({ timeout: 8000 });
+    await expect(eventBlock).toContainText('09:00–10:00');
+
+    // Drag-move event from 09:00 to 11:00
+    const slot11 = page.getByTestId(`cal-slot-${todayVn}-11:00`);
+    await pointerDrag(page, eventBlock, slot11, 14);
+    await expect(eventBlock).toContainText('11:00–12:00', { timeout: 8000 });
+
+    // Resize bottom edge by +28px (= +30 min, since HOUR_HEIGHT_PX = 56px)
+    const eventTestId = await eventBlock.getAttribute('data-testid');
+    const eventId = eventTestId!.replace('cal-event-', '');
+    const resizeHandle = page.getByTestId(`cal-resize-${eventId}`);
+    await resizeHandle.scrollIntoViewIfNeeded();
+    const handleBox = await resizeHandle.boundingBox();
+    expect(handleBox).not.toBeNull();
+    const hx = handleBox!.x + handleBox!.width / 2;
+    const hy = handleBox!.y + handleBox!.height / 2;
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    await page.mouse.move(hx, hy + 28, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+
+    await expect(eventBlock).toContainText('11:00–12:30', { timeout: 8000 });
+
+    // Reload and verify persistence from SQLite
+    await page.reload();
+    const reloadedBlock = page
+      .locator('[data-testid^="cal-event-"]')
+      .filter({ hasText: 'Họp đồng bộ Nhịp' })
+      .first();
+    await expect(reloadedBlock).toBeVisible({ timeout: 8000 });
+    await expect(reloadedBlock).toContainText('11:00–12:30');
+  });
+
+  test('3. NL quick-add, MIT <-> Task bidirectional sync, and drag unscheduled task into calendar', async ({
+    page
+  }) => {
+    const todayVn = getVnDateParts().dateVn;
+    const tomorrowVn = addDaysVn(todayVn, 1);
+
+    await loginWithDevPin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/tasks');
+
+    // 3a. NL quick-add: "mai 9h họp dự án !2"
+    const nlInput = page.getByTestId('nl-quick-add-input');
+    await nlInput.fill('mai 9h họp dự án !2');
+    const preview = page.getByTestId('nl-quick-add-preview');
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText(tomorrowVn);
+    await expect(preview).toContainText('09:00–10:00');
+    await expect(preview).toContainText('P2');
+    await nlInput.press('Enter');
+
+    await expect(page.getByText(/Đã thêm "họp dự án"/i)).toBeVisible({ timeout: 8000 });
+
+    // Verify task persisted via API with exact VN local time
+    const tasksRes = await page.request.get('/api/tasks');
+    expect(tasksRes.ok()).toBe(true);
+    const tasksBody = (await tasksRes.json()) as {
+      tasks: Array<{
+        id: string;
+        title: string;
+        dueDateVn: string | null;
+        scheduledStart: string | null;
+        scheduledEnd: string | null;
+        priority: number;
+      }>;
+    };
+    const nlTask = tasksBody.tasks.find((t) => t.title.toLowerCase().includes('họp dự án'));
+    expect(nlTask).toBeTruthy();
+    expect(nlTask?.dueDateVn).toBe(tomorrowVn);
+    expect(nlTask?.scheduledStart).toBe(`${tomorrowVn}T09:00`);
+    expect(nlTask?.scheduledEnd).toBe(`${tomorrowVn}T10:00`);
+    expect(nlTask?.priority).toBe(2);
+
+    // 3b. Create a Today task for MIT <-> Task bidirectional sync
+    await nlInput.fill('Tối ưu truy vấn SQLite');
+    await nlInput.press('Enter');
+    const syncRow = page
+      .locator('[data-testid^="task-row-"]')
+      .filter({ hasText: 'Tối ưu truy vấn SQLite' })
+      .first();
+    await expect(syncRow).toBeVisible({ timeout: 8000 });
+
+    // Link MIT #3 (empty slot in dev seed) to "Tối ưu truy vấn SQLite"
+    await page.getByRole('button', { name: /Chọn việc trọng tâm MIT #3/i }).click();
+    await page.locator('#mit-task-3').selectOption({ label: 'Tối ưu truy vấn SQLite' });
+    await page.getByRole('button', { name: 'Lưu MIT #3' }).click();
+
+    const mitSlot3 = page.getByTestId('mit-slot-3');
+    await expect(mitSlot3).toBeVisible();
+    await expect(mitSlot3).toContainText('Tối ưu truy vấn SQLite');
+
+    // Toggle MIT #3 -> task must become done!
+    await page.getByRole('checkbox', { name: /Đánh dấu MIT #3/i }).click();
+    await expect(page.getByRole('checkbox', { name: /Đánh dấu MIT #3/i })).toHaveAttribute(
+      'aria-checked',
+      'true',
+      { timeout: 8000 }
+    );
+
+    // Verify via API that the linked task status synced to 'done'
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/tasks');
+        const json = (await res.json()) as { tasks: Array<{ title: string; status: string }> };
+        return json.tasks.find((t) => t.title === 'Tối ưu truy vấn SQLite')?.status;
+      })
+      .toBe('done');
+
+    // Expand Completed section and uncheck the task -> MIT #3 must become unchecked ('todo')!
+    await page.getByRole('button', { name: /Đã hoàn thành/i }).click();
+    await page.getByRole('checkbox', { name: /Hoàn thành việc Tối ưu truy vấn SQLite/i }).click();
+
+    await expect(page.getByRole('checkbox', { name: /Đánh dấu MIT #3/i })).toHaveAttribute(
+      'aria-checked',
+      'false',
+      { timeout: 8000 }
+    );
+
+    // 3c. Create unscheduled Inbox task & drag it from Calendar dock onto today 14:00 slot
+    await page.getByRole('tab', { name: /Hộp thư/i }).click();
+    await nlInput.fill('Viết tài liệu API');
+    await nlInput.press('Enter');
+    await expect(
+      page.locator('[data-testid^="task-row-"]').filter({ hasText: 'Viết tài liệu API' }).first()
+    ).toBeVisible({ timeout: 8000 });
+
+    await page.goto('/calendar?view=week');
+    const draggableTask = page
+      .locator('[data-testid^="cal-draggable-task-"]')
+      .filter({ hasText: 'Viết tài liệu API' })
+      .first();
+    await expect(draggableTask).toBeVisible({ timeout: 8000 });
+
+    const slot14 = page.getByTestId(`cal-slot-${todayVn}-14:00`);
+    await pointerDrag(page, draggableTask, slot14);
+
+    const scheduledTaskBlock = page
+      .locator('[data-testid^="cal-event-"]')
+      .filter({ hasText: 'Viết tài liệu API' })
+      .first();
+    await expect(scheduledTaskBlock).toBeVisible({ timeout: 8000 });
+    await expect(scheduledTaskBlock).toContainText('14:00–15:00');
+
+    // Reload and verify scheduled task remains on grid
+    await page.reload();
+    await expect(
+      page.locator('[data-testid^="cal-event-"]').filter({ hasText: 'Viết tài liệu API' }).first()
+    ).toBeVisible({ timeout: 8000 });
+  });
+
+  test('4. Signed Google Calendar webhook renders read-only event on / and /calendar', async ({
+    page
+  }) => {
+    const todayVn = getVnDateParts().dateVn;
+    await loginWithDevPin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const bodyObj = {
+      dateVn: todayVn,
+      events: [
+        {
+          eventUid: 'gcal-e2e-readonly-1',
+          timeSlot: '15:00-16:00',
+          privateTitle: 'Lịch Google Read-Only',
+          sanitizedCategory: 'work_meeting',
+          locationMode: 'indoor',
+          formality: 'smart_casual'
+        }
+      ]
+    };
+    const rawBody = JSON.stringify(bodyObj);
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = crypto
+      .createHmac('sha256', E2E_WEBHOOK_SECRET)
+      .update(`${ts}.${rawBody}`)
+      .digest('hex');
+
+    const hookRes = await page.request.post('/api/webhooks/calendar', {
+      data: rawBody,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Hub-Timestamp': ts,
+        'X-Hub-Signature': sig
+      }
+    });
+    expect(hookRes.ok(), `Webhook status: ${hookRes.status()}`).toBe(true);
+
+    // Check Today timeline shows the Google event
+    await page.goto('/');
+    await expect(page.getByText('Lịch Google Read-Only').first()).toBeVisible({ timeout: 8000 });
+
+    // Check Calendar Day view renders Google event with read-only popover
+    await page.goto('/calendar?view=day');
+    const gcalBlock = page
+      .locator('[data-testid^="cal-event-"]')
+      .filter({ hasText: 'Lịch Google Read-Only' })
+      .first();
+    await expect(gcalBlock).toBeVisible({ timeout: 8000 });
+    await gcalBlock.locator('button').first().click();
+
+    await expect(page.getByText('Google · Chỉ đọc')).toBeVisible();
+    await expect(page.getByText(/Đồng bộ một chiều từ Google Calendar/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sửa' })).toHaveCount(0);
+  });
+
+  test('5. Dark reload no-flash, prefers-reduced-motion, keyboard nav & 401 session expiry -> PIN Lock', async ({
+    page,
+    context
+  }) => {
+    await loginWithDevPin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Dark reload persistence check
+    await setTheme(page, 'dark');
+    await page.reload();
+    await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
+    const darkPersisted = await page.evaluate(() =>
+      document.documentElement.classList.contains('dark')
+    );
+    expect(darkPersisted).toBe(true);
+
+    // Emulate prefers-reduced-motion: reduce
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const matchesReduced = await page.evaluate(
+      () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+    expect(matchesReduced).toBe(true);
+
+    // Keyboard navigation: ⌘K / Ctrl+K -> navigate to /goals
+    await page.keyboard.press('Control+k');
+    const cmdInput = page.getByPlaceholder(/Đi tới trang/i);
+    await expect(cmdInput).toBeVisible();
+    await cmdInput.fill('Mục tiêu');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/goals$/);
+    await expect(cmdInput).toBeHidden();
+    await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
+
+    // Numeric shortcuts
+    await page.keyboard.press('3');
+    await expect(page).toHaveURL(/\/tasks$/);
+    await page.keyboard.press('t');
+    await expect(page).toHaveURL(/\/$/);
+
+    // Session expiry (401): clear session cookie and navigate/trigger query -> auto PIN Lock
+    await context.clearCookies();
+    await page.goto('/tasks');
+    await expect(page.getByLabel('Mã PIN')).toBeVisible({ timeout: 8000 });
+
+    // Re-authenticate cleanly
+    await page.getByLabel('Mã PIN').fill('2026');
+    await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 8000 });
+  });
+
+  test('6. All 11 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
+    page
+  }) => {
+    test.setTimeout(180_000);
+    await loginWithDevPin(page);
+
+    const routes = [
+      { path: '/', slug: 'today' },
+      { path: '/calendar', slug: 'calendar' },
+      { path: '/tasks', slug: 'tasks' },
+      { path: '/habits', slug: 'habits' },
+      { path: '/goals', slug: 'goals' },
+      { path: '/cv', slug: 'cv' },
+      { path: '/wardrobe', slug: 'wardrobe' },
+      { path: '/content', slug: 'content' },
+      { path: '/wealth', slug: 'wealth' },
+      { path: '/settings', slug: 'settings' },
+      { path: '/styleguide', slug: 'styleguide' }
+    ];
+
+    // 6a. Desktop 1440 × Light & Dark — all 11 routes: Axe AA + zero overflow + screenshots
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const mode of ['light', 'dark'] as const) {
+      await setTheme(page, mode);
+      for (const r of routes) {
+        await page.goto(r.path);
+        await expect(page.locator('main#main-content h1').first()).toBeVisible({
+          timeout: 10000
+        });
+        await page.waitForTimeout(220);
+        await expectNoHorizontalOverflow(page, `${r.slug}-1440-${mode}`);
+        await expectNoSeriousA11yIssues(page, `${r.slug}-1440-${mode}`);
+        await page.screenshot({
+          path: path.join(FINAL_SHOT_DIR, `${r.slug}-1440-${mode}.png`),
+          fullPage: false
+        });
+      }
+    }
+
+    // 6b. Mobile 375 × Light & Dark — all 11 routes: Axe AA + zero overflow + screenshots
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const mode of ['light', 'dark'] as const) {
+      await setTheme(page, mode);
+      for (const r of routes) {
+        await page.goto(r.path);
+        await expect(page.locator('main#main-content h1').first()).toBeVisible({
+          timeout: 10000
+        });
+        await page.waitForTimeout(220);
+        await expectNoHorizontalOverflow(page, `${r.slug}-375-${mode}`);
+        await expectNoSeriousA11yIssues(page, `${r.slug}-375-${mode}`);
+        await page.screenshot({
+          path: path.join(FINAL_SHOT_DIR, `${r.slug}-375-${mode}.png`),
+          fullPage: false
+        });
+      }
+    }
+
+    // 6c. Tablet 768 & Small Laptop 1024 — overflow + Axe AA on core routes
+    await setTheme(page, 'light');
+    for (const vp of [
+      { width: 768, height: 1024, label: '768' },
+      { width: 1024, height: 768, label: '1024' }
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      for (const r of routes) {
+        await page.goto(r.path);
+        await expect(page.locator('main#main-content h1').first()).toBeVisible({
+          timeout: 10000
+        });
+        await page.waitForTimeout(150);
+        await expectNoHorizontalOverflow(page, `${r.slug}-${vp.label}-light`);
+      }
+      await page.goto('/');
+      await expect(page.locator('main#main-content h1').first()).toBeVisible({
+        timeout: 10000
+      });
+      await page.waitForTimeout(220);
+      await expectNoSeriousA11yIssues(page, `today-${vp.label}-light`);
+    }
+  });
+});

@@ -1,11 +1,10 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'sonner';
 import { useAuth } from './providers/AuthProvider';
 import { useTheme } from './providers/ThemeProvider';
 import { AppShell } from './shell/AppShell';
 import { PinLock } from './shell/PinLock';
-import { Skeleton } from '@/components/ui/skeleton';
 import { usePreferences } from '@/features/preferences/queries';
 
 const TodayPage = lazy(() =>
@@ -41,21 +40,6 @@ const SettingsPage = lazy(() =>
 const StyleguidePage = lazy(() =>
   import('@/features/styleguide/StyleguidePage').then((m) => ({ default: m.StyleguidePage }))
 );
-
-function PageLoadingFallback() {
-  return (
-    <div className="space-y-5" aria-busy="true" aria-label="Đang tải trang">
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-36" />
-        <Skeleton className="h-9 w-72" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Skeleton className="h-64 lg:col-span-7 rounded-[var(--radius-lg)]" />
-        <Skeleton className="h-64 lg:col-span-5 rounded-[var(--radius-lg)]" />
-      </div>
-    </div>
-  );
-}
 
 function PreferencesSyncBridge() {
   const { authenticated } = useAuth();
@@ -113,26 +97,24 @@ export function NhipApp() {
       ) : !authenticated && !isPublicStyleguide ? (
         <PinLock localDevHintPin={localDevHintPin} onUnlocked={markAuthenticated} />
       ) : (
-        <Suspense fallback={<PageLoadingFallback />}>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<TodayPage />} />
-              <Route path="/hub/*" element={<TodayPage />} />
-              <Route path="/capture" element={<TodayPage />} />
-              <Route path="/calendar" element={<CalendarPage />} />
-              <Route path="/tasks" element={<TasksPage />} />
-              <Route path="/habits" element={<HabitsPage />} />
-              <Route path="/goals" element={<GoalsPage />} />
-              <Route path="/cv" element={<CvPage />} />
-              <Route path="/wardrobe" element={<WardrobePage />} />
-              <Route path="/content" element={<ContentPage />} />
-              <Route path="/wealth" element={<WealthPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/styleguide" element={<StyleguidePage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
-        </Suspense>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route index element={<TodayPage />} />
+            <Route path="/hub/*" element={<TodayPage />} />
+            <Route path="/capture" element={<TodayPage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/habits" element={<HabitsPage />} />
+            <Route path="/goals" element={<GoalsPage />} />
+            <Route path="/cv" element={<CvPage />} />
+            <Route path="/wardrobe" element={<WardrobePage />} />
+            <Route path="/content" element={<ContentPage />} />
+            <Route path="/wealth" element={<WealthPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/styleguide" element={<StyleguidePage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
       )}
     </>
   );

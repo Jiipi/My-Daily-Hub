@@ -814,8 +814,16 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
   if (statusChanged && (nextStatus === 'done' || nextStatus === 'todo')) {
     stmts.push(
       c.env.DB.prepare(
-        `UPDATE daily_mits SET status = ?, completed_at = ? WHERE task_id = ?`
-      ).bind(nextStatus, nextCompletedAt, id),
+        `UPDATE daily_mits SET status = ?, completed_at = ? WHERE task_id = ? AND date_vn = ?`
+      ).bind(nextStatus, nextCompletedAt, id, dateVn),
+      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    );
+  } else if (statusChanged && nextStatus === 'archived') {
+    stmts.push(
+      c.env.DB.prepare(`UPDATE daily_mits SET task_id = NULL WHERE task_id = ? AND date_vn = ?`).bind(
+        id,
+        dateVn
+      ),
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );
   }

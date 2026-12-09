@@ -403,31 +403,46 @@ export async function buildTodayBriefing(
         }>()
     : null;
 
-  let weather: WeatherSnapshot;
-  if (
-    cachedBriefing &&
-    cachedBriefing.status !== 'stale' &&
-    cachedBriefing.calendar_hash === calendarHash
-  ) {
-    const parsedWeather = JSON.parse(cachedBriefing.weather_json) as WeatherSnapshot;
-    const noteMeta = JSON.parse(cachedBriefing.briefing_note_json) as {
-      headline?: string;
-      weatherPreset?: WeatherOverridePreset;
-    };
-    const ageMs = Date.now() - Date.parse(cachedBriefing.generated_at);
-    const presetMismatch = noteMeta.weatherPreset !== weatherPreset;
-    const liveExpired =
-      weatherPreset === 'live' &&
-      (parsedWeather.source === 'fallback_seasonal' || ageMs > LIVE_WEATHER_TTL_MS);
+  let weather: WeatherSnapshot | null = null;
+  let reuseCachedWeather = false;
 
-    if (presetMismatch || liveExpired) {
-      cachedBriefing = null;
-      weather = await fetchDaNangWeather(weatherPreset);
-    } else {
-      weather = parsedWeather;
+  if (cachedBriefing) {
+    try {
+      const parsedWeather = JSON.parse(cachedBriefing.weather_json) as WeatherSnapshot;
+      const noteMeta = JSON.parse(cachedBriefing.briefing_note_json) as {
+        headline?: string;
+        weatherPreset?: WeatherOverridePreset;
+      };
+      const fetchedMs = Date.parse(parsedWeather.fetchedAt);
+      const weatherAgeMs = Date.now() - fetchedMs;
+      const presetMismatch = noteMeta.weatherPreset !== weatherPreset;
+      const liveExpired =
+        weatherPreset === 'live' &&
+        (parsedWeather.source === 'fallback_seasonal' ||
+          !Number.isFinite(fetchedMs) ||
+          weatherAgeMs < 0 ||
+          weatherAgeMs > LIVE_WEATHER_TTL_MS);
+
+      if (!presetMismatch && !liveExpired) {
+        weather = parsedWeather;
+        reuseCachedWeather = true;
+      }
+    } catch {
+      weather = null;
     }
-  } else {
+  }
+
+  const canUseCachedBriefing =
+    Boolean(cachedBriefing) &&
+    reuseCachedWeather &&
+    cachedBriefing!.status !== 'stale' &&
+    cachedBriefing!.calendar_hash === calendarHash;
+
+  if (!canUseCachedBriefing) {
     cachedBriefing = null;
+  }
+
+  if (!weather) {
     weather = await fetchDaNangWeather(weatherPreset);
   }
 

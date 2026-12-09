@@ -254,9 +254,9 @@ export function CvPage() {
             <div className="leading-tight">
               <div className="font-display text-xl font-semibold tabular-nums">
                 <NumberFlow value={stats.interviewOrOfferCount} locales="vi-VN" />
-                <span className="text-sm font-mono opacity-75">/3</span>
+                <span className="text-sm font-mono text-ink-muted">/3</span>
               </div>
-              <div className="text-[11px] font-mono opacity-80">Mời phỏng vấn</div>
+              <div className="text-[11px] font-mono text-ink-secondary">Mời phỏng vấn</div>
             </div>
           </div>
         </div>
