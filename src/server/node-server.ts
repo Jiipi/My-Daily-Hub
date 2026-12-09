@@ -48,7 +48,7 @@ rootApp.all('/api/*', (c) => app.fetch(c.req.raw, env));
 if (fs.existsSync(CLIENT_DIR)) {
   const relativeRoot = (path.relative(process.cwd(), CLIENT_DIR) || '.').replace(/\\/g, '/');
   const indexHtmlPath = path.join(CLIENT_DIR, 'index.html');
-  const hubHtmlPath = path.join(CLIENT_DIR, 'hub.html');
+  const classicHtmlPath = path.join(CLIENT_DIR, 'classic.html');
 
   const serveHtmlFile = (filePath: string) => (c: Context) => {
     if (!fs.existsSync(filePath)) {
@@ -58,9 +58,11 @@ if (fs.existsSync(CLIENT_DIR)) {
     return c.html(html, 200, { 'Cache-Control': 'no-cache' });
   };
 
-  rootApp.get('/hub', serveHtmlFile(hubHtmlPath));
-  rootApp.get('/hub/', serveHtmlFile(hubHtmlPath));
-  rootApp.get('/hub/*', serveHtmlFile(hubHtmlPath));
+  rootApp.get('/classic', serveHtmlFile(classicHtmlPath));
+  rootApp.get('/classic/', serveHtmlFile(classicHtmlPath));
+  rootApp.get('/hub', serveHtmlFile(indexHtmlPath));
+  rootApp.get('/hub/', serveHtmlFile(indexHtmlPath));
+  rootApp.get('/hub/*', serveHtmlFile(indexHtmlPath));
 
   rootApp.use(
     '/assets/*',

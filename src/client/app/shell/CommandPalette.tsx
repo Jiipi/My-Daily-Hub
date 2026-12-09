@@ -1,0 +1,218 @@
+import { startTransition } from 'react';
+import { useNavigate } from 'react-router';
+import { Command } from 'cmdk';
+import {
+  Archive,
+  CalendarDays,
+  CalendarPlus,
+  CheckSquare,
+  Moon,
+  Palette,
+  PiggyBank,
+  Search,
+  Shirt,
+  Sun
+} from 'lucide-react';
+import { NAV_ITEMS } from '@/app/nav-config';
+import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import type { QuickCaptureTab } from './QuickCaptureSheet';
+
+interface CommandPaletteProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onOpenQuickCapture: (tab?: QuickCaptureTab) => void;
+}
+
+export function CommandPalette({
+  open,
+  onOpenChange,
+  onOpenQuickCapture
+}: CommandPaletteProps) {
+  const navigate = useNavigate();
+  const { resolvedTheme, toggleTheme, setAccent, accent } = useTheme();
+
+  const run = (fn: () => void) => {
+    onOpenChange(false);
+    fn();
+  };
+
+  const go = (to: string) => {
+    run(() => {
+      startTransition(() => {
+        navigate(to);
+      });
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        className="p-0 overflow-hidden sm:max-w-lg border border-border bg-surface shadow-[var(--shadow-md)] rounded-[var(--radius-xl)]"
+      >
+        <DialogTitle className="sr-only">Bảng lệnh nhanh Nhịp</DialogTitle>
+        <Command label="Bảng lệnh nhanh" className="flex flex-col">
+          <div className="flex items-center gap-2 border-b border-border px-3.5 h-12">
+            <Search className="size-4 text-ink-muted shrink-0" />
+            <Command.Input
+              placeholder="Đi tới trang, tạo việc, tạo sự kiện, đổi màu…"
+              className="w-full bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none"
+            />
+            <kbd className="font-mono text-[10px] text-ink-muted bg-surface-2 border border-border rounded px-1.5 py-0.5 shrink-0">
+              Esc
+            </kbd>
+          </div>
+
+          <Command.List className="max-h-[340px] overflow-y-auto p-2 space-y-2">
+            <Command.Empty className="py-8 text-center text-sm text-ink-muted">
+              Không tìm thấy lệnh phù hợp.
+            </Command.Empty>
+
+            <Command.Group heading="Tạo nhanh">
+              <Command.Item
+                value="tao viec moi them task"
+                onSelect={() => run(() => onOpenQuickCapture('task'))}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CheckSquare className="size-4 text-accent" />
+                <span className="flex-1">Tạo việc mới</span>
+                <kbd className="font-mono text-[11px] text-ink-muted">N</kbd>
+              </Command.Item>
+              <Command.Item
+                value="tao su kien moi lich event"
+                onSelect={() => run(() => onOpenQuickCapture('event'))}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CalendarPlus className="size-4 text-accent" />
+                <span className="flex-1">Tạo sự kiện lịch mới</span>
+              </Command.Item>
+              <Command.Item
+                value="kho lam nguoi them mon mua sam cooling"
+                onSelect={() => run(() => onOpenQuickCapture('cooling'))}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <PiggyBank className="size-4 text-accent" />
+                <span className="flex-1">Đưa món vào Kho làm nguội</span>
+              </Command.Item>
+              <Command.Item
+                value="them do tu do chup quan ao wardrobe"
+                onSelect={() => run(() => onOpenQuickCapture('wardrobe'))}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <Shirt className="size-4 text-accent" />
+                <span className="flex-1">Thêm món vào Tủ đồ Đà Nẵng</span>
+              </Command.Item>
+            </Command.Group>
+
+            <Command.Group heading="Lịch & Ngày">
+              <Command.Item
+                value="nhay toi hom nay today"
+                onSelect={() => go('/')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CalendarDays className="size-4 text-ink-muted" />
+                <span className="flex-1">Nhảy tới Hôm nay</span>
+                <kbd className="font-mono text-[11px] text-ink-muted">T</kbd>
+              </Command.Item>
+              <Command.Item
+                value="lich tuan calendar week"
+                onSelect={() => go('/calendar?view=week')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CalendarDays className="size-4 text-ink-muted" />
+                <span>Mở Lịch — Chế độ Tuần</span>
+              </Command.Item>
+              <Command.Item
+                value="lich thang calendar month"
+                onSelect={() => go('/calendar?view=month')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CalendarDays className="size-4 text-ink-muted" />
+                <span>Mở Lịch — Chế độ Tháng</span>
+              </Command.Item>
+              <Command.Item
+                value="lich ngay calendar day"
+                onSelect={() => go('/calendar?view=day')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CalendarDays className="size-4 text-ink-muted" />
+                <span>Mở Lịch — Chế độ Ngày</span>
+              </Command.Item>
+              <Command.Item
+                value="lich trinh agenda"
+                onSelect={() => go('/calendar?view=agenda')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <CalendarDays className="size-4 text-ink-muted" />
+                <span>Mở Lịch — Chế độ Lịch trình</span>
+              </Command.Item>
+            </Command.Group>
+
+            <Command.Group heading="Điều hướng">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Command.Item
+                    key={item.id}
+                    value={`${item.label} ${item.path} ${item.description}`}
+                    onSelect={() => go(item.path)}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                  >
+                    <Icon className="size-4 text-ink-muted" />
+                    <span className="flex-1">{item.label}</span>
+                    {item.shortcut && (
+                      <kbd className="font-mono text-[11px] text-ink-muted">{item.shortcut}</kbd>
+                    )}
+                  </Command.Item>
+                );
+              })}
+              <Command.Item
+                value="tracker cu classic lo trinh 90 ngay"
+                onSelect={() => {
+                  onOpenChange(false);
+                  window.location.href = '/classic';
+                }}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <Archive className="size-4 text-ink-muted" />
+                <span>Mở bản Tracker cũ (/classic)</span>
+              </Command.Item>
+            </Command.Group>
+
+            <Command.Group heading="Giao diện & Màu nhấn">
+              <Command.Item
+                value="doi theme sang toi light dark"
+                onSelect={() => run(toggleTheme)}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                {resolvedTheme === 'dark' ? (
+                  <Sun className="size-4 text-ink-muted" />
+                ) : (
+                  <Moon className="size-4 text-ink-muted" />
+                )}
+                <span>
+                  {resolvedTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+                </span>
+              </Command.Item>
+              {ACCENT_PRESETS.map((preset) => (
+                <Command.Item
+                  key={preset.key}
+                  value={`mau nhan accent ${preset.label} ${preset.key}`}
+                  onSelect={() => run(() => setAccent(preset.key))}
+                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                >
+                  <Palette className="size-4 text-ink-muted" />
+                  <span className="flex-1">Đổi màu nhấn: {preset.label}</span>
+                  {accent === preset.key && (
+                    <span className="text-xs font-mono text-accent">đang dùng</span>
+                  )}
+                </Command.Item>
+              ))}
+            </Command.Group>
+          </Command.List>
+        </Command>
+      </DialogContent>
+    </Dialog>
+  );
+}

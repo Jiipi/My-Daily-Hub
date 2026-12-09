@@ -1,0 +1,633 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  GripVertical,
+  Lock,
+  Plus
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  DragDropProvider,
+  useDraggable,
+  type DragPayload,
+  type DropTargetData
+} from '@/lib/dnd-adapter';
+import { usePreferences, useUpdatePreferences } from '@/features/preferences/queries';
+import { useTrackerDocs } from '@/features/tracker/queries';
+import { useTasks, useUpdateTask } from '@/features/tasks/queries';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/cn';
+import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
+import { minutesToHHmm, parseLocalTimeMinutes } from '../../../shared/event-layout';
+import { dayOfWeekVn } from '../../../shared/roadmap/logic';
+import { WD_FULL } from '../../../shared/roadmap/plan';
+import type { CalendarViewMode, PlannerTask, UnifiedCalendarItem } from '../../../shared/types';
+import { EVENT_COLOR_META } from './event-styles';
+import { calendarItemToDraft, EventDialog, type EventDialogDraft } from './EventDialog';
+import { MiniCalendar } from './MiniCalendar';
+import { useCalendarRange, useDeleteEvent, useUpdateEvent } from './queries';
+import { TimeGrid } from './TimeGrid';
+
+function getWeekStart(dateVn: string, weekStartsOn: 0 | 1): string {
+  const dow = dayOfWeekVn(dateVn);
+  const delta = weekStartsOn === 1 ? -((dow + 6) % 7) : -dow;
+  return addDaysVn(dateVn, delta);
+}
+
+function buildMonthCells(dateVn: string, weekStartsOn: 0 | 1): string[] {
+  const first = `${dateVn.slice(0, 7)}-01`;
+  const start = getWeekStart(first, weekStartsOn);
+  return Array.from({ length: 42 }, (_, i) => addDaysVn(start, i));
+}
+
+function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
+  const { ref, isDragging } = useDraggable<DragPayload>({
+    id: `unscheduled-task:${task.id}`,
+    data: {
+      kind: 'task-item',
+      id: task.id,
+      durationMin: 60,
+      title: task.title
+    }
+  });
+
+  return (
+    <div
+      ref={ref}
+      data-testid={`cal-draggable-task-${task.id}`}
+      className={cn(
+        'rounded-lg border border-border bg-bg px-2.5 py-2 text-xs flex items-center gap-2 cursor-grab active:cursor-grabbing hover:border-border-strong transition-colors',
+        isDragging && 'opacity-45 ring-2 ring-accent'
+      )}
+    >
+      <GripVertical className="size-3.5 text-ink-muted shrink-0" />
+      <span className="truncate flex-1 font-medium text-ink">{task.title}</span>
+    </div>
+  );
+}
+
+export function CalendarPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { preferences } = usePreferences();
+  const updatePrefs = useUpdatePreferences();
+  const { state: trackerState } = useTrackerDocs();
+
+  const todayVn = getVnDateParts().dateVn;
+  const [selectedDate, setSelectedDate] = useState(todayVn);
+  const [slideDir, setSlideDir] = useState<1 | -1>(1);
+
+  const [view, setView] = useState<CalendarViewMode>(() => {
+    const param = searchParams.get('view') as CalendarViewMode | null;
+    if (param && ['month', 'week', 'day', 'agenda'].includes(param)) return param;
+    if (typeof window !== 'undefined' && window.innerWidth < 768) return 'agenda';
+    return preferences.defaultCalendarView;
+  });
+
+  useEffect(() => {
+    const param = searchParams.get('view') as CalendarViewMode | null;
+    if (param && ['month', 'week', 'day', 'agenda'].includes(param)) {
+      setView(param);
+    }
+  }, [searchParams]);
+
+  const changeView = (next: CalendarViewMode) => {
+    setView(next);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('view', next);
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  // Compute date range for API query
+  const range = useMemo(() => {
+    if (view === 'day') {
+      return { from: selectedDate, to: selectedDate, days: [selectedDate] };
+    }
+    if (view === 'week') {
+      const start = getWeekStart(selectedDate, preferences.weekStartsOn);
+      const days = Array.from({ length: 7 }, (_, i) => addDaysVn(start, i));
+      return { from: days[0], to: days[6], days };
+    }
+    if (view === 'agenda') {
+      const days = Array.from({ length: 14 }, (_, i) => addDaysVn(selectedDate, i));
+      return { from: days[0], to: days[days.length - 1], days };
+    }
+    const cells = buildMonthCells(selectedDate, preferences.weekStartsOn);
+    return { from: cells[0], to: cells[cells.length - 1], days: cells };
+  }, [view, selectedDate, preferences.weekStartsOn]);
+
+  const calendarQuery = useCalendarRange(range.from, range.to);
+  const tasksQuery = useTasks({ status: 'todo' });
+  const updateEvent = useUpdateEvent();
+  const deleteEvent = useDeleteEvent();
+  const updateTask = useUpdateTask();
+
+  const items = calendarQuery.data?.items ?? [];
+  const unscheduledTasks = useMemo(
+    () => (tasksQuery.data?.tasks ?? []).filter((t) => !t.scheduledStart && t.status === 'todo'),
+    [tasksQuery.data?.tasks]
+  );
+
+  // Dialog state
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [draft, setDraft] = useState<EventDialogDraft | null>(null);
+
+  const openNewEvent = (dateVn = selectedDate, startMin = 9 * 60) => {
+    setDraft({
+      title: '',
+      notes: '',
+      dateVn,
+      startTime: minutesToHHmm(startMin),
+      endTime: minutesToHHmm(Math.min(23 * 60 + 45, startMin + 60)),
+      allDay: false,
+      color: 'cobalt',
+      category: 'general',
+      locationMode: 'indoor',
+      formality: 'casual'
+    });
+    setDialogOpen(true);
+  };
+
+  const openEditEvent = (item: UnifiedCalendarItem) => {
+    setDraft(calendarItemToDraft(item));
+    setDialogOpen(true);
+  };
+
+  const stepRange = (dir: 1 | -1) => {
+    setSlideDir(dir);
+    if (view === 'day') setSelectedDate((d) => addDaysVn(d, dir));
+    else if (view === 'week') setSelectedDate((d) => addDaysVn(d, dir * 7));
+    else if (view === 'agenda') setSelectedDate((d) => addDaysVn(d, dir * 7));
+    else {
+      const y = Number(selectedDate.slice(0, 4));
+      const m = Number(selectedDate.slice(5, 7));
+      const dt = new Date(Date.UTC(y, m - 1 + dir, 1));
+      setSelectedDate(
+        `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-01`
+      );
+    }
+  };
+
+  const handleDragEnd = (event: {
+    canceled: boolean;
+    operation: {
+      source: { data: Record<string, unknown> } | null;
+      target: { data: Record<string, unknown> } | null;
+    };
+  }) => {
+    if (event.canceled) return;
+    const src = event.operation.source?.data as DragPayload | undefined;
+    const tgt = event.operation.target?.data as DropTargetData | undefined;
+    if (!src || !tgt || tgt.kind !== 'time-slot' || !tgt.dateVn || tgt.startMin === undefined) {
+      return;
+    }
+
+    const duration = Math.max(15, src.durationMin ?? 60);
+    const startMin = tgt.startMin;
+    const endMin = Math.min(23 * 60 + 45, startMin + duration);
+    const nextStart = `${tgt.dateVn}T${minutesToHHmm(startMin)}`;
+    const nextEnd = `${tgt.dateVn}T${minutesToHHmm(endMin)}`;
+
+    if (src.kind === 'task-item') {
+      updateTask.mutate(
+        {
+          id: src.id,
+          payload: {
+            dueDateVn: tgt.dateVn,
+            scheduledStart: nextStart,
+            scheduledEnd: nextEnd
+          }
+        },
+        {
+          onSuccess: () => {
+            toast.success(`Đã xếp "${src.title ?? 'việc'}" vào ${tgt.dateVn} ${minutesToHHmm(startMin)}`);
+          }
+        }
+      );
+      return;
+    }
+
+    if (src.kind === 'calendar-event') {
+      if (src.source === 'task' && typeof src.taskId === 'string') {
+        updateTask.mutate(
+          {
+            id: src.taskId,
+            payload: {
+              dueDateVn: tgt.dateVn,
+              scheduledStart: nextStart,
+              scheduledEnd: nextEnd
+            }
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Đã dời lịch việc sang ${minutesToHHmm(startMin)}`);
+            }
+          }
+        );
+      } else {
+        updateEvent.mutate(
+          {
+            id: src.id,
+            payload: { startAt: nextStart, endAt: nextEnd }
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Đã dời sự kiện sang ${minutesToHHmm(startMin)}`);
+            }
+          }
+        );
+      }
+    }
+  };
+
+  const handleResizeEnd = (item: UnifiedCalendarItem, nextEndMin: number) => {
+    const dateVn = item.startAt.slice(0, 10);
+    const nextEnd = `${dateVn}T${minutesToHHmm(nextEndMin)}`;
+    if (item.source === 'task' && item.taskId) {
+      updateTask.mutate(
+        {
+          id: item.taskId,
+          payload: { scheduledEnd: nextEnd }
+        },
+        {
+          onSuccess: () => {
+            toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
+          }
+        }
+      );
+    } else if (item.source === 'planner') {
+      updateEvent.mutate(
+        {
+          id: item.id,
+          payload: { endAt: nextEnd }
+        },
+        {
+          onSuccess: () => {
+            toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
+          }
+        }
+      );
+    }
+  };
+
+  const rangeTitle = useMemo(() => {
+    const monthNum = Number(selectedDate.slice(5, 7));
+    const yearNum = Number(selectedDate.slice(0, 4));
+    if (view === 'day') {
+      const dow = dayOfWeekVn(selectedDate);
+      return `${WD_FULL[dow]}, ${Number(selectedDate.slice(8, 10))}/${monthNum}/${yearNum}`;
+    }
+    return `Tháng ${String(monthNum).padStart(2, '0')}, ${yearNum}`;
+  }, [selectedDate, view]);
+
+  const monthHeaders =
+    preferences.weekStartsOn === 1
+      ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+      : ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+  return (
+    <DragDropProvider onDragEnd={handleDragEnd}>
+      <div className="space-y-5">
+        {/* Calendar Toolbar */}
+        <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-ink mr-1">
+              {rangeTitle}
+            </h1>
+            <div className="inline-flex items-center rounded-md border border-border bg-surface p-0.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => stepRange(-1)}
+                aria-label="Khoảng trước"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedDate(todayVn)}
+                className="h-7 px-2.5 text-xs"
+              >
+                Hôm nay
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => stepRange(1)}
+                aria-label="Khoảng sau"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 h-9 text-xs font-medium text-ink-secondary cursor-pointer">
+              <Switch
+                size="sm"
+                checked={preferences.showTemplateSchedule}
+                onCheckedChange={(v) =>
+                  updatePrefs.mutate({ showTemplateSchedule: Boolean(v) })
+                }
+              />
+              <span>Khung mẫu</span>
+            </label>
+
+            <div
+              role="group"
+              aria-label="Chế độ xem lịch"
+              className="inline-flex rounded-md border border-border bg-surface-2 p-0.5"
+            >
+              {(
+                [
+                  ['month', 'Tháng'],
+                  ['week', 'Tuần'],
+                  ['day', 'Ngày'],
+                  ['agenda', 'Lịch trình']
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => changeView(mode)}
+                  aria-pressed={view === mode}
+                  className={cn(
+                    'px-2.5 h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
+                    view === mode
+                      ? 'bg-surface text-ink shadow-[var(--shadow-sm)] font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <Button size="sm" className="h-9" onClick={() => openNewEvent()}>
+              <Plus className="size-4" />
+              <span>Sự kiện</span>
+            </Button>
+          </div>
+        </section>
+
+        {/* Workspace Layout: Desktop Left Rail + Main Calendar Surface */}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[248px_minmax(0,1fr)] items-start">
+          {/* Side rail: MiniCalendar + Unscheduled Tasks Dock */}
+          <aside className="hidden xl:block space-y-4 sticky top-20">
+            <MiniCalendar
+              selectedDateVn={selectedDate}
+              todayVn={todayVn}
+              weekStartsOn={preferences.weekStartsOn}
+              onSelectDate={(d) => {
+                setSelectedDate(d);
+                if (view === 'month') changeView('day');
+              }}
+            />
+
+            <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  Kéo việc vào lịch
+                </h2>
+                <span className="font-mono text-[11px] text-ink-muted">
+                  {unscheduledTasks.length}
+                </span>
+              </div>
+              {unscheduledTasks.length === 0 ? (
+                <p className="text-xs text-ink-muted py-2">
+                  Không có việc nào chưa xếp giờ.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                  {unscheduledTasks.slice(0, 12).map((t) => (
+                    <DraggableUnscheduledTask key={t.id} task={t} />
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
+
+          {/* Animated View Surface (10px horizontal slide) */}
+          <div className="min-w-0">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`${view}-${range.from}`}
+                initial={{ opacity: 0, x: slideDir * 10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: slideDir * -10 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {(view === 'week' || view === 'day') && (
+                  <TimeGrid
+                    days={range.days}
+                    todayVn={todayVn}
+                    items={items}
+                    trackerState={trackerState}
+                    showTemplateSchedule={preferences.showTemplateSchedule}
+                    timeFormat={preferences.timeFormat}
+                    onClickSlot={(d, m) => openNewEvent(d, m)}
+                    onEditEvent={openEditEvent}
+                    onDeleteEvent={(id) => deleteEvent.mutate(id)}
+                    onToggleTask={(taskId, done) =>
+                      updateTask.mutate({
+                        id: taskId,
+                        payload: { status: done ? 'done' : 'todo' }
+                      })
+                    }
+                    onUnscheduleTask={(taskId) =>
+                      updateTask.mutate({
+                        id: taskId,
+                        payload: { scheduledStart: null, scheduledEnd: null }
+                      })
+                    }
+                    onResizeEnd={handleResizeEnd}
+                  />
+                )}
+
+                {view === 'month' && (
+                  <div className="rounded-[var(--radius-lg)] border border-border bg-surface overflow-hidden">
+                    <div className="grid grid-cols-7 border-b border-border bg-surface-2/60">
+                      {monthHeaders.map((h) => (
+                        <div
+                          key={h}
+                          className="py-2 text-center text-xs font-mono font-medium text-ink-muted border-r last:border-r-0 border-border"
+                        >
+                          {h}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7">
+                      {range.days.map((d) => {
+                        const inMonth = d.slice(0, 7) === selectedDate.slice(0, 7);
+                        const isToday = d === todayVn;
+                        const dayItems = items.filter((it) => it.startAt.slice(0, 10) === d);
+                        return (
+                          <div
+                            key={d}
+                            onClick={() => openNewEvent(d, 9 * 60)}
+                            className={cn(
+                              'min-h-24 p-1.5 border-b border-r border-border flex flex-col gap-1 cursor-pointer hover:bg-surface-2/40 transition-colors',
+                              !inMonth && 'bg-bg/50 opacity-55'
+                            )}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span
+                                className={cn(
+                                  'font-mono text-xs tabular-nums size-6 rounded-full flex items-center justify-center',
+                                  isToday
+                                    ? 'bg-accent text-accent-fg font-semibold'
+                                    : 'text-ink-secondary'
+                                )}
+                              >
+                                {Number(d.slice(8, 10))}
+                              </span>
+                            </div>
+                            <div className="space-y-0.5">
+                              {dayItems.slice(0, 3).map((ev) => {
+                                const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
+                                return (
+                                  <button
+                                    key={`${ev.source}-${ev.id}`}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (!ev.readonly && ev.source === 'planner') {
+                                        openEditEvent(ev);
+                                      } else {
+                                        setSelectedDate(d);
+                                        changeView('day');
+                                      }
+                                    }}
+                                    className={cn(
+                                      'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer',
+                                      meta.bg,
+                                      meta.fg,
+                                      meta.border
+                                    )}
+                                  >
+                                    {!ev.allDay && (
+                                      <span className="font-mono text-[10px] mr-1">
+                                        {ev.startAt.slice(11, 16)}
+                                      </span>
+                                    )}
+                                    {ev.title}
+                                  </button>
+                                );
+                              })}
+                              {dayItems.length > 3 && (
+                                <div className="text-[10px] font-mono text-ink-muted px-1">
+                                  +{dayItems.length - 3} mục khác
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {view === 'agenda' && (
+                  <div className="space-y-3">
+                    {range.days.map((d) => {
+                      const dayItems = items
+                        .filter((it) => it.startAt.slice(0, 10) === d)
+                        .sort((a, b) => parseLocalTimeMinutes(a.startAt) - parseLocalTimeMinutes(b.startAt));
+                      const dow = dayOfWeekVn(d);
+                      const isToday = d === todayVn;
+                      if (dayItems.length === 0 && !isToday) return null;
+                      return (
+                        <Card key={d} className={cn(isToday && 'border-accent/40')}>
+                          <CardContent className="p-4 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-display text-base font-semibold text-ink">
+                                  {WD_FULL[dow]}, {Number(d.slice(8, 10))}/{Number(d.slice(5, 7))}
+                                </span>
+                                {isToday && <Badge>Hôm nay</Badge>}
+                              </div>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => openNewEvent(d, 9 * 60)}
+                              >
+                                <Plus className="size-3.5" />
+                                <span>Thêm</span>
+                              </Button>
+                            </div>
+                            {dayItems.length === 0 ? (
+                              <p className="text-xs text-ink-muted">
+                                Chưa có sự kiện nào trong ngày này.
+                              </p>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {dayItems.map((ev) => {
+                                  const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
+                                  return (
+                                    <div
+                                      key={`${ev.source}-${ev.id}`}
+                                      onClick={() => !ev.readonly && ev.source === 'planner' && openEditEvent(ev)}
+                                      className={cn(
+                                        'rounded-lg border border-l-[3px] px-3 py-2 flex items-center justify-between gap-3',
+                                        meta.bg,
+                                        meta.fg,
+                                        meta.border,
+                                        !ev.readonly && ev.source === 'planner' && 'cursor-pointer'
+                                      )}
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          {ev.readonly && <Lock className="size-3 shrink-0" aria-hidden="true" />}
+                                          <span className="text-sm font-medium truncate">{ev.title}</span>
+                                        </div>
+                                        {ev.source === 'google' && (
+                                          <span className="text-[11px]">Google · Chỉ đọc</span>
+                                        )}
+                                      </div>
+                                      <span className="font-mono text-xs tabular-nums shrink-0">
+                                        {ev.allDay
+                                          ? 'Cả ngày'
+                                          : `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                    {items.length === 0 && (
+                      <Card>
+                        <CardContent className="py-10 text-center space-y-2">
+                          <CalendarDays className="size-8 mx-auto text-ink-muted" />
+                          <p className="text-sm font-medium text-ink">14 ngày tới đang khá thoáng</p>
+                          <Button size="sm" onClick={() => openNewEvent()}>
+                            + Tạo sự kiện đầu tiên
+                          </Button>
+                        </CardContent>
+                      </Card>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+      </div>
+
+      <EventDialog open={dialogOpen} onOpenChange={setDialogOpen} draft={draft} />
+    </DragDropProvider>
+  );
+}

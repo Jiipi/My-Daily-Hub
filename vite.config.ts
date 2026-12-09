@@ -8,13 +8,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, 'src/client')
+    }
+  },
   build: {
     outDir: 'dist/client',
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        main: path.resolve(__dirname, 'index.html'),
-        hub: path.resolve(__dirname, 'hub.html')
+        index: path.resolve(__dirname, 'index.html'),
+        classic: path.resolve(__dirname, 'classic.html')
       }
     }
   },

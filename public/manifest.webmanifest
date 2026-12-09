@@ -1,12 +1,12 @@
 {
-  "name": "Lộ trình 90 ngày · Daily Hub",
-  "short_name": "Daily Hub",
-  "description": "Lộ trình 90 ngày kết hợp Bản Tin Sáng, Phối Đồ Đà Nẵng, Sáng Tạo & Săn Deal",
+  "name": "Nhịp · My Daily Hub",
+  "short_name": "Nhịp",
+  "description": "Nhịp sống cá nhân: Lịch, Việc, Thói quen, Lộ trình 90 ngày, Phối đồ Đà Nẵng & Ví tiền",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#00463c",
-  "theme_color": "#00463c",
+  "background_color": "#faf8f4",
+  "theme_color": "#faf8f4",
   "icons": [
     {
       "src": "/icon.svg",
@@ -16,7 +16,7 @@
     }
   ],
   "share_target": {
-    "action": "/hub",
+    "action": "/capture",
     "method": "GET",
     "params": {
       "title": "share_title",

@@ -1,19 +1,42 @@
 import type {
+  CalendarCategory,
   ContentBridgeIdea,
   ContentSourceType,
   CoolingCategory,
   CoolingVaultSummary,
+  EventColor,
+  FormalityLevel,
   GameWatchItem,
+  Habit,
+  HabitLog,
+  LocationMode,
   MaintenanceAsset,
   MaintenanceCategory,
+  PlannerEvent,
+  PlannerTask,
   ProfileDna,
+  ProjectDomain,
+  ProjectStatus,
+  ProjectWip,
+  TaskPriority,
+  TaskStatus,
   TodayBriefingResponse,
+  TrackerExportV2,
+  TrackerImportResult,
+  UnifiedCalendarItem,
+  UserPreferences,
   WardrobeCategory,
   WardrobeItem,
   WeatherOverridePreset,
   YoutubeChannelItem,
   YoutubePainSignal
 } from '../../shared/types';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -27,6 +50,9 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/')) {
+      unauthorizedHandler?.();
+    }
     const errMessage =
       (data as { message?: string; error?: string }).message ||
       (data as { error?: string }).error ||
@@ -54,6 +80,219 @@ export const api = {
       method: 'POST'
     }),
 
+  // --- Nhịp Planner APIs (Phase 2) ---
+  getCalendar: (from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<{ items: UnifiedCalendarItem[] }>(`/api/calendar${suffix}`);
+  },
+
+  createEvent: (payload: {
+    title: string;
+    notes?: string;
+    startAt: string;
+    endAt: string;
+    allDay?: boolean;
+    color?: EventColor;
+    locationMode?: LocationMode;
+    formality?: FormalityLevel;
+    category?: CalendarCategory;
+  }) =>
+    requestJson<{ ok: boolean; event: PlannerEvent }>('/api/events', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateEvent: (
+    id: string,
+    payload: Partial<{
+      title: string;
+      notes: string;
+      startAt: string;
+      endAt: string;
+      allDay: boolean;
+      color: EventColor;
+      locationMode: LocationMode;
+      formality: FormalityLevel;
+      category: CalendarCategory;
+    }>
+  ) =>
+    requestJson<{ ok: boolean; event: PlannerEvent }>(`/api/events/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteEvent: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/events/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  getTasks: (filters?: {
+    status?: TaskStatus;
+    projectId?: string;
+    dueDateVn?: string;
+    inbox?: boolean;
+    includeArchived?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.projectId) qs.set('projectId', filters.projectId);
+    if (filters?.dueDateVn) qs.set('dueDateVn', filters.dueDateVn);
+    if (filters?.inbox) qs.set('inbox', '1');
+    if (filters?.includeArchived) qs.set('includeArchived', '1');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<{ tasks: PlannerTask[] }>(`/api/tasks${suffix}`);
+  },
+
+  createTask: (payload: {
+    title: string;
+    notes?: string;
+    projectId?: string | null;
+    dueDateVn?: string | null;
+    scheduledStart?: string | null;
+    scheduledEnd?: string | null;
+    priority?: TaskPriority;
+    sortOrder?: number;
+  }) =>
+    requestJson<{ ok: boolean; task: PlannerTask }>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateTask: (
+    id: string,
+    payload: Partial<{
+      title: string;
+      notes: string;
+      projectId: string | null;
+      dueDateVn: string | null;
+      scheduledStart: string | null;
+      scheduledEnd: string | null;
+      priority: TaskPriority;
+      status: TaskStatus;
+      sortOrder: number;
+    }>
+  ) =>
+    requestJson<{ ok: boolean; task: PlannerTask }>(`/api/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteTask: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/tasks/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  reorderTasks: (items: Array<{ id: string; sortOrder: number }>) =>
+    requestJson<{ ok: boolean }>('/api/tasks/reorder', {
+      method: 'PATCH',
+      body: JSON.stringify({ items })
+    }),
+
+  getProjects: () => requestJson<{ projects: ProjectWip[] }>('/api/projects'),
+
+  updateProject: (
+    id: string,
+    payload: Partial<{ title: string; domain: ProjectDomain; notes: string; status: ProjectStatus }>
+  ) =>
+    requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteProject: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  getHabits: (includeArchived = false) =>
+    requestJson<{ habits: Habit[] }>(
+      `/api/habits${includeArchived ? '?includeArchived=1' : ''}`
+    ),
+
+  createHabit: (payload: { name: string; color?: EventColor; targetPerWeek?: number; sortOrder?: number }) =>
+    requestJson<{ ok: boolean; habit: Habit }>('/api/habits', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateHabit: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      color: EventColor;
+      targetPerWeek: number;
+      sortOrder: number;
+      archivedAt: string | null;
+    }>
+  ) =>
+    requestJson<{ ok: boolean; habit: Habit }>(`/api/habits/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteHabit: (id: string, hard = false) =>
+    requestJson<{ ok: boolean }>(
+      `/api/habits/${encodeURIComponent(id)}${hard ? '?hard=1' : ''}`,
+      { method: 'DELETE' }
+    ),
+
+  getHabitLogs: (from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<{ logs: HabitLog[] }>(`/api/habits/logs${suffix}`);
+  },
+
+  upsertHabitLog: (habitId: string, dateVn: string, value: number) =>
+    requestJson<{ ok: boolean }>(
+      `/api/habits/${encodeURIComponent(habitId)}/logs/${encodeURIComponent(dateVn)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ value })
+      }
+    ),
+
+  getPreferences: () => requestJson<UserPreferences>('/api/preferences'),
+
+  updatePreferences: (payload: Partial<UserPreferences>) =>
+    requestJson<{ ok: boolean; preferences: UserPreferences; updatedAt: string }>('/api/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+
+  // --- Tracker SQLite Store ---
+  getTrackerDocs: () =>
+    requestJson<{
+      docs: Record<string, unknown>;
+      updatedAtById: Record<string, string>;
+      totalBytes: number;
+    }>('/api/tracker/docs'),
+
+  putTrackerDoc: (id: string, data: unknown) =>
+    requestJson<{ ok: boolean; id: string; updatedAt: string }>(
+      `/api/tracker/docs/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data)
+      }
+    ),
+
+  importTrackerV2: (payload: unknown) =>
+    requestJson<TrackerImportResult>('/api/tracker/import', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  exportTrackerV2: () => requestJson<TrackerExportV2>('/api/tracker/export'),
+
+  getTrackerBackup: () =>
+    requestJson<{ exists: boolean; payload: unknown }>('/api/tracker/backup'),
+
+  // --- Existing Core Briefing, Wardrobe, Content, Wealth APIs ---
   getTodayBriefing: () => requestJson<TodayBriefingResponse>('/api/briefing/today'),
 
   regenerateBriefing: () =>
@@ -65,7 +304,12 @@ export const api = {
       body: JSON.stringify({ preset })
     }),
 
-  upsertMit: (payload: { slot: 1 | 2 | 3; title: string; projectId?: string | null }) =>
+  upsertMit: (payload: {
+    slot: 1 | 2 | 3;
+    title: string;
+    projectId?: string | null;
+    taskId?: string | null;
+  }) =>
     requestJson<{ ok: boolean; id: string }>('/api/mits', {
       method: 'POST',
       body: JSON.stringify(payload)
@@ -83,7 +327,7 @@ export const api = {
     }),
 
   createProject: (payload: {
-    domain: 'work' | 'content' | 'personal';
+    domain: ProjectDomain;
     title: string;
     notes?: string;
   }) =>
@@ -92,10 +336,7 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  updateProjectStatus: (
-    id: string,
-    status: 'active' | 'paused' | 'completed' | 'archived'
-  ) =>
+  updateProjectStatus: (id: string, status: ProjectStatus) =>
     requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status })
@@ -104,15 +345,9 @@ export const api = {
   addCalendarEvent: (payload: {
     timeSlot: string;
     privateTitle: string;
-    sanitizedCategory:
-      | 'work_meeting'
-      | 'deep_work'
-      | 'outdoor_errand'
-      | 'social'
-      | 'workout'
-      | 'general';
-    locationMode: 'indoor' | 'outdoor' | 'transit';
-    formality: 'casual' | 'smart_casual' | 'formal' | 'sporty';
+    sanitizedCategory: CalendarCategory;
+    locationMode: LocationMode;
+    formality: FormalityLevel;
   }) =>
     requestJson<{ ok: boolean; id: string }>('/api/calendar/events', {
       method: 'POST',
@@ -157,7 +392,6 @@ export const api = {
       method: 'DELETE'
     }),
 
-  // --- Phase 2A: Cooling Vault & Maintenance ---
   getProtectionOverview: () =>
     requestJson<{ cooling: CoolingVaultSummary; maintenance: MaintenanceAsset[] }>(
       '/api/protection/overview'
@@ -217,7 +451,6 @@ export const api = {
       method: 'DELETE'
     }),
 
-  // --- Phase 2B: YouTube Pain Miner & Life-to-Content Bridge ---
   getContentOverview: () =>
     requestJson<{
       channels: YoutubeChannelItem[];
@@ -270,7 +503,6 @@ export const api = {
       method: 'PATCH'
     }),
 
-  // --- Phase 2C: Game Deal Radar VND ---
   getGames: () => requestJson<{ games: GameWatchItem[] }>('/api/games'),
 
   seedGamesDemo: () =>

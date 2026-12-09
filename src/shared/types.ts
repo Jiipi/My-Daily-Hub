@@ -81,6 +81,7 @@ export interface DailyMit {
   projectId: string | null;
   projectTitle?: string | null;
   projectDomain?: ProjectDomain | null;
+  taskId?: string | null;
   title: string;
   status: 'todo' | 'done' | 'skipped';
   completedAt: string | null;
@@ -320,4 +321,181 @@ export interface TodayBriefingResponse {
   weeklyReview: WeeklyReview | null;
   conditionalCards: ConditionalAlertCard[];
   generatedAt: string;
+}
+
+// --- Nhịp Planner, Tasks, Habits, Preferences & Tracker Types ---
+
+export type EventColor = 'cobalt' | 'sage' | 'amber' | 'terracotta' | 'plum' | 'slate';
+
+export interface PlannerEvent {
+  id: string;
+  title: string;
+  notes: string;
+  startAt: string; // VN local YYYY-MM-DDTHH:mm
+  endAt: string;   // VN local YYYY-MM-DDTHH:mm
+  allDay: boolean;
+  color: EventColor;
+  locationMode: LocationMode;
+  formality: FormalityLevel;
+  category: CalendarCategory;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CalendarItemSource = 'planner' | 'google' | 'task';
+
+export interface UnifiedCalendarItem {
+  id: string;
+  source: CalendarItemSource;
+  readonly: boolean;
+  title: string;
+  notes: string;
+  startAt: string; // VN local YYYY-MM-DDTHH:mm
+  endAt: string;   // VN local YYYY-MM-DDTHH:mm
+  allDay: boolean;
+  color: EventColor;
+  locationMode: LocationMode;
+  formality: FormalityLevel;
+  category: CalendarCategory;
+  taskId?: string;
+  taskStatus?: TaskStatus;
+  priority?: TaskPriority;
+  projectId?: string | null;
+  eventUid?: string;
+}
+
+export type TaskPriority = 0 | 1 | 2 | 3;
+export type TaskStatus = 'todo' | 'done' | 'archived';
+
+export interface PlannerTask {
+  id: string;
+  title: string;
+  notes: string;
+  projectId: string | null;
+  dueDateVn: string | null;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  priority: TaskPriority;
+  status: TaskStatus;
+  sortOrder: number;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  mitId?: string | null;
+  mitSlot?: 1 | 2 | 3 | null;
+}
+
+export interface Habit {
+  id: string;
+  name: string;
+  color: EventColor;
+  targetPerWeek: number; // 1..7
+  sortOrder: number;
+  archivedAt: string | null;
+  createdAt: string;
+}
+
+export interface HabitLog {
+  habitId: string;
+  dateVn: string;
+  value: number;
+  updatedAt: string;
+}
+
+export type AccentPreset = 'cobalt' | 'emerald' | 'amber' | 'rose' | 'graphite';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type CalendarViewMode = 'day' | 'week' | 'month' | 'agenda';
+export type ReducedMotionPreference = 'system' | 'always' | 'never';
+
+export interface UserPreferences {
+  theme: ThemePreference;
+  accent: AccentPreset;
+  weekStartsOn: 0 | 1;
+  timeFormat: '24h' | '12h';
+  defaultCalendarView: CalendarViewMode;
+  reducedMotion: ReducedMotionPreference;
+  showTemplateSchedule: boolean;
+}
+
+export interface TrackerDayDoc {
+  type?: 'grab' | 'free';
+  wake?: boolean;
+  deep?: number;
+  commit?: number;
+  content?: number;
+  stream?: boolean;
+  vlong?: number;
+  vshort?: number;
+  photo?: boolean;
+  lang?: boolean;
+  gym?: boolean;
+  money?: number;
+  sleep?: boolean;
+  r1?: string;
+  r2?: string;
+  r3?: string;
+}
+
+export interface TrackerRoadDoc {
+  done: Record<string, boolean>;
+}
+
+export type TrackerAppTrack = 'web' | 'devops' | 'data' | 'ai';
+export type TrackerAppStatus = 'sent' | 'reply' | 'interview' | 'offer' | 'reject';
+
+export interface TrackerAppItem {
+  id: string;
+  co: string;
+  role: string;
+  track: TrackerAppTrack;
+  date: string; // YYYY-MM-DD
+  status: TrackerAppStatus;
+}
+
+export interface TrackerAppsDoc {
+  list: TrackerAppItem[];
+}
+
+export interface TrackerGrabRule {
+  from: string; // YYYY-MM-DD
+  days: number[]; // 0..6 (CN=0..T7=6)
+}
+
+export interface TrackerPrefsDoc {
+  grab: TrackerGrabRule[];
+  start: number;
+  targets: {
+    sg: number;
+    pc: number;
+    moto: number;
+  };
+}
+
+export type TrackerDocPayload =
+  | TrackerDayDoc
+  | TrackerRoadDoc
+  | TrackerAppsDoc
+  | TrackerPrefsDoc;
+
+export interface TrackerDocsResponse {
+  docs: Record<string, TrackerDocPayload>;
+  updatedAtById: Record<string, string>;
+  totalBytes: number;
+}
+
+export interface TrackerExportV2 {
+  app: 'lo-trinh-90-ngay';
+  version: 2;
+  exportedAt: string;
+  days: Record<string, TrackerDayDoc>;
+  road: TrackerRoadDoc;
+  apps: TrackerAppsDoc;
+  prefs: TrackerPrefsDoc;
+}
+
+export interface TrackerImportResult {
+  ok: true;
+  importedDays: number;
+  overwrittenDays: number;
+  appCount: number;
 }

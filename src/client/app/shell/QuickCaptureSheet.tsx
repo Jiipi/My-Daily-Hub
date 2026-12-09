@@ -1,0 +1,433 @@
+import React, { startTransition, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { CalendarPlus, CheckSquare, PiggyBank, Shirt, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { processWardrobePhoto } from '@/lib/image-pipeline';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle
+} from '@/components/ui/sheet';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { getVnDateParts } from '../../../shared/date-vn';
+import type { CoolingCategory } from '../../../shared/types';
+
+export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'wardrobe';
+
+export interface SharePrefill {
+  title?: string;
+  url?: string;
+}
+
+interface QuickCaptureSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultTab?: QuickCaptureTab;
+  sharePrefill?: SharePrefill;
+}
+
+export function QuickCaptureSheet({
+  open,
+  onOpenChange,
+  defaultTab = 'task',
+  sharePrefill
+}: QuickCaptureSheetProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<QuickCaptureTab>(defaultTab);
+  const [saving, setSaving] = useState(false);
+
+  const todayVn = getVnDateParts().dateVn;
+
+  // Task fields
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskDue, setTaskDue] = useState(todayVn);
+  const [taskNotes, setTaskNotes] = useState('');
+
+  // Event fields
+  const [evTitle, setEvTitle] = useState('');
+  const [evDate, setEvDate] = useState(todayVn);
+  const [evStart, setEvStart] = useState('09:00');
+  const [evEnd, setEvEnd] = useState('10:00');
+
+  // Cooling fields
+  const [coolTitle, setCoolTitle] = useState('');
+  const [coolPrice, setCoolPrice] = useState('');
+  const [coolCategory, setCoolCategory] = useState<CoolingCategory>('tech');
+  const [coolUrl, setCoolUrl] = useState('');
+  const [coolPlanned, setCoolPlanned] = useState(false);
+
+  // Wardrobe quick upload fields
+  const [wardrobeName, setWardrobeName] = useState('');
+  const [wardrobeFile, setWardrobeFile] = useState<File | null>(null);
+  const [wardrobeRemoveBg, setWardrobeRemoveBg] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setTab(defaultTab);
+      if (sharePrefill?.title) setCoolTitle(sharePrefill.title);
+      if (sharePrefill?.url) setCoolUrl(sharePrefill.url);
+    }
+  }, [open, defaultTab, sharePrefill]);
+
+  const handleSaveTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!taskTitle.trim()) return;
+    setSaving(true);
+    try {
+      await api.createTask({
+        title: taskTitle.trim(),
+        dueDateVn: taskDue || null,
+        notes: taskNotes.trim()
+      });
+      toast.success('Đã thêm việc mới');
+      setTaskTitle('');
+      setTaskNotes('');
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      await queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi tạo việc mới');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evTitle.trim()) return;
+    setSaving(true);
+    try {
+      await api.createEvent({
+        title: evTitle.trim(),
+        startAt: `${evDate}T${evStart}`,
+        endAt: `${evDate}T${evEnd}`,
+        allDay: false,
+        color: 'cobalt'
+      });
+      toast.success('Đã lưu sự kiện vào lịch');
+      setEvTitle('');
+      await queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      await queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi tạo sự kiện');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveCooling = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericPrice = Number(coolPrice.replace(/[^\d]/g, ''));
+    if (!coolTitle.trim() || !Number.isFinite(numericPrice) || numericPrice < 1000) {
+      toast.error('Nhập tên món và giá hợp lệ (từ 1.000₫).');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.createCoolingItem({
+        title: coolTitle.trim(),
+        category: coolCategory,
+        priceVnd: numericPrice,
+        sourceUrl: coolUrl.trim() || null,
+        isPlannedNeed: coolPlanned
+      });
+      toast.success(
+        res.coolingDays === 0
+          ? 'Đã ghi nhu cầu có kế hoạch (sẵn sàng quyết định)'
+          : `Đã đưa vào Kho làm nguội ${res.coolingDays} ngày`
+      );
+      setCoolTitle('');
+      setCoolPrice('');
+      setCoolUrl('');
+      setCoolPlanned(false);
+      await queryClient.invalidateQueries({ queryKey: ['protection'] });
+      await queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể lưu vào Kho làm nguội');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadWardrobe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wardrobeFile) {
+      toast.error('Chọn hoặc chụp một ảnh món đồ.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const processed = await processWardrobePhoto(wardrobeFile, wardrobeRemoveBg);
+      try {
+        const fd = new FormData();
+        fd.append('image', new File([processed.webpBlob], 'garment.webp', { type: 'image/webp' }));
+        if (wardrobeName.trim()) fd.append('name', wardrobeName.trim());
+        fd.append('dominantColor', processed.dominantColorVi);
+        fd.append('bgRemoved', processed.bgRemoved ? '1' : '0');
+        await api.uploadWardrobeItem(fd);
+      } finally {
+        URL.revokeObjectURL(processed.previewUrl);
+      }
+      toast.success('Đã thêm món đồ mới vào Tủ đồ Đà Nẵng');
+      setWardrobeName('');
+      setWardrobeFile(null);
+      await queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
+      await queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tải ảnh món đồ');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle className="font-display text-xl">Thêm nhanh</SheetTitle>
+          <SheetDescription>
+            Ghi việc, xếp lịch, khóa mua sắm bốc đồng hoặc bổ sung tủ đồ ngay tại chỗ.
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="px-4 pb-6">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as QuickCaptureTab)}>
+            <TabsList className="w-full grid grid-cols-4 h-10">
+              <TabsTrigger value="task" className="text-xs gap-1">
+                <CheckSquare className="size-3.5" />
+                <span>Việc</span>
+              </TabsTrigger>
+              <TabsTrigger value="event" className="text-xs gap-1">
+                <CalendarPlus className="size-3.5" />
+                <span>Lịch</span>
+              </TabsTrigger>
+              <TabsTrigger value="cooling" className="text-xs gap-1">
+                <PiggyBank className="size-3.5" />
+                <span>Làm nguội</span>
+              </TabsTrigger>
+              <TabsTrigger value="wardrobe" className="text-xs gap-1">
+                <Shirt className="size-3.5" />
+                <span>Tủ đồ</span>
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="task" className="pt-4">
+              <form onSubmit={handleSaveTask} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-task-title">Tên việc cần làm</Label>
+                  <Input
+                    id="qc-task-title"
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    placeholder="Ví dụ: Viết README dự án + gửi 2 CV"
+                    autoFocus
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-task-due">Ngày dự kiến</Label>
+                  <Input
+                    id="qc-task-due"
+                    type="date"
+                    value={taskDue}
+                    onChange={(e) => setTaskDue(e.target.value)}
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-task-notes">Ghi chú (tùy chọn)</Label>
+                  <Textarea
+                    id="qc-task-notes"
+                    rows={3}
+                    value={taskNotes}
+                    onChange={(e) => setTaskNotes(e.target.value)}
+                    placeholder="Bước tiếp theo nhỏ nhất…"
+                  />
+                </div>
+                <Button type="submit" disabled={saving || !taskTitle.trim()} className="w-full h-10">
+                  {saving ? 'Đang lưu…' : 'Lưu việc'}
+                </Button>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="event" className="pt-4">
+              <form onSubmit={handleSaveEvent} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-ev-title">Tên sự kiện</Label>
+                  <Input
+                    id="qc-ev-title"
+                    value={evTitle}
+                    onChange={(e) => setEvTitle(e.target.value)}
+                    placeholder="Ví dụ: Họp đồng bộ dự án"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-ev-date">Ngày</Label>
+                  <Input
+                    id="qc-ev-date"
+                    type="date"
+                    value={evDate}
+                    onChange={(e) => setEvDate(e.target.value)}
+                    className="font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-ev-start">Bắt đầu</Label>
+                    <Input
+                      id="qc-ev-start"
+                      type="time"
+                      value={evStart}
+                      onChange={(e) => setEvStart(e.target.value)}
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-ev-end">Kết thúc</Label>
+                    <Input
+                      id="qc-ev-end"
+                      type="time"
+                      value={evEnd}
+                      onChange={(e) => setEvEnd(e.target.value)}
+                      className="font-mono"
+                    />
+                  </div>
+                </div>
+                <Button type="submit" disabled={saving || !evTitle.trim()} className="w-full h-10">
+                  {saving ? 'Đang lưu…' : 'Lưu sự kiện'}
+                </Button>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="cooling" className="pt-4">
+              <form onSubmit={handleSaveCooling} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-cool-title">Món đang muốn mua</Label>
+                  <Input
+                    id="qc-cool-title"
+                    value={coolTitle}
+                    onChange={(e) => setCoolTitle(e.target.value)}
+                    placeholder="Ví dụ: Bàn phím cơ low-profile"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-cool-price">Giá (VND)</Label>
+                    <Input
+                      id="qc-cool-price"
+                      inputMode="numeric"
+                      value={coolPrice}
+                      onChange={(e) => setCoolPrice(e.target.value)}
+                      placeholder="1850000"
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-cool-cat">Nhóm</Label>
+                    <select
+                      id="qc-cool-cat"
+                      value={coolCategory}
+                      onChange={(e) => setCoolCategory(e.target.value as CoolingCategory)}
+                      className="h-8 w-full rounded-lg border border-input bg-surface px-2.5 text-sm text-ink"
+                    >
+                      <option value="tech">Công nghệ</option>
+                      <option value="clothing">Quần áo</option>
+                      <option value="game">Game</option>
+                      <option value="figure_hobby">Sở thích</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-cool-url">Đường dẫn sản phẩm (tùy chọn)</Label>
+                  <Input
+                    id="qc-cool-url"
+                    type="url"
+                    value={coolUrl}
+                    onChange={(e) => setCoolUrl(e.target.value)}
+                    placeholder="https://..."
+                  />
+                </div>
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2.5 cursor-pointer">
+                  <span className="text-xs text-ink-secondary">
+                    Đã lên kế hoạch trước (bỏ qua khóa làm nguội)
+                  </span>
+                  <Switch checked={coolPlanned} onCheckedChange={(v) => setCoolPlanned(Boolean(v))} />
+                </label>
+                <Button type="submit" disabled={saving || !coolTitle.trim()} className="w-full h-10">
+                  {saving ? 'Đang lưu…' : 'Khóa vào Kho làm nguội'}
+                </Button>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="wardrobe" className="pt-4 space-y-4">
+              <form onSubmit={handleUploadWardrobe} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-wardrobe-name">Tên món đồ (tùy chọn — AI sẽ tự đặt)</Label>
+                  <Input
+                    id="qc-wardrobe-name"
+                    value={wardrobeName}
+                    onChange={(e) => setWardrobeName(e.target.value)}
+                    placeholder="Ví dụ: Áo khoác gió đen chống mưa"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-wardrobe-file">Chụp hoặc chọn ảnh (nén WebP 768px · xóa EXIF)</Label>
+                  <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-surface-2/60 px-3 py-5 text-xs font-medium text-ink-secondary cursor-pointer hover:bg-surface-2 transition-colors">
+                    <Upload className="size-4 text-accent" />
+                    <span>{wardrobeFile ? wardrobeFile.name : 'Chọn ảnh từ máy hoặc camera'}</span>
+                    <input
+                      id="qc-wardrobe-file"
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setWardrobeFile(e.target.files?.[0] ?? null)}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2.5 cursor-pointer">
+                  <span className="text-xs text-ink-secondary">
+                    Tách nền bằng AI ngay trên trình duyệt
+                  </span>
+                  <Switch
+                    checked={wardrobeRemoveBg}
+                    onCheckedChange={(v) => setWardrobeRemoveBg(Boolean(v))}
+                  />
+                </label>
+                <div className="flex items-center gap-2">
+                  <Button type="submit" disabled={saving || !wardrobeFile} className="flex-1 h-10">
+                    {saving ? 'Đang nén & tải…' : 'Lưu vào Tủ đồ'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10"
+                    onClick={() => {
+                      onOpenChange(false);
+                      startTransition(() => {
+                        navigate('/wardrobe');
+                      });
+                    }}
+                  >
+                    Mở Tủ đồ →
+                  </Button>
+                </div>
+              </form>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
