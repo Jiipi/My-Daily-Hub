@@ -327,14 +327,21 @@ export const api = {
       body: JSON.stringify({ preset })
     }),
 
+  getMitsByDate: (dateVn: string) =>
+    requestJson<{ dateVn: string; mits: import('../../shared/types').DailyMit[] }>(
+      `/api/mits?date=${encodeURIComponent(dateVn)}`
+    ),
+
   upsertMit: (payload: {
     slot: 1 | 2 | 3;
     title: string;
+    dateVn?: string;
     projectId?: string | null;
     taskId?: string | null;
     preserveStatus?: boolean;
+    autoCreateTask?: boolean;
   }) =>
-    requestJson<{ ok: boolean; id: string }>('/api/mits', {
+    requestJson<{ ok: boolean; id: string; taskId?: string | null; dateVn?: string }>('/api/mits', {
       method: 'POST',
       body: JSON.stringify(payload)
     }),

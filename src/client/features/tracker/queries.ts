@@ -9,7 +9,7 @@ import {
 
 export const TRACKER_DOCS_KEY = ['tracker', 'docs'] as const;
 
-interface TrackerDocsCacheData {
+export interface TrackerDocsCacheData {
   docs: Record<string, unknown>;
   updatedAtById: Record<string, string>;
   totalBytes: number;

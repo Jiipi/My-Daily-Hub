@@ -16,6 +16,14 @@ export function useTasks(filters?: {
   });
 }
 
+export function useMitsByDate(dateVn: string, enabled = true) {
+  return useQuery({
+    queryKey: ['mits', dateVn],
+    queryFn: () => api.getMitsByDate(dateVn),
+    enabled
+  });
+}
+
 export function useProjects() {
   return useQuery({
     queryKey: ['projects'],
@@ -72,6 +80,7 @@ export function useUpdateTask() {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
     }
   });
 }
@@ -84,6 +93,7 @@ export function useDeleteTask() {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
@@ -137,6 +147,7 @@ export function useUpdateProject() {
     }) => api.updateProject(id, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
@@ -154,6 +165,7 @@ export function useDeleteProject() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       toast.success('Đã xóa dự án');
     },
@@ -169,10 +181,14 @@ export function useUpsertMit() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.upsertMit,
-    onSuccess: () => {
+    onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      toast.success('Đã chốt MIT hôm nay');
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      toast.success(
+        res.dateVn ? `Đã chốt MIT ngày ${res.dateVn}` : 'Đã chốt MIT hôm nay'
+      );
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
@@ -189,6 +205,7 @@ export function useToggleMit() {
       api.toggleMit(id, status),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
     },
@@ -206,6 +223,7 @@ export function useDeleteMit() {
     mutationFn: (id: string) => api.deleteMit(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
     },
     onError: (err) => {

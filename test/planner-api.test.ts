@@ -8,8 +8,11 @@ import {
   resetSchemaReadyFlagForTests
 } from '../src/server/db/bootstrap';
 import { addDaysVn, getVnDateParts } from '../src/shared/date-vn';
+import { templatePlanOfDay } from '../src/shared/roadmap/logic';
+import { TRACKER_PREFS_DEFAULT } from '../src/shared/roadmap/plan';
 import { buildSanitizedBriefingPrompt } from '../src/server/privacy/airlock';
 import type {
+  DailyMit,
   Habit,
   HabitLog,
   PlannerEvent,
@@ -1019,5 +1022,197 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
       .first<{ status: string; task_id: string | null }>();
     expect(slot3Row?.task_id).toBe(doneTaskId);
     expect(slot3Row?.status).toBe('done');
+  });
+
+  it('scopes MITs by dateVn, supports autoCreateTask with 2-way title sync, and honors deepWorkWindow in templatePlanOfDay', async () => {
+    const { dateVn } = getVnDateParts();
+    const yesterdayVn = addDaysVn(dateVn, -1);
+
+    // 1. Create today slot 1 with autoCreateTask: true
+    const todayCreate = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 1,
+          title: 'Hoàn thiện bài demo Nhịp',
+          dateVn,
+          autoCreateTask: true
+        })
+      },
+      env
+    );
+    expect(todayCreate.status).toBe(200);
+    const todayBody = (await todayCreate.json()) as {
+      ok: boolean;
+      id: string;
+      taskId: string | null;
+      dateVn: string;
+    };
+    expect(todayBody.taskId).toBeTruthy();
+    expect(todayBody.dateVn).toBe(dateVn);
+
+    // Verify linked task was created for today
+    const linkedTaskRow = await env.DB.prepare(
+      `SELECT id, title, due_date_vn FROM tasks WHERE id = ?`
+    )
+      .bind(todayBody.taskId)
+      .first<{ id: string; title: string; due_date_vn: string | null }>();
+    expect(linkedTaskRow?.title).toBe('Hoàn thiện bài demo Nhịp');
+    expect(linkedTaskRow?.due_date_vn).toBe(dateVn);
+
+    // 2. Editing yesterday slot 1 MUST NOT overwrite today slot 1
+    const yestCreate = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 1,
+          title: 'Việc trọng tâm hôm qua',
+          dateVn: yesterdayVn
+        })
+      },
+      env
+    );
+    expect(yestCreate.status).toBe(200);
+
+    const yestListRes = await app.request(
+      `http://localhost/api/mits?date=${yesterdayVn}`,
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(yestListRes.status).toBe(200);
+    const yestList = (await yestListRes.json()) as { dateVn: string; mits: DailyMit[] };
+    expect(yestList.dateVn).toBe(yesterdayVn);
+    expect(yestList.mits).toHaveLength(1);
+    expect(yestList.mits[0].title).toBe('Việc trọng tâm hôm qua');
+
+    const todayListRes = await app.request(
+      `http://localhost/api/mits?date=${dateVn}`,
+      { headers: { Cookie: cookie } },
+      env
+    );
+    const todayList = (await todayListRes.json()) as { dateVn: string; mits: DailyMit[] };
+    expect(todayList.mits.find((m) => m.slot === 1)?.title).toBe('Hoàn thiện bài demo Nhịp');
+
+    // 3. 2-way title sync: PATCH /api/tasks/:id updates daily_mits.title, and POST /api/mits updates tasks.title
+    const patchTaskRes = await app.request(
+      `http://localhost/api/tasks/${todayBody.taskId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ title: 'Hoàn thiện bài demo Nhịp v2' })
+      },
+      env
+    );
+    expect(patchTaskRes.status).toBe(200);
+
+    const mitAfterTaskPatch = await env.DB.prepare(
+      `SELECT title FROM daily_mits WHERE id = ?`
+    )
+      .bind(todayBody.id)
+      .first<{ title: string }>();
+    expect(mitAfterTaskPatch?.title).toBe('Hoàn thiện bài demo Nhịp v2');
+
+    const editMitAgain = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 1,
+          dateVn,
+          title: 'Hoàn thiện bài demo Nhịp v3',
+          preserveStatus: true
+        })
+      },
+      env
+    );
+    expect(editMitAgain.status).toBe(200);
+
+    const taskAfterMitEdit = await env.DB.prepare(`SELECT title FROM tasks WHERE id = ?`)
+      .bind(todayBody.taskId)
+      .first<{ title: string }>();
+    expect(taskAfterMitEdit?.title).toBe('Hoàn thiện bài demo Nhịp v3');
+
+    // 3b. Clearing projectId to null on linked MIT clears tasks.project_id as well
+    const projRes = await app.request(
+      'http://localhost/api/projects',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ domain: 'work', title: 'Dự án đồng bộ MIT' })
+      },
+      env
+    );
+    expect(projRes.status).toBe(200);
+    const { id: syncProjId } = (await projRes.json()) as { id: string };
+
+    await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 1,
+          dateVn,
+          title: 'Hoàn thiện bài demo Nhịp v3',
+          taskId: todayBody.taskId,
+          projectId: syncProjId,
+          preserveStatus: true
+        })
+      },
+      env
+    );
+    const taskWithProj = await env.DB.prepare(`SELECT project_id FROM tasks WHERE id = ?`)
+      .bind(todayBody.taskId)
+      .first<{ project_id: string | null }>();
+    expect(taskWithProj?.project_id).toBe(syncProjId);
+
+    await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 1,
+          dateVn,
+          title: 'Hoàn thiện bài demo Nhịp v3',
+          taskId: todayBody.taskId,
+          projectId: null,
+          preserveStatus: true
+        })
+      },
+      env
+    );
+    const taskClearedProj = await env.DB.prepare(`SELECT project_id FROM tasks WHERE id = ?`)
+      .bind(todayBody.taskId)
+      .first<{ project_id: string | null }>();
+    expect(taskClearedProj?.project_id).toBeNull();
+
+    // 4. templatePlanOfDay honors valid custom deepWorkWindow and safely falls back on invalid/zero-lunch values
+    const baseState = {
+      days: {},
+      road: { done: {} },
+      apps: { list: [] },
+      prefs: { ...TRACKER_PREFS_DEFAULT, grab: [{ from: '2026-01-01', days: [] }] }
+    };
+    const customBlocks = templatePlanOfDay(baseState, dateVn, '09:00 - 12:00');
+    const dwBlock = customBlocks.find((b) => b.l.includes('Deep Work'));
+    expect(dwBlock?.t).toBe('09:00');
+    expect(dwBlock?.e).toBe('12:00');
+    for (const blk of customBlocks) {
+      if (blk.e) expect(blk.e > blk.t).toBe(true);
+    }
+
+    const zeroLunchBlocks = templatePlanOfDay(baseState, dateVn, '08:30 - 13:00');
+    expect(zeroLunchBlocks.find((b) => b.l.includes('Deep Work'))?.e).toBe('11:30');
+
+    const fallbackBlocks = templatePlanOfDay(baseState, dateVn, '16:00 - 10:00');
+    const fallbackDw = fallbackBlocks.find((b) => b.l.includes('Deep Work'));
+    expect(fallbackDw?.t).toBe('08:30');
+    expect(fallbackDw?.e).toBe('11:30');
   });
 });

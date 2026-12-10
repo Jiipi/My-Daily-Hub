@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CalendarDays,
@@ -10,6 +11,7 @@ import {
   Plus
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { api } from '@/lib/api';
 import {
   CALENDAR_DND_PLUGINS,
   DragDropProvider,
@@ -51,6 +53,33 @@ function buildMonthCells(dateVn: string, weekStartsOn: 0 | 1): string[] {
   const first = `${dateVn.slice(0, 7)}-01`;
   const start = getWeekStart(first, weekStartsOn);
   return Array.from({ length: 42 }, (_, i) => addDaysVn(start, i));
+}
+
+function itemSpansDay(it: UnifiedCalendarItem, dateVn: string): boolean {
+  const startD = it.startAt.slice(0, 10);
+  const endD = it.endAt.slice(0, 10);
+  if (it.allDay) {
+    return dateVn >= startD && dateVn <= endD;
+  }
+  const nextD = addDaysVn(dateVn, 1);
+  return it.startAt < `${nextD}T00:00` && it.endAt > `${dateVn}T00:00`;
+}
+
+function formatAgendaEventTime(ev: UnifiedCalendarItem, dateVn: string): string {
+  const startD = ev.startAt.slice(0, 10);
+  const endD = ev.endAt.slice(0, 10);
+  if (ev.allDay) {
+    if (startD !== endD) {
+      return `Cả ngày (${startD.slice(8, 10)}/${startD.slice(5, 7)}–${endD.slice(8, 10)}/${endD.slice(5, 7)})`;
+    }
+    return 'Cả ngày';
+  }
+  if (startD < dateVn && endD > dateVn) return 'Nhiều ngày';
+  if (startD < dateVn) return `00:00–${ev.endAt.slice(11, 16)} (tiếp)`;
+  if (endD > dateVn) {
+    return `${ev.startAt.slice(11, 16)}–24:00 (→ ${endD.slice(8, 10)}/${endD.slice(5, 7)})`;
+  }
+  return `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`;
 }
 
 function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
@@ -130,6 +159,11 @@ export function CalendarPage() {
 
   const calendarQuery = useCalendarRange(range.from, range.to);
   const tasksQuery = useTasks({ status: 'todo' });
+  const dnaQuery = useQuery({
+    queryKey: ['profile-dna'],
+    queryFn: () => api.getProfileDna(),
+    staleTime: 5 * 60_000
+  });
   const updateEvent = useUpdateEvent();
   const deleteEvent = useDeleteEvent();
   const updateTask = useUpdateTask();
@@ -441,6 +475,7 @@ export function CalendarPage() {
                     items={items}
                     trackerState={trackerState}
                     showTemplateSchedule={preferences.showTemplateSchedule}
+                    deepWorkWindow={dnaQuery.data?.boundaries.deepWorkWindow}
                     timeFormat={preferences.timeFormat}
                     onClickSlot={(d, m) => openNewEvent(d, m)}
                     onEditEvent={openEditEvent}
@@ -477,7 +512,7 @@ export function CalendarPage() {
                       {range.days.map((d) => {
                         const inMonth = d.slice(0, 7) === selectedDate.slice(0, 7);
                         const isToday = d === todayVn;
-                        const dayItems = items.filter((it) => it.startAt.slice(0, 10) === d);
+                        const dayItems = items.filter((it) => itemSpansDay(it, d));
                         return (
                           <div
                             key={d}
@@ -502,6 +537,7 @@ export function CalendarPage() {
                             <div className="space-y-0.5">
                               {dayItems.slice(0, 3).map((ev) => {
                                 const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
+                                const isContinuation = ev.startAt.slice(0, 10) < d;
                                 return (
                                   <button
                                     key={`${ev.source}-${ev.id}`}
@@ -524,7 +560,7 @@ export function CalendarPage() {
                                   >
                                     {!ev.allDay && (
                                       <span className="font-mono text-[10px] mr-1">
-                                        {ev.startAt.slice(11, 16)}
+                                        {isContinuation ? '↪' : ev.startAt.slice(11, 16)}
                                       </span>
                                     )}
                                     {ev.title}
@@ -548,8 +584,12 @@ export function CalendarPage() {
                   <div className="space-y-3">
                     {range.days.map((d) => {
                       const dayItems = items
-                        .filter((it) => it.startAt.slice(0, 10) === d)
-                        .sort((a, b) => parseLocalTimeMinutes(a.startAt) - parseLocalTimeMinutes(b.startAt));
+                        .filter((it) => itemSpansDay(it, d))
+                        .sort((a, b) => {
+                          const aTop = a.allDay || a.startAt.slice(0, 10) < d ? -1 : parseLocalTimeMinutes(a.startAt);
+                          const bTop = b.allDay || b.startAt.slice(0, 10) < d ? -1 : parseLocalTimeMinutes(b.startAt);
+                          return aTop - bTop;
+                        });
                       const dow = dayOfWeekVn(d);
                       const isToday = d === todayVn;
                       if (dayItems.length === 0 && !isToday) return null;
@@ -602,9 +642,7 @@ export function CalendarPage() {
                                         )}
                                       </div>
                                       <span className="font-mono text-xs tabular-nums shrink-0">
-                                        {ev.allDay
-                                          ? 'Cả ngày'
-                                          : `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`}
+                                        {formatAgendaEventTime(ev, d)}
                                       </span>
                                     </div>
                                   );

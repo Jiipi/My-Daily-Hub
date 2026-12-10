@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -7,11 +8,13 @@ import {
   ExternalLink,
   Layers,
   Loader2,
+  PiggyBank,
   RefreshCw,
   ShieldCheck,
   Sparkles
 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { QuickCapturePrefill, QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,6 +27,10 @@ import type {
   PurchaseCheckResult,
   WardrobeCategory
 } from '../../../shared/types';
+
+interface ShellOutletContext {
+  openQuickCapture?: (tab?: QuickCaptureTab, prefill?: QuickCapturePrefill) => void;
+}
 
 export const WARDROBE_INSIGHTS_KEYS = {
   gaps: () => ['wardrobe', 'gaps'] as const,
@@ -41,19 +48,33 @@ function isUnauthorizedError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { status?: number }).status === 401;
 }
 
-export function WardrobeGapsAndPreBuySection() {
+export function WardrobeGapsAndPreBuySection({
+  initialCheckName,
+  onConsumeInitialCheckName
+}: {
+  initialCheckName?: string | null;
+  onConsumeInitialCheckName?: () => void;
+} = {}) {
+  const outletCtx = useOutletContext<ShellOutletContext | null>();
   const gapsQuery = useQuery({
     queryKey: WARDROBE_INSIGHTS_KEYS.gaps(),
     queryFn: () => api.getWardrobeGaps()
   });
 
-  const [candName, setCandName] = useState('');
+  const [candName, setCandName] = useState(initialCheckName ?? '');
   const [candCategory, setCandCategory] = useState<WardrobeCategory>('top');
   const [candColor, setCandColor] = useState('Đen');
   const [candMaterial, setCandMaterial] = useState('linen');
   const [candWaterSafe, setCandWaterSafe] = useState(false);
   const [candModes, setCandModes] = useState<DaNangClimateMode[]>(['dry_warm', 'extreme_heat']);
   const [checkResult, setCheckResult] = useState<PurchaseCheckResult | null>(null);
+
+  useEffect(() => {
+    if (initialCheckName) {
+      setCandName(initialCheckName);
+      onConsumeInitialCheckName?.();
+    }
+  }, [initialCheckName, onConsumeInitialCheckName]);
 
   const checkMutation = useMutation({
     mutationFn: () =>
@@ -354,6 +375,32 @@ export function WardrobeGapsAndPreBuySection() {
                         </li>
                       ))}
                     </ul>
+                  </div>
+                )}
+
+                {outletCtx?.openQuickCapture && candName.trim() && (
+                  <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-ink-muted">
+                      {checkResult.recommendation === 'skip_duplicate'
+                        ? 'Vẫn muốn cân nhắc sau 48h?'
+                        : 'Chặn mua bốc đồng trước khi thanh toán:'}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={
+                        checkResult.recommendation === 'cool_down_first' ? 'default' : 'outline'
+                      }
+                      onClick={() =>
+                        outletCtx.openQuickCapture?.('cooling', {
+                          title: candName.trim(),
+                          coolingCategory: 'clothing'
+                        })
+                      }
+                    >
+                      <PiggyBank className="size-3" aria-hidden="true" />
+                      <span>Đẩy vào Kho Làm Nguội</span>
+                    </Button>
                   </div>
                 )}
               </div>

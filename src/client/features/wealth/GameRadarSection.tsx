@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
+import React, { startTransition, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
+  Dices,
   ExternalLink,
   Gamepad2,
   Loader2,
@@ -10,6 +14,7 @@ import {
   Zap
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { api } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,14 +36,46 @@ import {
 interface GameRadarSectionProps {
   games: GameWatchItem[];
   isLoading: boolean;
+  backlogQueuedCount?: number;
 }
 
-export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
+export function GameRadarSection({
+  games,
+  isLoading,
+  backlogQueuedCount = 0
+}: GameRadarSectionProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const addMutation = useAddGameWatch();
   const checkDealsMutation = useCheckGameDeals();
   const deleteMutation = useDeleteGameWatch();
   const seedMutation = useSeedGamesDemo();
   const contentMutation = useCreateContentFromWealthItem();
+
+  const pushToBacklogMutation = useMutation({
+    mutationFn: (game: GameWatchItem) =>
+      api.addEntertainmentItem({
+        title: game.title,
+        mediaType: 'game',
+        durationBucket: '60m',
+        moodTag: 'engaging',
+        notes: 'Mua từ Steam Game Radar'
+      }),
+    onSuccess: (_res, game) => {
+      void queryClient.invalidateQueries({ queryKey: ['entertainment'] });
+      toast.success(`Đã đẩy "${game.title}" sang Backlog Giải trí!`, {
+        action: {
+          label: 'Mở Giải trí',
+          onClick: () => startTransition(() => navigate('/wealth?tab=entertainment'))
+        }
+      });
+    },
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể đẩy game sang Backlog Giải trí.');
+      }
+    }
+  });
 
   const [title, setTitle] = useState('');
   const [steamAppId, setSteamAppId] = useState('');
@@ -97,6 +134,15 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
         </CardHeader>
 
         <CardContent className="space-y-5">
+          {backlogQueuedCount >= 15 && (
+            <div className="rounded-[var(--radius-md)] border border-status-warning/35 bg-status-warning-soft/55 px-3 py-2 flex items-start gap-2 text-xs text-status-warning-fg">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Backlog Giải trí hiện có <strong>{backlogQueuedCount}/20</strong> tựa chưa chơi — cân nhắc dọn bớt trước khi chốt thêm deal Steam!
+              </span>
+            </div>
+          )}
+
           {/* Deal Scan Controls */}
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -332,23 +378,36 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
                         </span>
                       )}
 
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        disabled={contentMutation.isPending}
-                        onClick={() =>
-                          contentMutation.mutate({
-                            sourceType: 'game',
-                            sourceRefId: g.id,
-                            sourceSummary: `${g.title} giảm ${g.discountPct}% còn ${formatVnd(g.currentPriceVnd)}`
-                          })
-                        }
-                        className="text-ink-secondary hover:text-ink"
-                      >
-                        <Sparkles className="size-3" aria-hidden="true" />
-                        <span>Tạo góc Video</span>
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={pushToBacklogMutation.isPending}
+                          onClick={() => pushToBacklogMutation.mutate(g)}
+                          className="bg-surface text-ink"
+                        >
+                          <Dices className="size-3" aria-hidden="true" />
+                          <span>Đã mua → Backlog</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={contentMutation.isPending}
+                          onClick={() =>
+                            contentMutation.mutate({
+                              sourceType: 'game',
+                              sourceRefId: g.id,
+                              sourceSummary: `${g.title} giảm ${g.discountPct}% còn ${formatVnd(g.currentPriceVnd)}`
+                            })
+                          }
+                          className="text-ink-secondary hover:text-ink"
+                        >
+                          <Sparkles className="size-3" aria-hidden="true" />
+                          <span>Tạo góc Video</span>
+                        </Button>
+                      </div>
                     </div>
                   </article>
                 );

@@ -14,12 +14,14 @@ import {
   CloudSun,
   Copy,
   Database,
+  Dices,
   Flame,
   Minus,
   Plus,
   Shirt,
   Sparkles,
   Sun,
+  Target,
   ThumbsDown,
   ThumbsUp,
   Video,
@@ -31,9 +33,17 @@ import { formatIdeaForGeminiNotebook } from '@/lib/youtube-suggest';
 import type { QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
 import { useCalendarRange } from '@/features/calendar/queries';
 import { TodayTimelineCard } from '@/features/calendar/TodayTimelineCard';
+import { useHabitLogs, useHabits, useUpsertHabitLog } from '@/features/habits/queries';
+import { getHabitColorMeta } from '@/features/habits/colors';
 import { usePreferences } from '@/features/preferences/queries';
 import { MitBlock } from '@/features/tasks/MitBlock';
-import { useProjects, useTasks, useUpdateTask } from '@/features/tasks/queries';
+import {
+  useMitsByDate,
+  useProjects,
+  useTasks,
+  useUpdateTask,
+  useUpsertMit
+} from '@/features/tasks/queries';
 import {
   getLastKnownTrackerUpdatedAt,
   readClassicLocalStorageSnapshot,
@@ -57,11 +67,13 @@ import {
   bedTimeOf,
   computeFundsState,
   computeStreak,
+  computeWeekGoals,
   contentHoursOf,
   dayOfWeekVn,
   dayStatusLabel,
   formatDurationVi,
   formatNumberVi,
+  getCvTargetForPlanWeek,
   getDayDoc,
   idxOfPlanDay,
   isDefaultGrabDay,
@@ -70,10 +82,17 @@ import {
   isLateNight,
   langOfDay,
   parseThousandVndInput,
+  roadWeekFor,
   streamLengthHours,
+  thisWeekDays,
   weekOfPlanDay
 } from '../../../shared/roadmap/logic';
-import { ROADMAP_DAYS, TRACKER_TRACKS, WD_FULL } from '../../../shared/roadmap/plan';
+import {
+  ROADMAP_DAYS,
+  ROADMAP_WEEK_TASKS,
+  TRACKER_TRACKS,
+  WD_FULL
+} from '../../../shared/roadmap/plan';
 import type { ConditionalAlertCard, TrackerDayDoc } from '../../../shared/types';
 
 export function TodayPage() {
@@ -106,10 +125,53 @@ export function TodayPage() {
     queryKey: ['briefing', 'today', todayVn],
     queryFn: () => api.getTodayBriefing()
   });
+  const dnaQuery = useQuery({
+    queryKey: ['profile-dna'],
+    queryFn: () => api.getProfileDna()
+  });
+  const dateMitsQuery = useMitsByDate(selectedDate, !isToday);
   const calendarQuery = useCalendarRange(selectedDate, selectedDate);
   const tasksQuery = useTasks();
   const projectsQuery = useProjects();
   const updateTask = useUpdateTask();
+  const upsertMit = useUpsertMit();
+
+  // Custom habits integrated right into Today's Tick card
+  const habitsQuery = useHabits(false);
+  const habitLogsQuery = useHabitLogs(selectedDate, selectedDate);
+  const upsertHabitLog = useUpsertHabitLog();
+
+  // Outfit switcher (Set 1 / 2 / 3) & explicit downvote reason picker
+  const [outfitIdx, setOutfitIdx] = useState(0);
+  const [downvoteMenuOpen, setDownvoteMenuOpen] = useState(false);
+
+  // Quick evening entertainment pick
+  const quickPickMutation = useMutation({
+    mutationFn: api.pickEntertainmentItem,
+    onSuccess: (res) => {
+      if (res.item) {
+        toast.success(`Chốt tối nay: ${res.item.title}`, {
+          description: res.reason,
+          action: {
+            label: 'Mở Giải trí',
+            onClick: () => startTransition(() => navigate('/wealth?tab=entertainment'))
+          }
+        });
+      } else {
+        toast.info(res.reason, {
+          action: {
+            label: 'Mở Backlog',
+            onClick: () => startTransition(() => navigate('/wealth?tab=entertainment'))
+          }
+        });
+      }
+    },
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể chọn gợi ý giải trí');
+      }
+    }
+  });
 
   const localImportCandidate = useMemo(() => {
     if (trackerLoading || !tracker.isReady || hasAnySqlData) return null;
@@ -346,7 +408,15 @@ export function TodayPage() {
   const feedbackMutation = useMutation({
     mutationFn: api.sendFeedback,
     onSuccess: (_res, vars) => {
-      toast.success(vars.vote === 1 ? 'Đã ghi nhớ gu phối đồ hợp hôm nay' : 'Đã hạ ưu tiên phối đồ này');
+      setDownvoteMenuOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      toast.success(
+        vars.vote === 1
+          ? 'Đã ghi nhớ gu phối đồ hợp hôm nay'
+          : vars.reasonTag === 'too_hot'
+            ? 'Đã ghi nhận hơi nóng/bí để AI ưu tiên vải thoáng hơn'
+            : 'Đã hạ ưu tiên phối đồ này'
+      );
       if (vars.vote === -1) void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: showApiError('Không thể gửi phản hồi phối đồ')
@@ -393,6 +463,18 @@ export function TodayPage() {
   const handleAlertAction = (card: ConditionalAlertCard) => {
     if (card.type === 'maintenance_due') {
       markServicedMutation.mutate(card.refId);
+    } else if (card.type === 'game_deal') {
+      startTransition(() => navigate('/wealth?tab=games'));
+    } else if (card.type === 'cooling_expired') {
+      startTransition(() => navigate('/wealth?tab=cooling'));
+    } else if (card.type === 'retro_due') {
+      if (!card.id.startsWith('alert-retro-day-') && card.refId) {
+        startTransition(() =>
+          navigate(`/content?retroIdeaId=${encodeURIComponent(card.refId)}#retro`)
+        );
+      } else {
+        startTransition(() => navigate('/content#retro'));
+      }
     } else {
       startTransition(() => navigate('/wealth'));
     }
@@ -401,18 +483,120 @@ export function TodayPage() {
   const b = briefingQuery.data;
   const allTasks = tasksQuery.data?.tasks ?? [];
   const todayTasks = useMemo(
-    () => allTasks.filter((t) => t.dueDateVn === selectedDate || t.scheduledStart?.startsWith(selectedDate)),
-    [allTasks, selectedDate]
+    () =>
+      allTasks.filter((t) => {
+        const matchesDate =
+          t.dueDateVn === selectedDate || t.scheduledStart?.startsWith(selectedDate);
+        if (matchesDate) return true;
+        if (!isToday || t.status !== 'todo') return false;
+        const isOverdueDue = Boolean(t.dueDateVn && t.dueDateVn < todayVn);
+        const isOverdueSched = Boolean(
+          t.scheduledStart && t.scheduledStart.slice(0, 10) < todayVn
+        );
+        return isOverdueDue || isOverdueSched;
+      }),
+    [allTasks, selectedDate, isToday, todayVn]
   );
+  const overdueTodoCount = useMemo(() => {
+    if (!isToday) return 0;
+    return todayTasks.filter(
+      (t) =>
+        t.status === 'todo' &&
+        ((Boolean(t.dueDateVn) && t.dueDateVn! < todayVn) ||
+          (Boolean(t.scheduledStart) && t.scheduledStart!.slice(0, 10) < todayVn))
+    ).length;
+  }, [isToday, todayTasks, todayVn]);
   const activeProjects = useMemo(
     () => (projectsQuery.data?.projects ?? []).filter((p) => p.status === 'active'),
     [projectsQuery.data?.projects]
   );
 
-  // Check if all MITs & today's tasks are completed (calm celebration)
-  const mits = b?.mits ?? [];
+  // MITs khớp chính xác với ngày đang chọn (?date=...) thay vì luôn đè vào hôm nay
+  const mits = isToday ? (b?.mits ?? []) : (dateMitsQuery.data?.mits ?? []);
+
+  // Kế hoạch sáng nay được viết từ tối hôm trước (r3)
+  const yesterdayNextStep = useMemo(() => {
+    const prevKey = addDaysVn(selectedDate, -1);
+    return getDayDoc(trackerState, prevKey).r3.trim();
+  }, [trackerState, selectedDate]);
+
+  // Việc Lộ trình 90 ngày của tuần đang xem (đồng bộ trực tiếp với Mục tiêu -> Việc từng tuần)
+  const currentRoadWeekNum = isInPlan(selectedDate)
+    ? roadWeekFor(weekOfPlanDay(selectedDate))
+    : 1;
+  const roadmapWeekItems = useMemo(() => {
+    const rawTasks = ROADMAP_WEEK_TASKS[currentRoadWeekNum - 1] ?? [];
+    return rawTasks.map(([tag, text], idx) => {
+      const id = `w${currentRoadWeekNum}-${idx}`;
+      return {
+        id,
+        tag,
+        text,
+        done: Boolean(trackerState.road.done[id])
+      };
+    });
+  }, [currentRoadWeekNum, trackerState.road.done]);
+
+  const handleToggleRoadItem = (taskId: string, checked: boolean) => {
+    if (!guardTrackerReady()) return;
+    const nextDone: Record<string, boolean> = { ...trackerState.road.done };
+    if (checked) nextDone[taskId] = true;
+    else delete nextDone[taskId];
+    putDoc.mutate({ id: 'road', data: { done: nextDone } });
+  };
+
+  const canPromoteRoadToMit = !upsertMit.isPending && (isToday || !dateMitsQuery.isLoading);
+
+  const handlePromoteRoadItemToMit = (tag: string, text: string) => {
+    if (!canPromoteRoadToMit) return;
+    const usedSlots = new Set(mits.map((m) => m.slot));
+    const freeSlot = ([1, 2, 3] as const).find((s) => !usedSlots.has(s));
+    if (!freeSlot) {
+      toast.info('Đã đủ 3 MIT cho ngày này — hãy sửa hoặc hoàn thành bớt 1 MIT trước.');
+      return;
+    }
+    upsertMit.mutate({
+      slot: freeSlot,
+      title: `[${tag}] ${text}`.slice(0, 160),
+      dateVn: selectedDate,
+      projectId: null,
+      taskId: null,
+      autoCreateTask: true
+    });
+  };
+
+  // Thói quen cá nhân tick trực tiếp trên Hôm nay
+  const customHabits = habitsQuery.habits;
+  const doneHabitIdsOnDate = useMemo(() => {
+    const set = new Set<string>();
+    for (const log of habitLogsQuery.logs) {
+      if (log.dateVn === selectedDate && log.value > 0) set.add(log.habitId);
+    }
+    return set;
+  }, [habitLogsQuery.logs, selectedDate]);
+
+  // Tóm tắt dữ liệu thật của tuần hiện tại cho Rà soát Chủ Nhật
+  const sundayContextSummary = useMemo(() => {
+    if (!b?.isSunday) return null;
+    const pw = weekOfPlanDay(todayVn);
+    const ks = thisWeekDays(todayVn);
+    const groups = computeWeekGoals(trackerState, ks, getCvTargetForPlanWeek(pw));
+    const lowest = groups
+      .flatMap(([, ms]) => ms)
+      .filter((m) => m.t > 0)
+      .map((m) => ({ label: m.l, ratio: m.v / m.t, v: m.v, t: m.t, u: m.u }))
+      .sort((a, b2) => a.ratio - b2.ratio)[0];
+    const reviewedDays = ks.filter((k) => {
+      const d = getDayDoc(trackerState, k);
+      return Boolean(d.r1.trim() || d.r2.trim());
+    }).length;
+    return { lowest, reviewedDays, totalDays: ks.length };
+  }, [b?.isSunday, todayVn, trackerState]);
+
+  // Check if all MITs & today's tasks (including overdue!) are completed
   const allTodayFocusDone =
     isToday &&
+    overdueTodoCount === 0 &&
     (mits.length > 0 || todayTasks.length > 0) &&
     mits.every((m) => m.status === 'done') &&
     todayTasks.every((t) => t.status === 'done');
@@ -629,20 +813,42 @@ export function TodayPage() {
               loading={calendarQuery.isLoading}
               trackerState={trackerState}
               showTemplateSchedule={preferences.showTemplateSchedule}
+              deepWorkWindow={dnaQuery.data?.boundaries.deepWorkWindow}
               onAddEvent={() => outlet?.openQuickCapture?.('event')}
             />
           </div>
 
           <div className="order-2 lg:order-none min-w-0">
-            <MitBlock mits={mits} tasks={allTasks} activeProjects={activeProjects} />
+            <MitBlock
+              mits={mits}
+              tasks={allTasks}
+              activeProjects={activeProjects}
+              dateVn={selectedDate}
+              isToday={isToday}
+              yesterdayNextStep={yesterdayNextStep}
+              roadmapSuggestions={
+                isInPlan(selectedDate)
+                  ? roadmapWeekItems
+                      .filter((it) => !it.done)
+                      .map(({ id, tag, text }) => ({ id, tag, text }))
+                  : []
+              }
+            />
           </div>
 
-          {/* Today's scheduled/due tasks */}
+          {/* Today's scheduled/due + overdue tasks */}
           {todayTasks.length > 0 && (
             <Card className="order-3 lg:order-none min-w-0">
               <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <div>
-                  <CardTitle>Việc trong ngày ({todayTasks.length})</CardTitle>
+                  <CardTitle className="flex items-center gap-2 flex-wrap">
+                    <span>Việc trong ngày ({todayTasks.length})</span>
+                    {overdueTodoCount > 0 && (
+                      <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[10px]">
+                        {overdueTodoCount} quá hạn
+                      </Badge>
+                    )}
+                  </CardTitle>
                   <CardDescription>Hoàn thành tại đây sẽ đồng bộ sang Lịch &amp; MIT</CardDescription>
                 </div>
                 <Button
@@ -656,10 +862,18 @@ export function TodayPage() {
               <CardContent className="space-y-1.5">
                 {todayTasks.map((t) => {
                   const done = t.status === 'done';
+                  const isOverdue =
+                    !done &&
+                    isToday &&
+                    ((Boolean(t.dueDateVn) && t.dueDateVn! < todayVn) ||
+                      (Boolean(t.scheduledStart) && t.scheduledStart!.slice(0, 10) < todayVn));
                   return (
                     <div
                       key={t.id}
-                      className="rounded-lg border border-border bg-bg px-3 py-2 flex items-center gap-2.5 text-sm"
+                      className={cn(
+                        'rounded-lg border bg-bg px-3 py-2 flex items-center gap-2.5 text-sm',
+                        isOverdue ? 'border-status-danger/40 bg-status-danger-soft/25' : 'border-border'
+                      )}
                     >
                       <Checkbox
                         aria-label={`Hoàn thành ${t.title}`}
@@ -671,7 +885,16 @@ export function TodayPage() {
                       <span className={cn('flex-1 truncate', done && 'line-through text-ink-muted')}>
                         {t.title}
                       </span>
-                      {t.scheduledStart && (
+                      {isOverdue && (
+                        <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[10px] shrink-0">
+                          Quá hạn (
+                          {t.dueDateVn && t.dueDateVn < todayVn
+                            ? t.dueDateVn
+                            : t.scheduledStart?.slice(0, 10)}
+                          )
+                        </Badge>
+                      )}
+                      {t.scheduledStart && !isOverdue && (
                         <span className="font-mono text-xs text-ink-muted shrink-0">
                           {t.scheduledStart.slice(11, 16)}
                         </span>
@@ -679,6 +902,70 @@ export function TodayPage() {
                     </div>
                   );
                 })}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Việc Lộ trình 90 ngày của tuần này (đồng bộ 2 chiều với trang Mục tiêu & đẩy 1 chạm sang MIT) */}
+          {isInPlan(selectedDate) && roadmapWeekItems.length > 0 && (
+            <Card className="order-4 lg:order-none min-w-0">
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Target className="size-4 text-accent shrink-0" aria-hidden="true" />
+                    <span>
+                      Việc Lộ trình tuần {currentRoadWeekNum} (
+                      {roadmapWeekItems.filter((i) => i.done).length}/{roadmapWeekItems.length})
+                    </span>
+                  </CardTitle>
+                  <CardDescription>
+                    Đồng bộ trực tiếp với Mục tiêu · Bấm &ldquo;→ MIT&rdquo; để chốt làm trọng tâm hôm nay
+                  </CardDescription>
+                </div>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => startTransition(() => navigate('/goals'))}
+                >
+                  Mở Mục tiêu →
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-1.5">
+                {roadmapWeekItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-border bg-bg px-3 py-2 flex items-center gap-2.5 text-xs"
+                  >
+                    <Checkbox
+                      aria-label={`Hoàn thành việc lộ trình: ${item.text}`}
+                      checked={item.done}
+                      onCheckedChange={(v) => handleToggleRoadItem(item.id, Boolean(v))}
+                    />
+                    <Badge variant="outline" className="font-mono text-[10px] shrink-0">
+                      {item.tag}
+                    </Badge>
+                    <span
+                      className={cn(
+                        'flex-1 min-w-0 break-words',
+                        item.done ? 'line-through text-ink-muted' : 'text-ink'
+                      )}
+                    >
+                      {item.text}
+                    </span>
+                    {!item.done && mits.length < 3 && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={!canPromoteRoadToMit}
+                        onClick={() => handlePromoteRoadItemToMit(item.tag, item.text)}
+                        className="shrink-0 text-accent hover:bg-accent-soft h-6 px-2 text-[11px]"
+                      >
+                        → MIT
+                      </Button>
+                    )}
+                  </div>
+                ))}
               </CardContent>
             </Card>
           )}
@@ -766,13 +1053,36 @@ export function TodayPage() {
           </Card>
 
           {/* Rà soát tuần (Chủ nhật) */}
-          {b?.isSunday && (
+          {b?.isSunday && isToday && (
             <Card className="order-8 lg:order-none min-w-0 border-accent/35">
               <CardHeader>
                 <CardTitle>Rà soát cuối tuần ({b.isoWeekVn})</CardTitle>
                 <CardDescription>3 câu hỏi nhanh dưới 2 phút cho tuần mới</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                {sundayContextSummary && (
+                  <div className="rounded-lg border border-border bg-surface-2/60 px-3 py-2 text-xs text-ink-secondary space-y-0.5">
+                    <p>
+                      Tuần này bạn đã ghi Review cuối ngày{' '}
+                      <strong className="text-ink font-mono">
+                        {sundayContextSummary.reviewedDays}/{sundayContextSummary.totalDays}
+                      </strong>{' '}
+                      ngày.
+                    </p>
+                    {sundayContextSummary.lowest && sundayContextSummary.lowest.ratio < 1 && (
+                      <p>
+                        Chỉ số thấp nhất tuần:{' '}
+                        <strong className="text-status-warning-fg">
+                          {sundayContextSummary.lowest.label} (
+                          {formatNumberVi(sundayContextSummary.lowest.v)}/
+                          {sundayContextSummary.lowest.t}
+                          {sundayContextSummary.lowest.u})
+                        </strong>
+                        .
+                      </p>
+                    )}
+                  </div>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1194,6 +1504,66 @@ export function TodayPage() {
                   <span className="text-ink">Lên giường trước {bed}</span>
                 </label>
               </div>
+
+              {/* Thói quen cá nhân (đồng bộ trực tiếp từ trang Thói quen) */}
+              {customHabits.length > 0 && (
+                <div className="pt-2 border-t border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-accent font-semibold">
+                      Thói quen cá nhân ({doneHabitIdsOnDate.size}/{customHabits.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => startTransition(() => navigate('/habits'))}
+                      className="text-[11px] text-ink-muted hover:text-accent cursor-pointer"
+                    >
+                      Quản lý →
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {customHabits.map((h) => {
+                      const done = doneHabitIdsOnDate.has(h.id);
+                      const colorMeta = getHabitColorMeta(h.color);
+                      return (
+                        <label
+                          key={h.id}
+                          className="flex items-center justify-between gap-2.5 py-0.5 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Checkbox
+                              aria-label={`Thói quen ${h.name}`}
+                              checked={done}
+                              onCheckedChange={(v) =>
+                                upsertHabitLog.mutate({
+                                  habitId: h.id,
+                                  dateVn: selectedDate,
+                                  value: v ? 1 : 0
+                                })
+                              }
+                            />
+                            <span
+                              className="size-2 rounded-full shrink-0"
+                              style={{ backgroundColor: colorMeta.dotVar }}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className={cn(
+                                'text-sm truncate',
+                                done ? 'line-through text-ink-muted' : 'text-ink'
+                              )}
+                            >
+                              {h.name}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] text-ink-muted shrink-0">
+                            {h.targetPerWeek}/tuần
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -1234,15 +1604,49 @@ export function TodayPage() {
 
                   {b.outfitPicks.length > 0 ? (
                     (() => {
-                      const pick = b.outfitPicks[0];
+                      const safeIdx = outfitIdx % b.outfitPicks.length;
+                      const pick = b.outfitPicks[safeIdx];
                       const itemIds = pick.items.map((it) => it.id);
                       return (
                         <div className="rounded-xl border border-border bg-bg p-3 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-ink truncate">{pick.title}</span>
-                            <Badge variant="outline" className="text-[10px]">
-                              {pick.isWornToday ? 'Đã mặc hôm nay' : pick.climateBadge}
-                            </Badge>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {b.outfitPicks.length > 1 && (
+                                <div className="inline-flex items-center rounded border border-border bg-surface p-0.5 mr-1">
+                                  <button
+                                    type="button"
+                                    aria-label="Set đồ trước"
+                                    onClick={() => {
+                                      setDownvoteMenuOpen(false);
+                                      setOutfitIdx(
+                                        (prev) => (prev - 1 + b.outfitPicks.length) % b.outfitPicks.length
+                                      );
+                                    }}
+                                    className="size-5 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+                                  >
+                                    <ChevronLeft className="size-3" />
+                                  </button>
+                                  <span className="font-mono text-[10px] px-1 text-ink-secondary tabular-nums">
+                                    {safeIdx + 1}/{b.outfitPicks.length}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label="Set đồ khác"
+                                    onClick={() => {
+                                      setDownvoteMenuOpen(false);
+                                      setOutfitIdx((prev) => (prev + 1) % b.outfitPicks.length);
+                                    }}
+                                    className="size-5 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+                                  >
+                                    <ChevronRight className="size-3" />
+                                  </button>
+                                </div>
+                              )}
+                              <Badge variant="outline" className="text-[10px]">
+                                {pick.isWornToday ? 'Đã mặc hôm nay' : pick.climateBadge}
+                              </Badge>
+                            </div>
                           </div>
                           <div className="flex gap-2 overflow-x-auto pb-1">
                             {pick.items.map((it) => (
@@ -1289,21 +1693,56 @@ export function TodayPage() {
                             </Button>
                             <Button
                               size="icon-xs"
-                              variant="outline"
+                              variant={downvoteMenuOpen ? 'secondary' : 'outline'}
                               aria-label="Chưa hợp gu hôm nay"
-                              onClick={() =>
-                                feedbackMutation.mutate({
-                                  domain: 'outfit',
-                                  targetRefId: pick.id,
-                                  vote: -1,
-                                  reasonTag: 'wrong_style',
-                                  context: { climateMode: b.climate.mode, itemIds }
-                                })
-                              }
+                              aria-expanded={downvoteMenuOpen}
+                              onClick={() => setDownvoteMenuOpen((o) => !o)}
                             >
                               <ThumbsDown className="size-3.5" />
                             </Button>
                           </div>
+
+                          {downvoteMenuOpen && (
+                            <div className="rounded-lg border border-border bg-surface p-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                              <span className="text-ink-muted">Chưa ổn ở điểm nào?</span>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={feedbackMutation.isPending}
+                                  onClick={() =>
+                                    feedbackMutation.mutate({
+                                      domain: 'outfit',
+                                      targetRefId: pick.id,
+                                      vote: -1,
+                                      reasonTag: 'too_hot',
+                                      context: { climateMode: b.climate.mode, itemIds }
+                                    })
+                                  }
+                                >
+                                  Hơi nóng / bí
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={feedbackMutation.isPending}
+                                  onClick={() =>
+                                    feedbackMutation.mutate({
+                                      domain: 'outfit',
+                                      targetRefId: pick.id,
+                                      vote: -1,
+                                      reasonTag: 'wrong_style',
+                                      context: { climateMode: b.climate.mode, itemIds }
+                                    })
+                                  }
+                                >
+                                  Chưa hợp gu
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })()
@@ -1400,6 +1839,59 @@ export function TodayPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Chốt nhanh Giải trí buổi tối (hiện sau 19:00 hoặc khi đã xong hết trọng tâm hôm nay) */}
+          {isToday && (vnNow.hour >= 19 || allTodayFocusDone) && (
+            <Card className="order-7 lg:order-none min-w-0 border-accent/30 bg-accent-soft/15">
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                <div className="min-w-0">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Dices className="size-4 text-accent shrink-0" aria-hidden="true" />
+                    <span>Tối nay xem / chơi gì?</span>
+                  </CardTitle>
+                  <CardDescription>Chốt nhanh 1 lựa chọn từ Backlog ≤ 20</CardDescription>
+                </div>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => startTransition(() => navigate('/wealth?tab=entertainment'))}
+                >
+                  Mở Backlog →
+                </Button>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={quickPickMutation.isPending}
+                  onClick={() =>
+                    quickPickMutation.mutate({ durationBucket: '30m', moodTag: 'chill' })
+                  }
+                >
+                  Chốt 30p · Chill
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={quickPickMutation.isPending}
+                  onClick={() =>
+                    quickPickMutation.mutate({ durationBucket: '60m', moodTag: 'engaging' })
+                  }
+                >
+                  Chốt 60p · Cuốn hút
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  onClick={() => startTransition(() => navigate('/wealth?tab=entertainment'))}
+                >
+                  Chọn tùy chỉnh
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </section>
     </div>

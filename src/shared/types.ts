@@ -268,7 +268,7 @@ export interface ContentBridgeIdea {
 
 export interface ConditionalAlertCard {
   id: string;
-  type: 'game_deal' | 'cooling_expired' | 'maintenance_due';
+  type: 'game_deal' | 'cooling_expired' | 'maintenance_due' | 'retro_due';
   refId: string;
   title: string;
   subtitle: string;

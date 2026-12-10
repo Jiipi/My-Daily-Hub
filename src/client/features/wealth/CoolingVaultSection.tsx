@@ -1,15 +1,28 @@
-import React, { useState } from 'react';
+import React, { startTransition, useRef, useState } from 'react';
+import { useNavigate, useOutletContext } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Check,
   Clock,
   ExternalLink,
   Loader2,
   Plus,
   ShieldAlert,
+  Shirt,
   Sparkles,
   Trash2
 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { QuickCapturePrefill, QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
+import { api } from '@/lib/api';
+import { useTodayVn } from '@/lib/use-today-vn';
+import {
+  TRACKER_DOCS_KEY,
+  type TrackerDocsCacheData,
+  usePutTrackerDoc,
+  useTrackerDocs
+} from '@/features/tracker/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,7 +31,13 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import type { CoolingCategory, CoolingVaultSummary } from '../../../shared/types';
+import { buildTrackerStateFromDocs, getDayDoc } from '../../../shared/roadmap/logic';
+import type {
+  CoolingCategory,
+  CoolingVaultItem,
+  CoolingVaultSummary,
+  ProfileDna
+} from '../../../shared/types';
 import { sanitizeHttpUrl } from '../../../shared/url-safety';
 import {
   formatVnd,
@@ -32,6 +51,12 @@ import {
 interface CoolingVaultSectionProps {
   cooling: CoolingVaultSummary | null;
   isLoading: boolean;
+  backlogQueuedCount?: number;
+  onSwitchToMaintenance?: (assetName: string) => void;
+}
+
+interface ShellOutletContext {
+  openQuickCapture?: (tab?: QuickCaptureTab, prefill?: QuickCapturePrefill) => void;
 }
 
 const CATEGORY_LABELS: Record<CoolingCategory, string> = {
@@ -44,18 +69,44 @@ const CATEGORY_LABELS: Record<CoolingCategory, string> = {
 const SELECT_CLS =
   'h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-ink transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 
-function previewCoolingTierLabel(priceRaw: string, isPlannedNeed: boolean): string {
+function previewCoolingTierLabel(
+  priceRaw: string,
+  isPlannedNeed: boolean,
+  tiers?: ProfileDna['boundaries']['coolingTiersVnd']
+): string {
   if (isPlannedNeed) {
     return 'Nhu cầu đã lập kế hoạch trước → Sẵn sàng quyết định ngay khi đúng giá';
   }
+  const h48 = tiers?.hours48Max ?? 500_000;
+  const d7 = tiers?.days7Max ?? 2_000_000;
+  const d30 = tiers?.days30Max ?? 10_000_000;
   const price = Number(priceRaw.replace(/[^\d]/g, '')) || 0;
-  if (price <= 500_000) return 'Bậc ≤ 500.000₫ → Khóa làm nguội 48 giờ';
-  if (price <= 2_000_000) return 'Bậc 500k–2 triệu → Khóa làm nguội 7 ngày';
-  if (price <= 10_000_000) return 'Bậc 2–10 triệu → Khóa làm nguội 30 ngày';
-  return 'Bậc > 10 triệu → Khóa làm nguội 60 ngày';
+  if (price <= h48) return `Bậc ≤ ${formatVnd(h48)} → Khóa làm nguội 48 giờ`;
+  if (price <= d7) return `Bậc ${formatVnd(h48)}–${formatVnd(d7)} → Khóa làm nguội 7 ngày`;
+  if (price <= d30) return `Bậc ${formatVnd(d7)}–${formatVnd(d30)} → Khóa làm nguội 30 ngày`;
+  return `Bậc > ${formatVnd(d30)} → Khóa làm nguội 60 ngày`;
 }
 
-export function CoolingVaultSection({ cooling, isLoading }: CoolingVaultSectionProps) {
+export function CoolingVaultSection({
+  cooling,
+  isLoading,
+  backlogQueuedCount = 0,
+  onSwitchToMaintenance
+}: CoolingVaultSectionProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const outletCtx = useOutletContext<ShellOutletContext | null>();
+  const todayVn = useTodayVn();
+  // Giữ subscription TRACKER_DOCS_KEY luôn hydrated khi mở thẳng /wealth
+  useTrackerDocs();
+  const putTrackerDoc = usePutTrackerDoc();
+  const creditedItemIdsRef = useRef<Set<string>>(new Set());
+  const dnaQuery = useQuery({
+    queryKey: ['profile-dna'],
+    queryFn: () => api.getProfileDna(),
+    staleTime: 5 * 60_000
+  });
+
   const createMutation = useCreateCoolingItem();
   const resolveMutation = useResolveCoolingItem();
   const deleteMutation = useDeleteCoolingItem();
@@ -68,6 +119,117 @@ export function CoolingVaultSection({ cooling, isLoading }: CoolingVaultSectionP
   const [sourceUrl, setSourceUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [isPlannedNeed, setIsPlannedNeed] = useState(false);
+
+  const numericPricePreview = Number(priceStr.replace(/[^\d]/g, '')) || 0;
+
+  const handleAddSavedToTodayFund = (item: CoolingVaultItem) => {
+    if (creditedItemIdsRef.current.has(item.id)) {
+      toast.info('Khoản tiền giữ ví này đã được cộng vào Quỹ hôm nay rồi.');
+      return;
+    }
+    // Đọc trực tiếp cache mới nhất của React Query thay vì closure cũ để tránh ghi đè khi cộng nhiều món liên tiếp
+    const queryState = queryClient.getQueryState<TrackerDocsCacheData>(TRACKER_DOCS_KEY);
+    if (!queryState || queryState.status !== 'success' || !queryState.data) {
+      toast.error('Dữ liệu Quỹ Lộ trình chưa tải xong — hãy thử lại sau giây lát.');
+      return;
+    }
+    const freshState = buildTrackerStateFromDocs(queryState.data.docs);
+    const existing = getDayDoc(freshState, todayVn);
+    const nextMoney = Math.min(1_000_000_000, (existing.money ?? 0) + item.priceVnd);
+    creditedItemIdsRef.current.add(item.id);
+    putTrackerDoc.mutate(
+      { id: `d-${todayVn}`, data: { ...existing, money: nextMoney } },
+      {
+        onSuccess: () => {
+          toast.success(
+            `Đã chuyển +${formatVnd(item.priceVnd)} vào Quỹ tích lũy hôm nay (Mục tiêu & Quỹ)!`,
+            {
+              action: {
+                label: 'Xem Quỹ',
+                onClick: () => startTransition(() => navigate('/goals'))
+              }
+            }
+          );
+        },
+        onError: () => {
+          creditedItemIdsRef.current.delete(item.id);
+        }
+      }
+    );
+  };
+
+  const handleDropSaveMoney = (item: CoolingVaultItem) => {
+    resolveMutation.mutate(
+      { id: item.id, action: 'drop_save_money', skipDefaultToast: true },
+      {
+        onSuccess: () => {
+          toast.success(`Đã giữ ví +${formatVnd(item.priceVnd)}! Cộng luôn vào Quỹ 90 ngày hôm nay?`, {
+            duration: 7000,
+            action: {
+              label: `Cộng Quỹ (+${Math.round(item.priceVnd / 1000)}k)`,
+              onClick: () => handleAddSavedToTodayFund(item)
+            }
+          });
+        }
+      }
+    );
+  };
+
+  const handleMarkPurchased = (item: CoolingVaultItem) => {
+    resolveMutation.mutate(
+      { id: item.id, action: 'mark_purchased', skipDefaultToast: true },
+      {
+        onSuccess: () => {
+          if (item.category === 'game') {
+            toast.success(`Đã mua "${item.title}" — đẩy luôn vào Backlog Giải trí?`, {
+              duration: 7000,
+              action: {
+                label: 'Đẩy vào Backlog',
+                onClick: () => {
+                  void api
+                    .addEntertainmentItem({
+                      title: item.title,
+                      mediaType: 'game',
+                      durationBucket: '60m',
+                      moodTag: 'engaging',
+                      notes: 'Mua sau khi qua Kho làm nguội'
+                    })
+                    .then(() => {
+                      toast.success(`Đã thêm "${item.title}" vào Backlog Giải trí!`);
+                      void queryClient.invalidateQueries({ queryKey: ['entertainment'] });
+                    })
+                    .catch((err) => {
+                      toast.error(
+                        err instanceof Error ? err.message : 'Không thể thêm vào Backlog Giải trí.'
+                      );
+                    });
+                }
+              }
+            });
+          } else if (item.category === 'tech' || item.category === 'figure_hobby') {
+            toast.success(`Đã mua "${item.title}" — lập lịch bảo dưỡng cho món mới?`, {
+              duration: 7000,
+              action: {
+                label: 'Thêm Bảo dưỡng',
+                onClick: () => onSwitchToMaintenance?.(item.title.slice(0, 120))
+              }
+            });
+          } else if (item.category === 'clothing') {
+            toast.success(`Đã mua "${item.title}" — thêm vào Tủ đồ Đà Nẵng ngay?`, {
+              duration: 7000,
+              action: {
+                label: 'Thêm Tủ đồ',
+                onClick: () =>
+                  outletCtx?.openQuickCapture?.('wardrobe', { wardrobeName: item.title })
+              }
+            });
+          } else {
+            toast.success('Đã ghi nhận mua món đồ sau khi cân nhắc kỹ.');
+          }
+        }
+      }
+    );
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,8 +346,44 @@ export function CoolingVaultSection({ cooling, isLoading }: CoolingVaultSectionP
                   placeholder="850000"
                   className="bg-surface font-mono tabular-nums"
                 />
+                {numericPricePreview > 0 && (
+                  <p className="text-[11px] font-mono tabular-nums text-accent">
+                    = {formatVnd(numericPricePreview)}
+                  </p>
+                )}
               </div>
             </div>
+
+            {category === 'game' && backlogQueuedCount >= 15 && (
+              <div className="rounded-[var(--radius-md)] border border-status-warning/35 bg-status-warning-soft/55 px-3 py-2 flex items-start gap-2 text-xs text-status-warning-fg">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Backlog Giải trí đang có <strong>{backlogQueuedCount}/20</strong> tựa chưa chơi — cân nhắc hoàn thành bớt trước khi mua thêm game mới!
+                </span>
+              </div>
+            )}
+
+            {category === 'clothing' && title.trim().length >= 2 && (
+              <div className="rounded-[var(--radius-md)] border border-accent/25 bg-accent-soft/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-ink-secondary">
+                  Đối chiếu trước với Tủ đồ Đà Nẵng để tránh mua trùng màu/chất liệu?
+                </span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="bg-surface"
+                  onClick={() =>
+                    startTransition(() =>
+                      navigate(`/wardrobe?view=gaps&checkName=${encodeURIComponent(title.trim())}`)
+                    )
+                  }
+                >
+                  <Shirt className="size-3" aria-hidden="true" />
+                  <span>Kiểm tra trùng Tủ đồ</span>
+                </Button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5 min-w-0">
@@ -236,7 +434,13 @@ export function CoolingVaultSection({ cooling, isLoading }: CoolingVaultSectionP
                 }`}
               >
                 <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>{previewCoolingTierLabel(priceStr, isPlannedNeed)}</span>
+                <span>
+                  {previewCoolingTierLabel(
+                    priceStr,
+                    isPlannedNeed,
+                    dnaQuery.data?.boundaries.coolingTiersVnd
+                  )}
+                </span>
               </div>
 
               <Button
@@ -370,12 +574,7 @@ export function CoolingVaultSection({ cooling, isLoading }: CoolingVaultSectionP
                               type="button"
                               size="sm"
                               disabled={resolveMutation.isPending}
-                              onClick={() =>
-                                resolveMutation.mutate({
-                                  id: item.id,
-                                  action: 'drop_save_money'
-                                })
-                              }
+                              onClick={() => handleDropSaveMoney(item)}
                               className="bg-status-success text-accent-fg hover:bg-status-success/90 min-h-9"
                             >
                               <Check className="size-3.5" aria-hidden="true" />
@@ -388,15 +587,29 @@ export function CoolingVaultSection({ cooling, isLoading }: CoolingVaultSectionP
                                 variant="outline"
                                 size="sm"
                                 disabled={resolveMutation.isPending}
-                                onClick={() =>
-                                  resolveMutation.mutate({
-                                    id: item.id,
-                                    action: 'mark_purchased'
-                                  })
-                                }
+                                onClick={() => handleMarkPurchased(item)}
                                 className="min-h-9"
                               >
                                 Đã mua
+                              </Button>
+                            )}
+
+                            {item.category === 'clothing' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  startTransition(() =>
+                                    navigate(
+                                      `/wardrobe?view=gaps&checkName=${encodeURIComponent(item.title)}`
+                                    )
+                                  )
+                                }
+                                className="min-h-9 bg-surface"
+                              >
+                                <Shirt className="size-3.5" aria-hidden="true" />
+                                <span>Kiểm tra trùng Tủ đồ</span>
                               </Button>
                             )}
                           </div>

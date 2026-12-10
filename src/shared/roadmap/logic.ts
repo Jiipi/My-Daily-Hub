@@ -424,7 +424,24 @@ export function computeFundsState(state: TrackerState): {
   return { funds, current, leftover: left, total };
 }
 
-export function templatePlanOfDay(state: TrackerState, dateVn: string): TemplateScheduleBlock[] {
+export function parseDeepWorkWindow(raw?: string): { start: string; end: string } | null {
+  if (!raw) return null;
+  const m = raw.trim().match(/^(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})$/);
+  if (!m) return null;
+  const [, start, end] = m;
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  if (sh > 23 || sm > 59 || eh > 23 || em > 59) return null;
+  // Chỉ áp dụng nếu khung hợp lệ nằm gọn trong buổi sáng (sau thức dậy 07:35 và trước 13:00 để giữ khung ăn trưa)
+  if (start < '07:35' || end >= '13:00' || end <= start) return null;
+  return { start, end };
+}
+
+export function templatePlanOfDay(
+  state: TrackerState,
+  dateVn: string,
+  deepWorkWindow?: string
+): TemplateScheduleBlock[] {
   const late = isLateNight(state, dateVn);
   const bed = bedTimeOf(state, dateVn);
   const dow = dayOfWeekVn(dateVn);
@@ -448,18 +465,19 @@ export function templatePlanOfDay(state: TrackerState, dateVn: string): Template
     ];
   }
 
+  const dw = parseDeepWorkWindow(deepWorkWindow) ?? { start: '08:30', end: '11:30' };
   const ss = late ? '20:00' : '19:30';
   const se = late ? '23:00' : '22:00';
   return [
     {
       t: '07:30',
-      e: '08:30',
+      e: dw.start,
       l: 'Dậy, vận động 10 phút, ăn sáng',
       hard: true,
       s: dow === 1 ? 'Thứ hai: thêm 15 phút mở tab Thói quen, chọn việc chính' : ''
     },
-    { t: '08:30', e: '11:30', l: 'IT', hard: true, s: 'Làm 1 việc chính của tuần. Điện thoại để xa' },
-    { t: '11:30', e: '13:00', l: 'Ăn trưa, nghỉ' },
+    { t: dw.start, e: dw.end, l: 'IT (Deep Work)', hard: true, s: 'Làm 1 việc chính của tuần. Điện thoại để xa' },
+    { t: dw.end, e: '13:00', l: 'Ăn trưa, nghỉ' },
     { t: '13:00', e: '13:30', l: langLabel },
     dow === 5
       ? { t: '13:30', e: '16:30', l: 'Content hoặc ô mở', s: 'Dựng video, thử thứ mới, hoặc nghỉ hẳn' }

@@ -47,7 +47,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/cn';
-import { grabSetOn } from '../../../shared/roadmap/logic';
+import { grabSetOn, parseDeepWorkWindow } from '../../../shared/roadmap/logic';
 import {
   MONDAY_FIRST_ORDER,
   RHYTHM_RULES,
@@ -98,10 +98,15 @@ export function SettingsPage() {
     queryFn: () => api.getProfileDna()
   });
   const [dnaDraft, setDnaDraft] = useState<Omit<ProfileDna, 'updatedAt'> | null>(null);
+  const [favColorsInput, setFavColorsInput] = useState('');
+  const [neverWearInput, setNeverWearInput] = useState('');
+
   useEffect(() => {
     if (dnaQuery.data) {
       const { updatedAt: _u, ...rest } = dnaQuery.data;
       setDnaDraft(rest);
+      setFavColorsInput(rest.styleDna.favoriteColors.join(', '));
+      setNeverWearInput(rest.styleDna.neverWear.join(', '));
     }
   }, [dnaQuery.data]);
 
@@ -114,12 +119,73 @@ export function SettingsPage() {
   const saveDnaMutation = useMutation({
     mutationFn: api.updateProfileDna,
     onSuccess: () => {
-      toast.success('Đã lưu Hồ sơ DNA');
+      toast.success('Đã lưu Hồ sơ DNA — Lịch, Tủ đồ, Kho làm nguội & Google Trends đã đồng bộ');
       void queryClient.invalidateQueries({ queryKey: ['profile-dna'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['content', 'trends-vn'] });
+      void queryClient.invalidateQueries({ queryKey: ['protection'] });
     },
     onError: showSettingsError('Không thể lưu Hồ sơ DNA')
   });
+
+  const handleSaveDna = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dnaDraft) return;
+    const rawDw = dnaDraft.boundaries.deepWorkWindow.trim() || '08:30 - 11:30';
+    const parsedDw = parseDeepWorkWindow(rawDw);
+    if (!parsedDw) {
+      toast.error(
+        'Khung Deep Work sáng phải theo dạng HH:mm - HH:mm nằm trong 07:35–12:55 (VD: 08:30 - 11:30).'
+      );
+      return;
+    }
+    const normalizedDw = `${parsedDw.start} - ${parsedDw.end}`;
+    const { hours48Max, days7Max, days30Max } = dnaDraft.boundaries.coolingTiersVnd;
+    if (
+      !Number.isFinite(hours48Max) ||
+      !Number.isFinite(days7Max) ||
+      !Number.isFinite(days30Max) ||
+      hours48Max < 10_000 ||
+      days7Max < 50_000 ||
+      days30Max < 100_000 ||
+      !(hours48Max < days7Max && days7Max < days30Max)
+    ) {
+      toast.error('Ngưỡng tiền Kho làm nguội phải tăng dần (48h < 7 ngày < 30 ngày, tối thiểu 10k / 50k / 100k).');
+      return;
+    }
+    const favoriteColors = favColorsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    const neverWear = neverWearInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 15);
+    const pillars: [string, string, string] = [
+      dnaDraft.contentDna.pillars[0].trim() || 'Trụ cột 1',
+      dnaDraft.contentDna.pillars[1].trim() || 'Trụ cột 2',
+      dnaDraft.contentDna.pillars[2].trim() || 'Trụ cột 3'
+    ];
+    saveDnaMutation.mutate({
+      ...dnaDraft,
+      styleDna: {
+        ...dnaDraft.styleDna,
+        favoriteColors,
+        neverWear
+      },
+      contentDna: {
+        ...dnaDraft.contentDna,
+        pillars,
+        tone: dnaDraft.contentDna.tone.trim()
+      },
+      boundaries: {
+        ...dnaDraft.boundaries,
+        deepWorkWindow: normalizedDw
+      }
+    });
+  };
 
   // Dev tools (Weather override & cron trigger)
   const briefingQuery = useQuery({
@@ -584,9 +650,13 @@ export function SettingsPage() {
                   <li key={dow} className="px-3 py-2 flex items-start justify-between gap-2">
                     <span className="font-medium text-ink w-20 shrink-0">{WD_FULL[dow]}</span>
                     <span className="text-ink-muted flex-1">
-                      {g
-                        ? `Chạy Grab 06:30–21:00 · Ngủ ${bed}`
-                        : `IT 08:30–11:30 · Content · Stream ${nextG ? '19:30–22:00' : '20:00–23:00'}`}
+                      {(() => {
+                        const dw = parseDeepWorkWindow(dnaDraft?.boundaries.deepWorkWindow);
+                        const dwLabel = dw ? `${dw.start}–${dw.end}` : '08:30–11:30';
+                        return g
+                          ? `Chạy Grab 06:30–21:00 · Ngủ ${bed}`
+                          : `IT ${dwLabel} · Content · Stream ${nextG ? '19:30–22:00' : '20:00–23:00'}`;
+                      })()}
                     </span>
                     <Badge variant={g ? 'outline' : 'secondary'} className="text-[10px] shrink-0">
                       {g ? 'Grab' : 'Tự do'}
@@ -618,79 +688,272 @@ export function SettingsPage() {
               <CardHeader>
                 <CardTitle>Hồ sơ DNA cá nhân</CardTitle>
                 <CardDescription>
-                  Điều khiển bộ lọc khí hậu Đà Nẵng, ngưỡng Kho làm nguội và mô hình AI.
+                  Điều khiển bộ lọc khí hậu &amp; tủ đồ Đà Nẵng, 3 trụ cột Nội dung / Google Trends, khung Deep Work và ngưỡng Kho làm nguội.
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    saveDnaMutation.mutate(dnaDraft);
-                  }}
-                  className="space-y-3"
-                >
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="dna-commute" className="text-xs">Di chuyển Đà Nẵng</Label>
-                      <select
-                        id="dna-commute"
-                        value={dnaDraft.climatePrefs.commuteMode}
-                        onChange={(e) =>
+                <form onSubmit={handleSaveDna} className="space-y-4">
+                  {/* Khí hậu & Trang phục */}
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                      Khí hậu &amp; Phong cách Đà Nẵng
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-commute" className="text-xs">Di chuyển</Label>
+                        <select
+                          id="dna-commute"
+                          value={dnaDraft.climatePrefs.commuteMode}
+                          onChange={(e) =>
+                            setDnaDraft({
+                              ...dnaDraft,
+                              climatePrefs: {
+                                ...dnaDraft.climatePrefs,
+                                commuteMode: e.target.value as ProfileDna['climatePrefs']['commuteMode']
+                              }
+                            })
+                          }
+                          className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          <option value="motorbike">Xe máy</option>
+                          <option value="car">Ô tô</option>
+                          <option value="walk_bus">Đi bộ / Bus</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-heat" className="text-xs">Nhạy cảm nhiệt</Label>
+                        <select
+                          id="dna-heat"
+                          value={dnaDraft.climatePrefs.heatSensitivity}
+                          onChange={(e) =>
+                            setDnaDraft({
+                              ...dnaDraft,
+                              climatePrefs: {
+                                ...dnaDraft.climatePrefs,
+                                heatSensitivity:
+                                  e.target.value as ProfileDna['climatePrefs']['heatSensitivity']
+                              }
+                            })
+                          }
+                          className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          <option value="normal">Bình thường</option>
+                          <option value="high_sweat">Dễ nóng / ra mồ hôi</option>
+                          <option value="cold_sensitive">Sợ lạnh / cần giữ ấm</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-style" className="text-xs">Phong cách chính</Label>
+                        <select
+                          id="dna-style"
+                          value={dnaDraft.styleDna.archetype}
+                          onChange={(e) =>
+                            setDnaDraft({
+                              ...dnaDraft,
+                              styleDna: {
+                                ...dnaDraft.styleDna,
+                                archetype: e.target.value as ProfileDna['styleDna']['archetype']
+                              }
+                            })
+                          }
+                          className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          <option value="minimalist">Minimalist</option>
+                          <option value="smart_casual">Smart Casual</option>
+                          <option value="streetwear">Streetwear</option>
+                          <option value="sporty">Sporty</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <label className="flex items-center justify-between gap-2 rounded-md border border-border bg-bg px-3 py-2 cursor-pointer">
+                      <span className="text-xs text-ink">Ưu tiên áo khoác trượt nước khi trời mưa</span>
+                      <Switch
+                        checked={dnaDraft.climatePrefs.preferWaterproofOuter}
+                        onCheckedChange={(v) =>
                           setDnaDraft({
                             ...dnaDraft,
                             climatePrefs: {
                               ...dnaDraft.climatePrefs,
-                              commuteMode: e.target.value as ProfileDna['climatePrefs']['commuteMode']
+                              preferWaterproofOuter: Boolean(v)
                             }
                           })
                         }
-                        className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                      >
-                        <option value="motorbike">Xe máy</option>
-                        <option value="car">Ô tô</option>
-                        <option value="walk_bus">Đi bộ / Bus</option>
-                      </select>
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-colors" className="text-xs">
+                          Màu ưa thích (cách bằng dấu phẩy)
+                        </Label>
+                        <Input
+                          id="dna-colors"
+                          value={favColorsInput}
+                          onChange={(e) => setFavColorsInput(e.target.value)}
+                          placeholder="Đen, Trắng, Navy, Kem…"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-never" className="text-xs">
+                          Không bao giờ mặc (cách bằng dấu phẩy)
+                        </Label>
+                        <Input
+                          id="dna-never"
+                          value={neverWearInput}
+                          onChange={(e) => setNeverWearInput(e.target.value)}
+                          placeholder="Hồng neon, Da lộn khi mưa…"
+                          className="h-9 text-xs"
+                        />
+                      </div>
                     </div>
+                  </div>
+
+                  {/* Nội dung & 3 trụ cột */}
+                  <div className="space-y-2.5 pt-3 border-t border-border">
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                      DNA Sáng tạo (lọc Cầu nối Hook &amp; Google Trends VN)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-platform" className="text-xs">Nền tảng chính</Label>
+                        <select
+                          id="dna-platform"
+                          value={dnaDraft.contentDna.mainPlatform}
+                          onChange={(e) =>
+                            setDnaDraft({
+                              ...dnaDraft,
+                              contentDna: {
+                                ...dnaDraft.contentDna,
+                                mainPlatform: e.target.value as ProfileDna['contentDna']['mainPlatform']
+                              }
+                            })
+                          }
+                          className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          <option value="youtube">YouTube</option>
+                          <option value="tiktok">TikTok</option>
+                          <option value="reels">Reels</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2 space-y-1">
+                        <Label htmlFor="dna-tone" className="text-xs">Giọng điệu kênh</Label>
+                        <Input
+                          id="dna-tone"
+                          value={dnaDraft.contentDna.tone}
+                          onChange={(e) =>
+                            setDnaDraft({
+                              ...dnaDraft,
+                              contentDna: {
+                                ...dnaDraft.contentDna,
+                                tone: e.target.value
+                              }
+                            })
+                          }
+                          maxLength={160}
+                          placeholder="Gần gũi, thực tế, không rao giảng…"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {([0, 1, 2] as const).map((idx) => (
+                        <div key={idx} className="space-y-1">
+                          <Label htmlFor={`dna-pillar-${idx}`} className="text-xs">
+                            Trụ cột #{idx + 1}
+                          </Label>
+                          <Input
+                            id={`dna-pillar-${idx}`}
+                            value={dnaDraft.contentDna.pillars[idx]}
+                            onChange={(e) => {
+                              const nextPillars: [string, string, string] = [
+                                dnaDraft.contentDna.pillars[0],
+                                dnaDraft.contentDna.pillars[1],
+                                dnaDraft.contentDna.pillars[2]
+                              ];
+                              nextPillars[idx] = e.target.value;
+                              setDnaDraft({
+                                ...dnaDraft,
+                                contentDna: {
+                                  ...dnaDraft.contentDna,
+                                  pillars: nextPillars
+                                }
+                              });
+                            }}
+                            maxLength={80}
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Nhịp tập trung & Ngưỡng Kho làm nguội */}
+                  <div className="space-y-2.5 pt-3 border-t border-border">
+                    <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                      Khung Deep Work &amp; Ngưỡng Kho Làm Nguội (VND)
+                    </p>
                     <div className="space-y-1">
-                      <Label htmlFor="dna-style" className="text-xs">Phong cách chính</Label>
-                      <select
-                        id="dna-style"
-                        value={dnaDraft.styleDna.archetype}
+                      <Label htmlFor="dna-dw" className="text-xs">
+                        Khung Deep Work sáng (đồng bộ Khung ngày mẫu, VD: 08:30 - 11:30)
+                      </Label>
+                      <Input
+                        id="dna-dw"
+                        value={dnaDraft.boundaries.deepWorkWindow}
                         onChange={(e) =>
                           setDnaDraft({
                             ...dnaDraft,
-                            styleDna: {
-                              ...dnaDraft.styleDna,
-                              archetype: e.target.value as ProfileDna['styleDna']['archetype']
+                            boundaries: {
+                              ...dnaDraft.boundaries,
+                              deepWorkWindow: e.target.value
                             }
                           })
                         }
-                        className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                      >
-                        <option value="minimalist">Minimalist</option>
-                        <option value="smart_casual">Smart Casual</option>
-                        <option value="streetwear">Streetwear</option>
-                        <option value="sporty">Sporty</option>
-                      </select>
+                        placeholder="08:30 - 11:30"
+                        className="h-9 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ['hours48Max', 'Khóa 48h ≤'],
+                          ['days7Max', 'Khóa 7 ngày ≤'],
+                          ['days30Max', 'Khóa 30 ngày ≤']
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={field} className="space-y-1">
+                          <Label htmlFor={`dna-tier-${field}`} className="text-[11px]">
+                            {label}
+                          </Label>
+                          <Input
+                            id={`dna-tier-${field}`}
+                            type="number"
+                            step={50000}
+                            min={10000}
+                            value={dnaDraft.boundaries.coolingTiersVnd[field]}
+                            onChange={(e) =>
+                              setDnaDraft({
+                                ...dnaDraft,
+                                boundaries: {
+                                  ...dnaDraft.boundaries,
+                                  coolingTiersVnd: {
+                                    ...dnaDraft.boundaries.coolingTiersVnd,
+                                    [field]: Number(e.target.value) || 0
+                                  }
+                                }
+                              })
+                            }
+                            className="h-9 font-mono text-xs tabular-nums"
+                          />
+                          <p className="text-[10px] font-mono tabular-nums text-ink-muted">
+                            {(dnaDraft.boundaries.coolingTiersVnd[field] || 0).toLocaleString('vi-VN')}₫
+                          </p>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="dna-dw" className="text-xs">Khung Deep Work</Label>
-                    <Input
-                      id="dna-dw"
-                      value={dnaDraft.boundaries.deepWorkWindow}
-                      onChange={(e) =>
-                        setDnaDraft({
-                          ...dnaDraft,
-                          boundaries: {
-                            ...dnaDraft.boundaries,
-                            deepWorkWindow: e.target.value
-                          }
-                        })
-                      }
-                      className="font-mono text-xs"
-                    />
-                  </div>
+
                   <Button type="submit" size="sm" disabled={saveDnaMutation.isPending}>
                     Lưu Hồ sơ DNA
                   </Button>

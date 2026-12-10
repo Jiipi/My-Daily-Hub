@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Loader2,
@@ -24,6 +24,8 @@ import {
 interface MaintenanceSectionProps {
   maintenance: MaintenanceAsset[];
   isLoading: boolean;
+  prefillName?: string | null;
+  onConsumePrefill?: () => void;
 }
 
 const CATEGORY_LABELS: Record<MaintenanceCategory, string> = {
@@ -36,7 +38,12 @@ const CATEGORY_LABELS: Record<MaintenanceCategory, string> = {
 const SELECT_CLS =
   'h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-ink transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 
-export function MaintenanceSection({ maintenance, isLoading }: MaintenanceSectionProps) {
+export function MaintenanceSection({
+  maintenance,
+  isLoading,
+  prefillName,
+  onConsumePrefill
+}: MaintenanceSectionProps) {
   const createMutation = useCreateMaintenanceAsset();
   const servicedMutation = useMarkMaintenanceServiced();
   const deleteMutation = useDeleteMaintenanceAsset();
@@ -45,6 +52,19 @@ export function MaintenanceSection({ maintenance, isLoading }: MaintenanceSectio
   const [category, setCategory] = useState<MaintenanceCategory>('hvac_air');
   const [intervalDays, setIntervalDays] = useState('90');
   const [warrantyUntilDateVn, setWarrantyUntilDateVn] = useState('');
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (prefillName) {
+      setName(prefillName);
+      setCategory('tech');
+      onConsumePrefill?.();
+      window.setTimeout(() => {
+        nameInputRef.current?.focus();
+        nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    }
+  }, [prefillName, onConsumePrefill]);
 
   const atLimit = maintenance.length >= 25;
 
@@ -109,6 +129,7 @@ export function MaintenanceSection({ maintenance, isLoading }: MaintenanceSectio
               <div className="sm:col-span-5 space-y-1.5 min-w-0">
                 <Label htmlFor="maint-asset-name">Tên thiết bị / hạng mục</Label>
                 <Input
+                  ref={nameInputRef}
                   id="maint-asset-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}

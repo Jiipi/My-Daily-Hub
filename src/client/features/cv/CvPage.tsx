@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router';
 import NumberFlow from '@number-flow/react';
 import {
   AlertCircle,
   Briefcase,
+  CalendarPlus,
   CheckCircle2,
   FileText,
   Plus,
@@ -11,6 +13,7 @@ import {
   Trophy
 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { QuickCapturePrefill, QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -68,10 +71,24 @@ function statusSelectClass(status: TrackerAppStatus): string {
   }
 }
 
+interface ShellOutletContext {
+  openQuickCapture?: (tab?: QuickCaptureTab, prefill?: QuickCapturePrefill) => void;
+}
+
 export function CvPage() {
+  const outletCtx = useOutletContext<ShellOutletContext | null>();
   const todayVn = useTodayVn();
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
+
+  const openInterviewEvent = (app: TrackerAppItem) => {
+    outletCtx?.openQuickCapture?.('event', {
+      title: `Phỏng vấn ${app.co}${app.role ? ` — ${app.role}` : ''}`.slice(0, 160),
+      eventCategory: 'work_meeting',
+      locationMode: 'outdoor',
+      formality: 'formal'
+    });
+  };
 
   // Form state
   const [company, setCompany] = useState('');
@@ -179,10 +196,26 @@ export function CvPage() {
       toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể đổi trạng thái CV.');
       return;
     }
+    const targetApp = allApps.find((item) => item.id === id);
     const nextList = allApps.map((item) =>
       item.id === id ? { ...item, status: nextStatus } : item
     );
-    putTrackerDoc.mutate({ id: 'apps', data: { list: nextList } });
+    putTrackerDoc.mutate(
+      { id: 'apps', data: { list: nextList } },
+      {
+        onSuccess: () => {
+          if (nextStatus === 'interview' && targetApp) {
+            toast.success(`Chúc mừng! ${targetApp.co} mời phỏng vấn — tạo lịch chuẩn bị trang phục & mưa?`, {
+              duration: 7000,
+              action: {
+                label: 'Tạo lịch phỏng vấn',
+                onClick: () => openInterviewEvent(targetApp)
+              }
+            });
+          }
+        }
+      }
+    );
   };
 
   const handleDeleteClick = (item: TrackerAppItem) => {
@@ -675,24 +708,39 @@ export function CvPage() {
                               </select>
                             </td>
                             <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                              <Button
-                                type="button"
-                                variant={isArmed ? 'destructive' : 'ghost'}
-                                size="sm"
-                                onClick={() => handleDeleteClick(app)}
-                                aria-label={
-                                  isArmed
-                                    ? `Xác nhận xoá CV ${app.co}`
-                                    : `Xoá CV ${app.co}`
-                                }
-                                className={cn(
-                                  'min-h-9',
-                                  !isArmed && 'text-ink-muted hover:text-status-danger-fg'
+                              <div className="inline-flex items-center gap-1">
+                                {app.status === 'interview' && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openInterviewEvent(app)}
+                                    title="Tạo lịch phỏng vấn (tự đặt Lịch sự + Ngoài trời)"
+                                    className="min-h-9"
+                                  >
+                                    <CalendarPlus className="size-3.5 text-accent" aria-hidden="true" />
+                                    <span>Xếp lịch</span>
+                                  </Button>
                                 )}
-                              >
-                                <Trash2 className="size-3.5" aria-hidden="true" />
-                                <span>{isArmed ? 'Xoá thật?' : 'Xoá'}</span>
-                              </Button>
+                                <Button
+                                  type="button"
+                                  variant={isArmed ? 'destructive' : 'ghost'}
+                                  size="sm"
+                                  onClick={() => handleDeleteClick(app)}
+                                  aria-label={
+                                    isArmed
+                                      ? `Xác nhận xoá CV ${app.co}`
+                                      : `Xoá CV ${app.co}`
+                                  }
+                                  className={cn(
+                                    'min-h-9',
+                                    !isArmed && 'text-ink-muted hover:text-status-danger-fg'
+                                  )}
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                  <span>{isArmed ? 'Xoá thật?' : 'Xoá'}</span>
+                                </Button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -756,6 +804,18 @@ export function CvPage() {
                                 </option>
                               ))}
                             </select>
+
+                            {app.status === 'interview' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => openInterviewEvent(app)}
+                                aria-label={`Xếp lịch phỏng vấn ${app.co}`}
+                                className="min-h-11 shrink-0 px-3"
+                              >
+                                <CalendarPlus className="size-4 text-accent" aria-hidden="true" />
+                              </Button>
+                            )}
 
                             <Button
                               type="button"

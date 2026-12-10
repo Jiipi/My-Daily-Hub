@@ -366,6 +366,50 @@ app.delete('/api/calendar/events/:id', async (c) => {
 });
 
 // --- Daily 1-3 MITs & Hard WIP <= 3 ---
+app.get('/api/mits', async (c) => {
+  const rawDate = c.req.query('date')?.trim();
+  const targetDateVn =
+    rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getVnDateParts().dateVn;
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT m.id, m.date_vn, m.slot, m.project_id, m.task_id, m.title, m.status, m.completed_at,
+            p.title AS project_title, p.domain AS project_domain
+     FROM daily_mits m
+     LEFT JOIN projects_wip p ON p.id = m.project_id
+     WHERE m.date_vn = ?
+     ORDER BY m.slot ASC`
+  )
+    .bind(targetDateVn)
+    .all<{
+      id: string;
+      date_vn: string;
+      slot: 1 | 2 | 3;
+      project_id: string | null;
+      task_id: string | null;
+      title: string;
+      status: 'todo' | 'done' | 'skipped';
+      completed_at: string | null;
+      project_title: string | null;
+      project_domain: 'work' | 'content' | 'personal' | null;
+    }>();
+
+  return c.json({
+    dateVn: targetDateVn,
+    mits: results.map((m) => ({
+      id: m.id,
+      dateVn: m.date_vn,
+      slot: m.slot,
+      projectId: m.project_id,
+      projectTitle: m.project_title,
+      projectDomain: m.project_domain,
+      taskId: m.task_id,
+      title: m.title,
+      status: m.status,
+      completedAt: m.completed_at
+    }))
+  });
+});
+
 app.post('/api/mits', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = v.safeParse(UpsertMitSchema, body);
@@ -373,16 +417,17 @@ app.post('/api/mits', async (c) => {
     return c.json({ error: 'INVALID_MIT', message: 'Dữ liệu MIT không hợp lệ.' }, 400);
   }
 
-  const { dateVn } = getVnDateParts();
-  const { slot, title, projectId, taskId, preserveStatus } = parsed.output;
-  const id = `mit-${dateVn}-${slot}`;
+  const todayDateVn = getVnDateParts().dateVn;
+  const { slot, title, projectId, taskId, preserveStatus, autoCreateTask } = parsed.output;
+  const targetDateVn = parsed.output.dateVn ?? todayDateVn;
+  const id = `mit-${targetDateVn}-${slot}`;
   const normalizedProjectId = projectId ? projectId.trim() || null : null;
-  const normalizedTaskId = taskId ? taskId.trim() || null : null;
+  let normalizedTaskId = taskId ? taskId.trim() || null : null;
 
   const existingMit = await c.env.DB.prepare(
     `SELECT status, completed_at, task_id FROM daily_mits WHERE date_vn = ? AND slot = ?`
   )
-    .bind(dateVn, slot)
+    .bind(targetDateVn, slot)
     .first<{
       status: 'todo' | 'done' | 'skipped';
       completed_at: string | null;
@@ -391,6 +436,8 @@ app.post('/api/mits', async (c) => {
 
   let nextStatus: 'todo' | 'done' | 'skipped' = 'todo';
   let nextCompletedAt: string | null = null;
+  const nowIso = new Date().toISOString();
+  const extraStmts = [];
 
   if (normalizedTaskId) {
     const linkedTask = await c.env.DB.prepare(
@@ -407,15 +454,79 @@ app.post('/api/mits', async (c) => {
     }
     if (linkedTask.status === 'done') {
       nextStatus = 'done';
-      nextCompletedAt = linkedTask.completed_at ?? new Date().toISOString();
+      nextCompletedAt = linkedTask.completed_at ?? nowIso;
+    }
+    // Đồng bộ tiêu đề & dự án ngược về Task khi chỉnh sửa MIT đã liên kết (kể cả khi gỡ dự án về null)
+    if (projectId !== undefined) {
+      extraStmts.push(
+        c.env.DB.prepare(
+          `UPDATE tasks SET title = ?, project_id = ?, updated_at = ? WHERE id = ?`
+        ).bind(title, normalizedProjectId, nowIso, normalizedTaskId)
+      );
+    } else {
+      extraStmts.push(
+        c.env.DB.prepare(`UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?`).bind(
+          title,
+          nowIso,
+          normalizedTaskId
+        )
+      );
     }
   } else if (preserveStatus && existingMit) {
     nextStatus = existingMit.status;
     nextCompletedAt = existingMit.completed_at;
+    // Giữ liên kết task cũ nếu đang sửa lại nội dung cùng slot mà không gỡ link
+    if (taskId === undefined && existingMit.task_id) {
+      normalizedTaskId = existingMit.task_id;
+      if (projectId !== undefined) {
+        extraStmts.push(
+          c.env.DB.prepare(
+            `UPDATE tasks SET title = ?, project_id = ?, updated_at = ? WHERE id = ?`
+          ).bind(title, normalizedProjectId, nowIso, normalizedTaskId)
+        );
+      } else {
+        extraStmts.push(
+          c.env.DB.prepare(`UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?`).bind(
+            title,
+            nowIso,
+            normalizedTaskId
+          )
+        );
+      }
+    }
+  }
+
+  // Tự động tạo Task đồng bộ khi người dùng chốt MIT mới đứng độc lập (để có thể kéo vào Lịch & hiện Quá hạn hôm sau)
+  if (!normalizedTaskId && autoCreateTask) {
+    const newTaskId = `task-${crypto.randomUUID().slice(0, 10)}`;
+    const maxRow = await c.env.DB.prepare(
+      `SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM tasks`
+    ).first<{ max_order: number }>();
+    const sortOrder = (maxRow?.max_order ?? 0) + 1000;
+    normalizedTaskId = newTaskId;
+    extraStmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO tasks
+         (id, title, notes, project_id, due_date_vn, scheduled_start, scheduled_end,
+          priority, status, sort_order, completed_at, created_at, updated_at)
+         VALUES (?, ?, '', ?, ?, NULL, NULL, 2, ?, ?, ?, ?, ?)`
+      ).bind(
+        newTaskId,
+        title,
+        normalizedProjectId,
+        targetDateVn,
+        nextStatus === 'done' ? 'done' : 'todo',
+        sortOrder,
+        nextCompletedAt,
+        nowIso,
+        nowIso
+      )
+    );
   }
 
   try {
     await c.env.DB.batch([
+      ...extraStmts,
       c.env.DB.prepare(
         `INSERT INTO daily_mits (id, date_vn, slot, project_id, task_id, title, status, completed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -427,7 +538,7 @@ app.post('/api/mits', async (c) => {
            completed_at = excluded.completed_at`
       ).bind(
         id,
-        dateVn,
+        targetDateVn,
         slot,
         normalizedProjectId,
         normalizedTaskId,
@@ -435,7 +546,9 @@ app.post('/api/mits', async (c) => {
         nextStatus,
         nextCompletedAt
       ),
-      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(
+        targetDateVn
+      )
     ]);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -448,7 +561,7 @@ app.post('/api/mits', async (c) => {
     throw err;
   }
 
-  return c.json({ ok: true, id });
+  return c.json({ ok: true, id, taskId: normalizedTaskId, dateVn: targetDateVn });
 });
 
 app.patch('/api/mits/:id', async (c) => {
@@ -463,17 +576,20 @@ app.patch('/api/mits/:id', async (c) => {
   const nextStatus = parsed.output.status;
   const completedAt = nextStatus === 'done' ? nowIso : null;
 
-  const existingMit = await c.env.DB.prepare(`SELECT task_id FROM daily_mits WHERE id = ?`)
+  const existingMit = await c.env.DB.prepare(`SELECT task_id, date_vn FROM daily_mits WHERE id = ?`)
     .bind(id)
-    .first<{ task_id: string | null }>();
+    .first<{ task_id: string | null; date_vn: string }>();
 
+  const targetBriefingDate = existingMit?.date_vn ?? dateVn;
   const stmts = [
     c.env.DB.prepare(`UPDATE daily_mits SET status = ?, completed_at = ? WHERE id = ?`).bind(
       nextStatus,
       completedAt,
       id
     ),
-    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(
+      targetBriefingDate
+    )
   ];
 
   if (existingMit?.task_id && (nextStatus === 'done' || nextStatus === 'todo')) {
@@ -490,9 +606,15 @@ app.patch('/api/mits/:id', async (c) => {
 
 app.delete('/api/mits/:id', async (c) => {
   const { dateVn } = getVnDateParts();
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(`SELECT date_vn FROM daily_mits WHERE id = ?`)
+    .bind(id)
+    .first<{ date_vn: string }>();
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM daily_mits WHERE id = ?`).bind(c.req.param('id')),
-    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    c.env.DB.prepare(`DELETE FROM daily_mits WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(
+      existing?.date_vn ?? dateVn
+    )
   ]);
   return c.json({ ok: true });
 });

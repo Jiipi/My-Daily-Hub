@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { startTransition } from 'react';
 import { useNavigate } from 'react-router';
-import { CalendarDays, Lock, Plus } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Lock, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
-import { getVnDateParts } from '../../../shared/date-vn';
+import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
 import { templatePlanOfDay, type TrackerState } from '../../../shared/roadmap/logic';
 import type { UnifiedCalendarItem } from '../../../shared/types';
 import { EVENT_COLOR_META } from './event-styles';
@@ -19,7 +19,18 @@ interface TodayTimelineCardProps {
   loading: boolean;
   trackerState: TrackerState;
   showTemplateSchedule: boolean;
+  deepWorkWindow?: string;
   onAddEvent: () => void;
+}
+
+function getEventTimeBoundsOnDay(ev: UnifiedCalendarItem, dateVn: string): [string, string] | null {
+  if (ev.allDay) return null;
+  const startD = ev.startAt.slice(0, 10);
+  const endD = ev.endAt.slice(0, 10);
+  const startHHmm = startD < dateVn ? '00:00' : ev.startAt.slice(11, 16);
+  const endHHmm = endD > dateVn ? '24:00' : ev.endAt.slice(11, 16);
+  if (endHHmm <= startHHmm) return null;
+  return [startHHmm, endHHmm];
 }
 
 export function TodayTimelineCard({
@@ -28,6 +39,7 @@ export function TodayTimelineCard({
   loading,
   trackerState,
   showTemplateSchedule,
+  deepWorkWindow,
   onAddEvent
 }: TodayTimelineCardProps) {
   const navigate = useNavigate();
@@ -47,8 +59,45 @@ export function TodayTimelineCard({
   }, []);
 
   const templateBlocks = useMemo(
-    () => (showTemplateSchedule ? templatePlanOfDay(trackerState, dateVn) : []),
-    [showTemplateSchedule, trackerState, dateVn]
+    () => (showTemplateSchedule ? templatePlanOfDay(trackerState, dateVn, deepWorkWindow) : []),
+    [showTemplateSchedule, trackerState, dateVn, deepWorkWindow]
+  );
+
+  // Lọc chính xác sự kiện thuộc ngày này (tránh sự kiện kết thúc đúng 00:00 bị tràn sang ngày hôm sau)
+  const visibleItems = useMemo(() => {
+    const nextD = addDaysVn(dateVn, 1);
+    return items.filter((ev) => {
+      const startD = ev.startAt.slice(0, 10);
+      const endD = ev.endAt.slice(0, 10);
+      if (ev.allDay) return dateVn >= startD && dateVn <= endD;
+      return ev.startAt < `${nextD}T00:00` && ev.endAt > `${dateVn}T00:00`;
+    });
+  }, [items, dateVn]);
+
+  // Phát hiện xung đột giữa sự kiện thực tế (lịch + việc đã xếp giờ) với từng khung mẫu
+  const blockConflicts = useMemo(() => {
+    const timedEvents = visibleItems
+      .map((ev) => {
+        const bounds = getEventTimeBoundsOnDay(ev, dateVn);
+        return bounds ? { ev, start: bounds[0], end: bounds[1] } : null;
+      })
+      .filter((x): x is { ev: UnifiedCalendarItem; start: string; end: string } => x !== null);
+
+    return templateBlocks.map((b) => {
+      if (!b.e) return [];
+      return timedEvents
+        .filter(({ start, end }) => start < b.e! && end > b.t)
+        .map(({ ev }) => ev);
+    });
+  }, [visibleItems, dateVn, templateBlocks]);
+
+  const hardConflictCount = useMemo(
+    () =>
+      templateBlocks.reduce(
+        (acc, b, idx) => acc + (b.hard && (blockConflicts[idx]?.length ?? 0) > 0 ? 1 : 0),
+        0
+      ),
+    [templateBlocks, blockConflicts]
   );
 
   const activeTemplateIdx = useMemo(() => {
@@ -101,13 +150,23 @@ export function TodayTimelineCard({
         ) : (
           <>
             {/* Real Events & Scheduled Tasks */}
-            {items.length > 0 && (
+            {visibleItems.length > 0 && (
               <div className="space-y-2">
-                {items.map((ev) => {
+                {visibleItems.map((ev) => {
                   const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
+                  const startD = ev.startAt.slice(0, 10);
+                  const endD = ev.endAt.slice(0, 10);
                   const timeLabel = ev.allDay
-                    ? 'Cả ngày'
-                    : `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`;
+                    ? startD !== endD
+                      ? `Cả ngày (${startD.slice(8, 10)}/${startD.slice(5, 7)}–${endD.slice(8, 10)}/${endD.slice(5, 7)})`
+                      : 'Cả ngày'
+                    : startD < dateVn && endD > dateVn
+                      ? 'Nhiều ngày'
+                      : startD < dateVn
+                        ? `00:00–${ev.endAt.slice(11, 16)}`
+                        : endD > dateVn
+                          ? `${ev.startAt.slice(11, 16)}–24:00`
+                          : `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`;
                   return (
                     <div
                       key={`${ev.source}-${ev.id}`}
@@ -148,23 +207,37 @@ export function TodayTimelineCard({
             {/* Template Day Schedule Layer */}
             {templateBlocks.length > 0 && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-ink-muted pt-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted pt-1 flex-wrap">
                   <span>Khung ngày mẫu</span>
-                  {isToday && (
-                    <span className="text-accent font-semibold">Vạch giờ {nowHHmm}</span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {hardConflictCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-status-warning-fg font-semibold normal-case tracking-normal">
+                        <AlertTriangle className="size-3" aria-hidden="true" />
+                        {hardConflictCount} khung cứng trùng lịch
+                      </span>
+                    )}
+                    {isToday && (
+                      <span className="text-accent font-semibold">Vạch giờ {nowHHmm}</span>
+                    )}
+                  </div>
                 </div>
                 <ul className="divide-y divide-border/70 rounded-lg border border-border bg-bg/60 overflow-hidden">
                   {templateBlocks.map((b, idx) => {
                     const isActive = idx === activeTemplateIdx;
                     const isPast = isToday && Boolean(b.e) && b.e <= nowHHmm;
+                    const conflicts = blockConflicts[idx] ?? [];
+                    const hasConflict = conflicts.length > 0;
                     return (
                       <li
                         key={`${b.t}-${idx}`}
                         className={cn(
                           'px-3 py-2 flex items-start gap-3 text-xs transition-colors',
                           isActive && 'bg-accent-soft/75 border-l-[3px] border-l-accent',
-                          isPast && 'bg-surface-2/40'
+                          !isActive &&
+                            hasConflict &&
+                            b.hard &&
+                            'bg-status-warning-soft/35 border-l-[3px] border-l-status-warning',
+                          isPast && !hasConflict && 'bg-surface-2/40'
                         )}
                       >
                         <span
@@ -193,6 +266,16 @@ export function TodayTimelineCard({
                             {b.hard && (
                               <Badge variant="outline" className="text-[10px] h-4 px-1.5">
                                 cứng
+                              </Badge>
+                            )}
+                            {hasConflict && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-4 px-1.5 text-status-warning-fg bg-status-warning-soft border-status-warning/40 gap-1"
+                              >
+                                <AlertTriangle className="size-2.5" aria-hidden="true" />
+                                Trùng: {conflicts[0].title}
+                                {conflicts.length > 1 ? ` +${conflicts.length - 1}` : ''}
                               </Badge>
                             )}
                           </div>

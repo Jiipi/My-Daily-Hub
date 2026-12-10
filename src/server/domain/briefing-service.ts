@@ -14,7 +14,7 @@ import type {
   WeatherSnapshot,
   WeeklyReview
 } from '../../shared/types';
-import { getVnDateParts, isItemCleanOnDate } from '../../shared/date-vn';
+import { addDaysVn, getVnDateParts, isItemCleanOnDate } from '../../shared/date-vn';
 import { DEFAULT_PROFILE_DNA } from '../db/bootstrap';
 import { fetchDaNangWeather, getWeatherOverridePreset } from './danang-weather';
 import { classifyDaNangClimate, filterAndBuildOutfits } from './danang-outfit';
@@ -541,6 +541,65 @@ export async function buildTodayBriefing(
       badgeText: asset.daysUntilDue <= 0 ? 'Quá hạn' : `Còn ${asset.daysUntilDue} ngày`,
       actionLabel: 'Đánh dấu đã bảo dưỡng'
     });
+  }
+
+  // Nhắc ghi Nhật ký 48h sau khi đăng video (từ dàn ý đã copy sang Gemini Notebook 2–7 ngày trước mà chưa có retro log)
+  const twoDaysAgoVn = addDaysVn(dateVn, -2);
+  const sevenDaysAgoVn = addDaysVn(dateVn, -7);
+  const pendingRetroIdea = await db
+    .prepare(
+      `SELECT c.id, c.source_summary, c.date_vn
+       FROM content_bridge_ideas c
+       LEFT JOIN content_retro_logs r ON r.idea_id = c.id
+       WHERE c.status = 'copied_to_studio'
+         AND c.date_vn BETWEEN ? AND ?
+         AND r.id IS NULL
+       ORDER BY c.date_vn DESC LIMIT 1`
+    )
+    .bind(sevenDaysAgoVn, twoDaysAgoVn)
+    .first<{ id: string; source_summary: string; date_vn: string }>();
+
+  if (pendingRetroIdea) {
+    conditionalCards.push({
+      id: `alert-retro-${pendingRetroIdea.id}`,
+      type: 'retro_due',
+      refId: pendingRetroIdea.id,
+      title: `Đủ 48h ghi Nhật ký video: ${pendingRetroIdea.source_summary.slice(0, 56)}`,
+      subtitle: `Dàn ý đã xuất ngày ${pendingRetroIdea.date_vn} — nhập CTR & Giữ chân 30s để Tầng 3 AI học`,
+      badgeText: 'Nhật ký 48h',
+      actionLabel: 'Ghi kết quả 48h'
+    });
+  } else {
+    // Hoặc kiểm tra ngày 2 hôm trước có tick đăng Video dài / Short trên Lộ trình mà chưa ghi retro log nào từ hôm đó
+    const postedDoc = await db
+      .prepare(`SELECT data_json FROM tracker_docs WHERE id = ?`)
+      .bind(`d-${twoDaysAgoVn}`)
+      .first<{ data_json: string }>();
+    if (postedDoc) {
+      try {
+        const parsedDay = JSON.parse(postedDoc.data_json) as { vlong?: number; vshort?: number };
+        const postedCount = (Number(parsedDay.vlong) || 0) + (Number(parsedDay.vshort) || 0);
+        if (postedCount > 0) {
+          const retroSince = await db
+            .prepare(`SELECT id FROM content_retro_logs WHERE published_date_vn >= ? LIMIT 1`)
+            .bind(twoDaysAgoVn)
+            .first<{ id: string }>();
+          if (!retroSince) {
+            conditionalCards.push({
+              id: `alert-retro-day-${twoDaysAgoVn}`,
+              type: 'retro_due',
+              refId: twoDaysAgoVn,
+              title: `Đủ 48h cho ${postedCount} video đã đăng ngày ${twoDaysAgoVn}`,
+              subtitle: 'Ghi 3 con số CTR · 30s · 1 bài học để khép vòng học cho kênh',
+              badgeText: 'Nhật ký 48h',
+              actionLabel: 'Ghi kết quả 48h'
+            });
+          }
+        }
+      } catch {
+        // Bỏ qua nếu JSON tracker bất thường
+      }
+    }
   }
 
   const liveDeterministicLine = buildDeterministicBriefingHeadline({

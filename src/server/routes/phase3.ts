@@ -316,10 +316,18 @@ phase3Routes.post('/content/retro', async (c) => {
     );
   }
   const log = await createContentRetroLog(c.env.DB, parsed.output);
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+    .bind(dateVn)
+    .run();
   return c.json({ ok: true, log });
 });
 
 phase3Routes.delete('/content/retro/:id', async (c) => {
   await deleteContentRetroLog(c.env.DB, c.req.param('id'));
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+    .bind(dateVn)
+    .run();
   return c.json({ ok: true });
 });

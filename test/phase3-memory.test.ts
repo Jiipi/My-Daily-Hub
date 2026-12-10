@@ -11,6 +11,7 @@ import {
 } from '../src/server/domain/trends-retro';
 import { buildSanitizedRuleDistillationPrompt } from '../src/server/privacy/airlock';
 import { assertSafePublicHttpsUrl } from '../src/server/privacy/safe-fetch';
+import { addDaysVn, getVnDateParts } from '../src/shared/date-vn';
 import type {
   BacklogPickResult,
   ClosetGapAnalysis,
@@ -21,7 +22,8 @@ import type {
   MemoryDistillationResult,
   MemoryOverview,
   ProfileDna,
-  PurchaseCheckResult
+  PurchaseCheckResult,
+  TodayBriefingResponse
 } from '../src/shared/types';
 
 describe('My Daily Hub — Phase 3 (Tier-3 AI Memory, Backlog <=20, Closet Gap, Trends VN & 48h Retro)', () => {
@@ -738,5 +740,66 @@ describe('My Daily Hub — Phase 3 (Tier-3 AI Memory, Backlog <=20, Closet Gap, 
     ).first<{ last_status: string; last_ok_at: string | null }>();
     expect(jobRow?.last_status).toBe('ok');
     expect(jobRow?.last_ok_at).toBeTruthy();
+  });
+
+  it('surfaces retro_due conditional alert for 48h+ copied content ideas and clears it after logging 48h retro', async () => {
+    const { dateVn } = getVnDateParts();
+    const twoDaysAgo = addDaysVn(dateVn, -2);
+    const ideaId = 'idea-retro-due-test';
+
+    // Clean any previous retro logs & copied ideas so we isolate this alert cleanly
+    await env.DB.prepare(`DELETE FROM content_retro_logs`).run();
+    await env.DB.prepare(`DELETE FROM content_bridge_ideas`).run();
+    await env.DB.prepare(`DELETE FROM tracker_docs WHERE id = ?`).bind(`d-${twoDaysAgo}`).run();
+
+    await env.DB.prepare(
+      `INSERT INTO content_bridge_ideas
+       (id, date_vn, source_type, source_ref_id, source_summary, pillar, hooks_json, outline_json, status, created_at)
+       VALUES (?, ?, 'custom', NULL, 'Review setup chống ẩm Đà Nẵng', 'Công nghệ', '["Hook 1"]', '["Ý 1"]', 'copied_to_studio', ?)`
+    )
+      .bind(ideaId, twoDaysAgo, new Date().toISOString())
+      .run();
+
+    // Mark briefing stale and fetch today's briefing
+    await env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+      .bind(dateVn)
+      .run();
+    const beforeRes = await app.request(
+      'http://localhost/api/briefing/today',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(beforeRes.status).toBe(200);
+    const beforeData = (await beforeRes.json()) as TodayBriefingResponse;
+    expect(beforeData.conditionalCards.some((a) => a.type === 'retro_due')).toBe(true);
+
+    // Log 48h retro tied to ideaId
+    const logRes = await app.request(
+      'http://localhost/api/content/retro',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          ideaId,
+          title: 'Review setup chống ẩm Đà Nẵng',
+          platform: 'youtube',
+          ctrPct: 7.4,
+          retention30sPct: 65,
+          lessonLearned: 'Mở đầu bằng cảnh đo độ ẩm thật tăng giữ chân rõ rệt.'
+        })
+      },
+      env
+    );
+    expect(logRes.status).toBe(200);
+
+    // Re-fetch today's briefing -> retro_due alert must disappear
+    const afterRes = await app.request(
+      'http://localhost/api/briefing/today',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(afterRes.status).toBe(200);
+    const afterData = (await afterRes.json()) as TodayBriefingResponse;
+    expect(afterData.conditionalCards.some((a) => a.type === 'retro_due')).toBe(false);
   });
 });

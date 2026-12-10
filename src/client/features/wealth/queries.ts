@@ -143,14 +143,19 @@ export function useResolveCoolingItem() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload: { id: string; action: 'drop_save_money' | 'mark_purchased' }) =>
-      api.resolveCoolingItem(payload.id, payload.action),
+    mutationFn: (payload: {
+      id: string;
+      action: 'drop_save_money' | 'mark_purchased';
+      skipDefaultToast?: boolean;
+    }) => api.resolveCoolingItem(payload.id, payload.action),
     onSuccess: (_res, vars) => {
-      toast.success(
-        vars.action === 'drop_save_money'
-          ? 'Đã cộng số tiền vào Tổng tiền đã giữ ví!'
-          : 'Đã ghi nhận mua món đồ sau khi cân nhắc kỹ.'
-      );
+      if (!vars.skipDefaultToast) {
+        toast.success(
+          vars.action === 'drop_save_money'
+            ? 'Đã cộng số tiền vào Tổng tiền đã giữ ví!'
+            : 'Đã ghi nhận mua món đồ sau khi cân nhắc kỹ.'
+        );
+      }
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },

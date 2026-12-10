@@ -814,16 +814,23 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
   if (statusChanged && (nextStatus === 'done' || nextStatus === 'todo')) {
     stmts.push(
       c.env.DB.prepare(
-        `UPDATE daily_mits SET status = ?, completed_at = ? WHERE task_id = ? AND date_vn = ?`
-      ).bind(nextStatus, nextCompletedAt, id, dateVn),
+        `UPDATE daily_mits SET status = ?, completed_at = ?, title = ?, project_id = ? WHERE task_id = ? AND date_vn >= ?`
+      ).bind(nextStatus, nextCompletedAt, nextTitle, nextProjectId, id, dateVn),
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );
   } else if (statusChanged && nextStatus === 'archived') {
     stmts.push(
-      c.env.DB.prepare(`UPDATE daily_mits SET task_id = NULL WHERE task_id = ? AND date_vn = ?`).bind(
+      c.env.DB.prepare(`UPDATE daily_mits SET task_id = NULL WHERE task_id = ? AND date_vn >= ?`).bind(
         id,
         dateVn
       ),
+      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    );
+  } else if (nextTitle !== existing.title || nextProjectId !== existing.project_id) {
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE daily_mits SET title = ?, project_id = ? WHERE task_id = ? AND date_vn >= ?`
+      ).bind(nextTitle, nextProjectId, id, dateVn),
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );
   }

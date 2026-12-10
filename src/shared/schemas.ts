@@ -49,9 +49,11 @@ export const LoginPinSchema = v.object({
 export const UpsertMitSchema = v.object({
   slot: v.picklist([1, 2, 3]),
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
+  dateVn: v.optional(IsoDateSchema),
   projectId: v.optional(v.nullable(v.string())),
   taskId: v.optional(v.nullable(v.string())),
-  preserveStatus: v.optional(v.boolean())
+  preserveStatus: v.optional(v.boolean()),
+  autoCreateTask: v.optional(v.boolean(), false)
 });
 
 export const ToggleMitSchema = v.object({

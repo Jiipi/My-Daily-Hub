@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   AlertCircle,
   Droplets,
@@ -39,6 +40,7 @@ import {
 
 type CategoryFilter = 'all' | WardrobeCategory;
 type WardrobeView = 'closet' | 'gaps' | 'trends';
+const VALID_WARDROBE_VIEWS: readonly WardrobeView[] = ['closet', 'gaps', 'trends'];
 
 const CATEGORY_TABS: Array<{ value: CategoryFilter; label: string }> = [
   { value: 'all', label: 'Tất cả' },
@@ -76,12 +78,48 @@ const CLIMATE_LABELS: Record<DaNangClimateMode, string> = {
 };
 
 export function WardrobePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { items, isLoading, isError, error, refetch } = useWardrobeItems();
   const seedMutation = useSeedStarterWardrobe();
   const markCleanMutation = useMarkItemCleanEarly();
   const deleteMutation = useDeleteWardrobeItem();
 
-  const [activeView, setActiveView] = useState<WardrobeView>('closet');
+  const [activeView, setActiveView] = useState<WardrobeView>(() => {
+    const v = searchParams.get('view') as WardrobeView | null;
+    return v && VALID_WARDROBE_VIEWS.includes(v) ? v : 'closet';
+  });
+  const [initialCheckName, setInitialCheckName] = useState<string | null>(() => {
+    const c = searchParams.get('checkName');
+    return c ? c.trim() : null;
+  });
+
+  useEffect(() => {
+    const v = searchParams.get('view') as WardrobeView | null;
+    setActiveView(v && VALID_WARDROBE_VIEWS.includes(v) ? v : 'closet');
+    const c = searchParams.get('checkName');
+    if (c && c.trim()) {
+      setInitialCheckName(c.trim());
+    }
+  }, [searchParams]);
+
+  const changeView = (next: WardrobeView) => {
+    setActiveView(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'closet') nextParams.delete('view');
+    else nextParams.set('view', next);
+    if (next !== 'gaps') nextParams.delete('checkName');
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleConsumeInitialCheckName = () => {
+    setInitialCheckName(null);
+    if (searchParams.has('checkName')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('checkName');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [cleanOnly, setCleanOnly] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
@@ -166,7 +204,7 @@ export function WardrobePage() {
       {/* Top View Switcher: Tủ đồ / Lỗ hổng & Chống mua trùng / Xu hướng tuần */}
       <Tabs
         value={activeView}
-        onValueChange={(val) => setActiveView(val as WardrobeView)}
+        onValueChange={(val) => changeView(val as WardrobeView)}
         className="min-w-0"
       >
         <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
@@ -183,7 +221,10 @@ export function WardrobePage() {
       </Tabs>
 
       {activeView === 'gaps' ? (
-        <WardrobeGapsAndPreBuySection />
+        <WardrobeGapsAndPreBuySection
+          initialCheckName={initialCheckName}
+          onConsumeInitialCheckName={handleConsumeInitialCheckName}
+        />
       ) : activeView === 'trends' ? (
         <FashionWeeklyDigestSection />
       ) : (

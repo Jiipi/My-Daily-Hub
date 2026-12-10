@@ -20,20 +20,33 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { addDaysVn } from '../../../shared/date-vn';
-import type { CoolingCategory } from '../../../shared/types';
+import type {
+  CalendarCategory,
+  CoolingCategory,
+  FormalityLevel,
+  LocationMode
+} from '../../../shared/types';
 
 export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'wardrobe';
 
-export interface SharePrefill {
+export interface QuickCapturePrefill {
   title?: string;
   url?: string;
+  coolingCategory?: CoolingCategory;
+  eventCategory?: CalendarCategory;
+  locationMode?: LocationMode;
+  formality?: FormalityLevel;
+  eventDateVn?: string;
+  wardrobeName?: string;
 }
+
+export type SharePrefill = QuickCapturePrefill;
 
 interface QuickCaptureSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultTab?: QuickCaptureTab;
-  sharePrefill?: SharePrefill;
+  sharePrefill?: QuickCapturePrefill;
 }
 
 export function QuickCaptureSheet({
@@ -59,6 +72,9 @@ export function QuickCaptureSheet({
   const [evDate, setEvDate] = useState(todayVn);
   const [evStart, setEvStart] = useState('09:00');
   const [evEnd, setEvEnd] = useState('10:00');
+  const [evLocation, setEvLocation] = useState<LocationMode>('indoor');
+  const [evFormality, setEvFormality] = useState<FormalityLevel>('casual');
+  const [evCategory, setEvCategory] = useState<CalendarCategory>('general');
 
   // Cooling fields
   const [coolTitle, setCoolTitle] = useState('');
@@ -75,10 +91,31 @@ export function QuickCaptureSheet({
   useEffect(() => {
     if (open) {
       setTab(defaultTab);
-      if (sharePrefill?.title) setCoolTitle(sharePrefill.title);
-      if (sharePrefill?.url) setCoolUrl(sharePrefill.url);
+      // Luôn khởi tạo sạch theo prefill hiện tại (hoặc mặc định) để tránh rò rỉ dữ liệu từ lần mở trước
+      setTaskTitle(defaultTab === 'task' ? (sharePrefill?.title ?? '') : '');
+      setTaskDue(todayVn);
+      setTaskNotes('');
+
+      setEvTitle(defaultTab === 'event' ? (sharePrefill?.title ?? '') : '');
+      setEvDate(defaultTab === 'event' ? (sharePrefill?.eventDateVn ?? todayVn) : todayVn);
+      setEvStart('09:00');
+      setEvEnd('10:00');
+      setEvLocation(defaultTab === 'event' ? (sharePrefill?.locationMode ?? 'indoor') : 'indoor');
+      setEvFormality(defaultTab === 'event' ? (sharePrefill?.formality ?? 'casual') : 'casual');
+      setEvCategory(defaultTab === 'event' ? (sharePrefill?.eventCategory ?? 'general') : 'general');
+
+      setCoolTitle(defaultTab === 'cooling' ? (sharePrefill?.title ?? '') : '');
+      setCoolPrice('');
+      setCoolUrl(defaultTab === 'cooling' ? (sharePrefill?.url ?? '') : '');
+      setCoolCategory(defaultTab === 'cooling' ? (sharePrefill?.coolingCategory ?? 'tech') : 'tech');
+      setCoolPlanned(false);
+
+      setWardrobeName(
+        defaultTab === 'wardrobe' ? (sharePrefill?.wardrobeName ?? sharePrefill?.title ?? '') : ''
+      );
+      setWardrobeFile(null);
     }
-  }, [open, defaultTab, sharePrefill]);
+  }, [open, defaultTab, sharePrefill, todayVn]);
 
   const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,10 +151,17 @@ export function QuickCaptureSheet({
         startAt: `${evDate}T${evStart}`,
         endAt: `${endDate}T${evEnd}`,
         allDay: false,
-        color: 'cobalt'
+        color: 'cobalt',
+        locationMode: evLocation,
+        formality: evFormality,
+        category: evCategory
       });
       toast.success('Đã lưu sự kiện vào lịch');
       setEvTitle('');
+      setEvDate(todayVn);
+      setEvLocation('indoor');
+      setEvFormality('casual');
+      setEvCategory('general');
       await queryClient.invalidateQueries({ queryKey: ['calendar'] });
       await queryClient.invalidateQueries({ queryKey: ['briefing'] });
       onOpenChange(false);
@@ -151,6 +195,7 @@ export function QuickCaptureSheet({
       );
       setCoolTitle('');
       setCoolPrice('');
+      setCoolCategory('tech');
       setCoolUrl('');
       setCoolPlanned(false);
       await queryClient.invalidateQueries({ queryKey: ['protection'] });
@@ -307,6 +352,35 @@ export function QuickCaptureSheet({
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-ev-loc">Địa điểm</Label>
+                    <select
+                      id="qc-ev-loc"
+                      value={evLocation}
+                      onChange={(e) => setEvLocation(e.target.value as LocationMode)}
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
+                    >
+                      <option value="indoor">Trong nhà</option>
+                      <option value="outdoor">Ngoài trời</option>
+                      <option value="transit">Di chuyển</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-ev-form">Trang phục</Label>
+                    <select
+                      id="qc-ev-form"
+                      value={evFormality}
+                      onChange={(e) => setEvFormality(e.target.value as FormalityLevel)}
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
+                    >
+                      <option value="casual">Thoải mái</option>
+                      <option value="smart_casual">Smart Casual</option>
+                      <option value="formal">Lịch sự</option>
+                      <option value="sporty">Thể thao</option>
+                    </select>
+                  </div>
+                </div>
                 <Button type="submit" disabled={saving || !evTitle.trim()} className="w-full h-10">
                   {saving ? 'Đang lưu…' : 'Lưu sự kiện'}
                 </Button>
@@ -335,6 +409,14 @@ export function QuickCaptureSheet({
                       placeholder="1850000"
                       className="font-mono"
                     />
+                    {(() => {
+                      const n = Number(coolPrice.replace(/[^\d]/g, ''));
+                      return n > 0 ? (
+                        <p className="text-[11px] font-mono tabular-nums text-accent">
+                          = {n.toLocaleString('vi-VN')}₫
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="qc-cool-cat">Nhóm</Label>

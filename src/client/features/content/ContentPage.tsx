@@ -1,20 +1,50 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import type { ContentBridgeIdea } from '../../../shared/types';
 import { ContentBridgeSection } from './ContentBridgeSection';
-import { TrendsAndRetroSection } from './TrendsAndRetroSection';
+import { TrendsAndRetroSection, type RetroPrefill } from './TrendsAndRetroSection';
 import { YoutubeRadarSection } from './YoutubeRadarSection';
 import { useContentOverview, useSeedContentDemo } from './queries';
 
 export function ContentPage() {
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { channels, signals, ideas, isLoading, isError, error, refetch } = useContentOverview();
   const seedMutation = useSeedContentDemo();
 
   const [bridgeInput, setBridgeInput] = useState('');
+  const [retroPrefill, setRetroPrefill] = useState<RetroPrefill | null>(null);
   const bridgeInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const retroSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (location.hash === '#retro') {
+      window.setTimeout(() => {
+        retroSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+  }, [location.hash]);
+
+  // Hỗ trợ deep-link từ cảnh báo retro_due (?retroIdeaId=...) để gắn đúng ideaId & tự xóa cảnh báo sau khi lưu
+  useEffect(() => {
+    const retroIdeaId = searchParams.get('retroIdeaId');
+    if (!retroIdeaId || isLoading) return;
+    const matched = ideas.find((i) => i.id === retroIdeaId);
+    if (matched) {
+      setRetroPrefill({ ideaId: matched.id, title: matched.sourceSummary.slice(0, 180) });
+      window.setTimeout(() => {
+        retroSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('retroIdeaId');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams, ideas, isLoading]);
 
   const isAllEmpty = !isLoading && ideas.length === 0 && signals.length === 0 && channels.length === 0;
 
@@ -25,6 +55,13 @@ export function ContentPage() {
       el.focus();
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+  };
+
+  const handleStartRetro = (idea: ContentBridgeIdea) => {
+    setRetroPrefill({ ideaId: idea.id, title: idea.sourceSummary.slice(0, 180) });
+    window.setTimeout(() => {
+      retroSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
   };
 
   return (
@@ -122,6 +159,7 @@ export function ContentPage() {
                 canSeedDemo={ideas.length === 0 && signals.length === 0}
                 seedingDemo={seedMutation.isPending}
                 onSeedDemo={() => seedMutation.mutate()}
+                onStartRetro={handleStartRetro}
               />
             </div>
 
@@ -136,7 +174,13 @@ export function ContentPage() {
           </div>
 
           {/* Phase 3: Google Trends VN Niche Radar (<= 2) & 48h Post-Publish Retro Log */}
-          <TrendsAndRetroSection onPrefillBridge={handlePrefillBridge} />
+          <div ref={retroSectionRef} id="retro" className="scroll-mt-20">
+            <TrendsAndRetroSection
+              onPrefillBridge={handlePrefillBridge}
+              retroPrefill={retroPrefill}
+              onConsumeRetroPrefill={() => setRetroPrefill(null)}
+            />
+          </div>
         </>
       )}
     </div>

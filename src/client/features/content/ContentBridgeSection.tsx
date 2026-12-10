@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
+  BarChart3,
   Check,
   Copy,
   Lightbulb,
@@ -9,6 +11,7 @@ import {
   ThumbsUp
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { api } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -32,6 +35,7 @@ interface ContentBridgeSectionProps {
   canSeedDemo: boolean;
   seedingDemo: boolean;
   onSeedDemo: () => void;
+  onStartRetro?: (idea: ContentBridgeIdea) => void;
 }
 
 const SELECT_CLS =
@@ -45,11 +49,18 @@ export function ContentBridgeSection({
   bridgeInputRef,
   canSeedDemo,
   seedingDemo,
-  onSeedDemo
+  onSeedDemo,
+  onStartRetro
 }: ContentBridgeSectionProps) {
   const generateMutation = useGenerateContentBridge();
   const markCopiedMutation = useMarkIdeaCopiedToStudio();
   const feedbackMutation = useContentFeedback();
+  const dnaQuery = useQuery({
+    queryKey: ['profile-dna'],
+    queryFn: () => api.getProfileDna(),
+    staleTime: 5 * 60_000
+  });
+  const dnaPillars = dnaQuery.data?.contentDna.pillars;
 
   const [pillarOption, setPillarOption] = useState<'auto' | '0' | '1' | '2'>('auto');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -149,7 +160,7 @@ export function ContentBridgeSection({
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div className="space-y-1.5 min-w-0 sm:w-52">
+              <div className="space-y-1.5 min-w-0 sm:w-64">
                 <Label htmlFor="content-bridge-pillar">Trụ cột nội dung</Label>
                 <select
                   id="content-bridge-pillar"
@@ -158,9 +169,15 @@ export function ContentBridgeSection({
                   className={`w-full ${SELECT_CLS}`}
                 >
                   <option value="auto">Tự động chọn theo DNA</option>
-                  <option value="0">Trụ cột #1</option>
-                  <option value="1">Trụ cột #2</option>
-                  <option value="2">Trụ cột #3</option>
+                  <option value="0">
+                    {dnaPillars?.[0] ? `#1: ${dnaPillars[0]}` : 'Trụ cột #1'}
+                  </option>
+                  <option value="1">
+                    {dnaPillars?.[1] ? `#2: ${dnaPillars[1]}` : 'Trụ cột #2'}
+                  </option>
+                  <option value="2">
+                    {dnaPillars?.[2] ? `#3: ${dnaPillars[2]}` : 'Trụ cột #3'}
+                  </option>
                 </select>
               </div>
 
@@ -294,16 +311,31 @@ export function ContentBridgeSection({
 
                     {/* Status & Feedback footer */}
                     <div className="pt-2.5 border-t border-border flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-xs text-ink-muted">
-                        {idea.status === 'copied_to_studio' ? (
-                          <span className="inline-flex items-center gap-1 font-medium text-status-success-fg">
-                            <Check className="size-3.5" aria-hidden="true" />
-                            Đã sao chép sang Gemini Notebook
-                          </span>
-                        ) : (
-                          'Bản nháp sẵn sàng sản xuất'
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-ink-muted">
+                          {idea.status === 'copied_to_studio' ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-status-success-fg">
+                              <Check className="size-3.5" aria-hidden="true" />
+                              Đã sao chép sang Gemini Notebook
+                            </span>
+                          ) : (
+                            'Bản nháp sẵn sàng sản xuất'
+                          )}
+                        </span>
+
+                        {idea.status === 'copied_to_studio' && onStartRetro && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => onStartRetro(idea)}
+                            className="bg-surface text-ink"
+                          >
+                            <BarChart3 className="size-3 text-accent" aria-hidden="true" />
+                            <span>Ghi kết quả 48h</span>
+                          </Button>
                         )}
-                      </span>
+                      </div>
 
                       <div className="flex items-center gap-1">
                         <Button

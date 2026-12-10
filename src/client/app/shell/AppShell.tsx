@@ -4,7 +4,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
 import { MobileTabBar } from './MobileTabBar';
-import { QuickCaptureSheet, type QuickCaptureTab, type SharePrefill } from './QuickCaptureSheet';
+import {
+  QuickCaptureSheet,
+  type QuickCapturePrefill,
+  type QuickCaptureTab
+} from './QuickCaptureSheet';
+
+function defaultQuickCaptureTabForPath(pathname: string): QuickCaptureTab {
+  if (pathname.startsWith('/calendar')) return 'event';
+  if (pathname.startsWith('/wealth')) return 'cooling';
+  if (pathname.startsWith('/wardrobe')) return 'wardrobe';
+  return 'task';
+}
 import { Sidebar } from './Sidebar';
 import { ViewTransitionBoundary } from './ViewTransitionBoundary';
 
@@ -33,7 +44,7 @@ function isEditableElement(target: EventTarget | null): boolean {
   return Boolean(target.closest('[contenteditable="true"]'));
 }
 
-function extractSharePrefill(search: string): SharePrefill | null {
+function extractSharePrefill(search: string): QuickCapturePrefill | null {
   const params = new URLSearchParams(search);
   const sTitle = params.get('share_title') || '';
   const sText = params.get('share_text') || '';
@@ -59,7 +70,7 @@ export function AppShell() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureTab, setCaptureTab] = useState<QuickCaptureTab>('task');
-  const [sharePrefill, setSharePrefill] = useState<SharePrefill | undefined>(undefined);
+  const [sharePrefill, setSharePrefill] = useState<QuickCapturePrefill | undefined>(undefined);
 
   const toggleCollapse = useCallback(() => {
     setCollapsed((prev) => {
@@ -73,11 +84,15 @@ export function AppShell() {
     });
   }, []);
 
-  const openQuickCapture = useCallback((tab: QuickCaptureTab = 'task', prefill?: SharePrefill) => {
-    setCaptureTab(tab);
-    setSharePrefill(prefill);
-    setCaptureOpen(true);
-  }, []);
+  const openQuickCapture = useCallback(
+    (tab?: QuickCaptureTab, prefill?: QuickCapturePrefill) => {
+      const resolvedTab = tab ?? defaultQuickCaptureTabForPath(location.pathname);
+      setCaptureTab(resolvedTab);
+      setSharePrefill(prefill);
+      setCaptureOpen(true);
+    },
+    [location.pathname]
+  );
 
   // Legacy URL & PWA Share Target redirects
   useEffect(() => {
@@ -133,7 +148,7 @@ export function AppShell() {
       const key = e.key.toLowerCase();
       if (key === 'n') {
         e.preventDefault();
-        openQuickCapture('task');
+        openQuickCapture();
       } else if (key === 't' || key === '1') {
         e.preventDefault();
         startTransition(() => navigate('/'));
@@ -171,7 +186,7 @@ export function AppShell() {
       <div className="flex-1 min-w-0 flex flex-col">
         <Header
           onOpenCommand={() => setCommandOpen(true)}
-          onOpenQuickCapture={() => openQuickCapture('task')}
+          onOpenQuickCapture={() => openQuickCapture()}
         />
 
         <main
@@ -186,7 +201,7 @@ export function AppShell() {
         </main>
       </div>
 
-      <MobileTabBar onOpenQuickCapture={() => openQuickCapture('task')} />
+      <MobileTabBar onOpenQuickCapture={() => openQuickCapture()} />
 
       <CommandPalette
         open={commandOpen}
@@ -196,7 +211,10 @@ export function AppShell() {
 
       <QuickCaptureSheet
         open={captureOpen}
-        onOpenChange={setCaptureOpen}
+        onOpenChange={(nextOpen) => {
+          setCaptureOpen(nextOpen);
+          if (!nextOpen) setSharePrefill(undefined);
+        }}
         defaultTab={captureTab}
         sharePrefill={sharePrefill}
       />

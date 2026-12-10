@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -6,10 +6,12 @@ import {
   BarChart3,
   ExternalLink,
   Flame,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +20,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api } from '@/lib/api';
+
+export interface RetroPrefill {
+  ideaId: string;
+  title: string;
+}
 
 export const CONTENT_PHASE3_KEYS = {
   trends: () => ['content', 'trends-vn'] as const,
@@ -29,9 +36,13 @@ function isUnauthorizedError(err: unknown): boolean {
 }
 
 export function TrendsAndRetroSection({
-  onPrefillBridge
+  onPrefillBridge,
+  retroPrefill,
+  onConsumeRetroPrefill
 }: {
   onPrefillBridge: (text: string) => void;
+  retroPrefill?: RetroPrefill | null;
+  onConsumeRetroPrefill?: () => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -45,11 +56,24 @@ export function TrendsAndRetroSection({
     queryFn: () => api.getContentRetroSummary()
   });
 
+  const [linkedIdeaId, setLinkedIdeaId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [platform, setPlatform] = useState<'youtube' | 'tiktok' | 'reels'>('youtube');
   const [ctrPct, setCtrPct] = useState('6.5');
   const [retention30sPct, setRetention30sPct] = useState('62');
   const [lessonLearned, setLessonLearned] = useState('');
+  const retroTitleRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (retroPrefill) {
+      setLinkedIdeaId(retroPrefill.ideaId);
+      setTitle(retroPrefill.title);
+      onConsumeRetroPrefill?.();
+      window.setTimeout(() => {
+        retroTitleRef.current?.focus();
+      }, 80);
+    }
+  }, [retroPrefill, onConsumeRetroPrefill]);
 
   const refreshTrendsMutation = useMutation({
     mutationFn: () => api.refreshGoogleTrendsVn(),
@@ -67,6 +91,7 @@ export function TrendsAndRetroSection({
   const createRetroMutation = useMutation({
     mutationFn: () =>
       api.createContentRetroLog({
+        ideaId: linkedIdeaId,
         title: title.trim(),
         platform,
         ctrPct: Number(ctrPct),
@@ -74,11 +99,13 @@ export function TrendsAndRetroSection({
         lessonLearned: lessonLearned.trim()
       }),
     onSuccess: () => {
+      setLinkedIdeaId(null);
       setTitle('');
       setLessonLearned('');
       toast.success('Đã lưu Nhật ký 48h — bài học sẽ tự chưng cất vào Bộ nhớ AI Tầng 3 vào Chủ Nhật!');
       void queryClient.invalidateQueries({ queryKey: CONTENT_PHASE3_KEYS.retro() });
       void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
@@ -92,6 +119,7 @@ export function TrendsAndRetroSection({
     onSuccess: () => {
       toast.success('Đã xóa bản ghi Nhật ký 48h.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_PHASE3_KEYS.retro() });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
@@ -266,12 +294,29 @@ export function TrendsAndRetroSection({
             onSubmit={handleRetroSubmit}
             className="rounded-lg border border-border bg-bg p-3.5 space-y-3"
           >
+            {linkedIdeaId && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-accent/25 bg-accent-soft/50 px-2.5 py-1.5 text-[11px] text-accent-soft-fg">
+                <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                  <Link2 className="size-3 shrink-0" aria-hidden="true" />
+                  Đang gắn kết quả 48h với dàn ý đã xuất sang Gemini Notebook
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLinkedIdeaId(null)}
+                  aria-label="Gỡ liên kết dàn ý"
+                  className="text-ink-muted hover:text-ink cursor-pointer shrink-0"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
               <div className="sm:col-span-6 space-y-1">
                 <Label htmlFor="retro-title" className="text-xs">
                   Tiêu đề video / bài đã đăng
                 </Label>
                 <Input
+                  ref={retroTitleRef}
                   id="retro-title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}

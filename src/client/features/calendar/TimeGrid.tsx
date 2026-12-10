@@ -411,6 +411,7 @@ interface TimeGridProps {
   items: UnifiedCalendarItem[];
   trackerState: TrackerState;
   showTemplateSchedule: boolean;
+  deepWorkWindow?: string;
   timeFormat: '24h' | '12h';
   onClickSlot: (dateVn: string, startMin: number) => void;
   onEditEvent: (item: UnifiedCalendarItem) => void;
@@ -434,6 +435,7 @@ export function TimeGrid({
   items,
   trackerState,
   showTemplateSchedule,
+  deepWorkWindow,
   timeFormat,
   onClickSlot,
   onEditEvent,
@@ -631,7 +633,9 @@ export function TimeGrid({
 
             {/* Day columns */}
             {days.map((d) => {
-              const templates = showTemplateSchedule ? templatePlanOfDay(trackerState, d) : [];
+              const templates = showTemplateSchedule
+                ? templatePlanOfDay(trackerState, d, deepWorkWindow)
+                : [];
               const dayPositioned = positionedByDay[d] ?? [];
               const isToday = d === todayVn;
 
@@ -673,24 +677,31 @@ export function TimeGrid({
                         (DAY_END_MIN - DAY_START_MIN)) *
                       100;
                     const isShort = eMin - sMin <= 20;
+                    const hasHardConflict =
+                      Boolean(blk.hard) &&
+                      dayPositioned.some((pos) => pos.item.startMin < eMin && pos.item.endMin > sMin);
                     return (
                       <div
                         key={`${d}-tpl-${i}`}
                         aria-hidden="true"
                         style={{ top: `${topPct}%`, height: `${heightPct}%` }}
                         className={cn(
-                          'pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-border-strong/55 bg-surface-2/45 px-1.5 overflow-hidden',
+                          'pointer-events-none absolute inset-x-1 rounded-md border border-dashed px-1.5 overflow-hidden',
+                          hasHardConflict
+                            ? 'border-status-warning/65 bg-status-warning-soft/35'
+                            : 'border-border-strong/55 bg-surface-2/45',
                           isShort ? 'py-0 flex items-center' : 'py-0.5'
                         )}
                       >
                         <span
                           className={cn(
-                            'font-medium text-ink-muted truncate block',
+                            'font-medium truncate block',
+                            hasHardConflict ? 'text-status-warning-fg' : 'text-ink-muted',
                             isShort ? 'text-[9px] leading-none' : 'text-[10px]'
                           )}
                         >
                           {blk.l}
-                          {blk.hard ? ' · cứng' : ''}
+                          {blk.hard ? (hasHardConflict ? ' · trùng lịch' : ' · cứng') : ''}
                         </span>
                       </div>
                     );

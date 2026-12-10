@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link2, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowUpRight, Link2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,22 +10,51 @@ import { cn } from '@/lib/cn';
 import type { DailyMit, PlannerTask, ProjectWip } from '../../../shared/types';
 import { useDeleteMit, useToggleMit, useUpsertMit } from './queries';
 
+export interface RoadmapMitSuggestion {
+  id: string;
+  tag: string;
+  text: string;
+}
+
 interface MitBlockProps {
   mits: DailyMit[];
   tasks: PlannerTask[];
   activeProjects: ProjectWip[];
+  dateVn?: string;
+  isToday?: boolean;
+  yesterdayNextStep?: string;
+  roadmapSuggestions?: RoadmapMitSuggestion[];
   compact?: boolean;
 }
 
-export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBlockProps) {
+const AUTO_CREATE_TASK_OPTION = '__auto__';
+
+export function MitBlock({
+  mits,
+  tasks,
+  activeProjects,
+  dateVn,
+  isToday = true,
+  yesterdayNextStep,
+  roadmapSuggestions = [],
+  compact = false
+}: MitBlockProps) {
   const upsertMit = useUpsertMit();
   const toggleMit = useToggleMit();
   const deleteMit = useDeleteMit();
 
   const [editingSlot, setEditingSlot] = useState<1 | 2 | 3 | null>(null);
   const [title, setTitle] = useState('');
-  const [linkedTaskId, setLinkedTaskId] = useState<string>('');
+  const [linkedTaskId, setLinkedTaskId] = useState<string>(AUTO_CREATE_TASK_OPTION);
   const [projectId, setProjectId] = useState<string>('');
+
+  // Reset form khi đổi ngày xem để không ghi đè nhầm bản nháp ngày cũ sang ngày mới
+  useEffect(() => {
+    setEditingSlot(null);
+    setTitle('');
+    setLinkedTaskId(AUTO_CREATE_TASK_OPTION);
+    setProjectId('');
+  }, [dateVn]);
 
   const bySlot = new Map<1 | 2 | 3, DailyMit>();
   for (const m of mits) bySlot.set(m.slot, m);
@@ -36,26 +65,30 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
     const existing = bySlot.get(slot);
     setEditingSlot(slot);
     setTitle(existing?.title ?? '');
-    setLinkedTaskId(existing?.taskId ?? '');
+    setLinkedTaskId(existing ? (existing.taskId ?? '') : AUTO_CREATE_TASK_OPTION);
     setProjectId(existing?.projectId ?? '');
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSlot || !title.trim()) return;
+    const isExistingSlot = bySlot.has(editingSlot);
+    const isAutoCreate = linkedTaskId === AUTO_CREATE_TASK_OPTION;
     upsertMit.mutate(
       {
         slot: editingSlot,
         title: title.trim(),
+        dateVn,
         projectId: projectId || null,
-        taskId: linkedTaskId || null,
-        preserveStatus: bySlot.has(editingSlot)
+        taskId: isAutoCreate ? null : linkedTaskId || null,
+        preserveStatus: isExistingSlot,
+        autoCreateTask: isAutoCreate
       },
       {
         onSuccess: () => {
           setEditingSlot(null);
           setTitle('');
-          setLinkedTaskId('');
+          setLinkedTaskId(AUTO_CREATE_TASK_OPTION);
           setProjectId('');
         }
       }
@@ -65,29 +98,82 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
   const handleSelectTask = (tid: string) => {
     setLinkedTaskId(tid);
     const found = tasks.find((t) => t.id === tid);
-    if (found && !title.trim()) {
-      setTitle(found.title);
+    if (found) {
+      if (!title.trim()) setTitle(found.title);
       if (found.projectId) setProjectId(found.projectId);
     }
   };
+
+  const handleUseYesterdayPlan = () => {
+    const clean = yesterdayNextStep?.trim();
+    if (!clean) return;
+    upsertMit.mutate({
+      slot: 1,
+      title: clean.slice(0, 160),
+      dateVn,
+      projectId: null,
+      taskId: null,
+      autoCreateTask: true
+    });
+  };
+
+  const showYesterdayPrompt =
+    isToday &&
+    !bySlot.has(1) &&
+    Boolean(yesterdayNextStep && yesterdayNextStep.trim().length >= 2);
 
   return (
     <Card className="min-w-0">
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <div className="min-w-0">
-          <CardTitle>1–3 Việc Quan Trọng Nhất (MITs)</CardTitle>
+          <CardTitle className="flex items-center gap-2 flex-wrap">
+            <span>1–3 Việc Quan Trọng Nhất (MITs)</span>
+            {!isToday && dateVn && (
+              <Badge variant="outline" className="font-mono text-[10px]">
+                Ngày {dateVn}
+              </Badge>
+            )}
+          </CardTitle>
           <CardDescription>
             {mits.length === 0
-              ? 'Chốt tối đa 3 việc tạo tác động thật hôm nay'
+              ? isToday
+                ? 'Chốt tối đa 3 việc tạo tác động thật hôm nay (tự đồng bộ sang Việc & Lịch)'
+                : `Chưa có MIT nào được ghi cho ngày ${dateVn ?? ''}`
               : `Hoàn thành ${doneCount}/${mits.length} MIT · Rào chắn WIP ${activeProjects.length}/3 dự án`}
           </CardDescription>
         </div>
-        <Badge variant={doneCount === mits.length && mits.length > 0 ? 'default' : 'outline'} className="font-mono">
+        <Badge
+          variant={doneCount === mits.length && mits.length > 0 ? 'default' : 'outline'}
+          className="font-mono"
+        >
           {doneCount}/{mits.length || 3}
         </Badge>
       </CardHeader>
 
       <CardContent className="space-y-2">
+        {/* Kế thừa tự động từ ô "Sáng mai làm gì đầu tiên" (r3) tối qua */}
+        {showYesterdayPrompt && (
+          <div className="rounded-lg border border-accent/35 bg-accent-soft/40 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[11px] font-semibold text-accent-soft-fg flex items-center gap-1">
+                <Sparkles className="size-3 shrink-0" aria-hidden="true" />
+                <span>Tối qua bạn đã dặn sáng nay làm đầu tiên:</span>
+              </p>
+              <p className="text-xs font-medium text-ink break-words">{yesterdayNextStep}</p>
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              disabled={upsertMit.isPending}
+              onClick={handleUseYesterdayPlan}
+              className="shrink-0 self-start sm:self-center"
+            >
+              <ArrowUpRight className="size-3" aria-hidden="true" />
+              <span>Chốt làm MIT #1</span>
+            </Button>
+          </div>
+        )}
+
         {([1, 2, 3] as const).map((slot) => {
           const mit = bySlot.get(slot);
           if (editingSlot === slot) {
@@ -109,10 +195,32 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
                     autoFocus
                   />
                 </div>
+
+                {roadmapSuggestions.length > 0 && !title.trim() && (
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-ink-muted">
+                      Hoặc chọn nhanh từ Việc Lộ trình tuần này:
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {roadmapSuggestions.slice(0, 4).map((sug) => (
+                        <button
+                          key={sug.id}
+                          type="button"
+                          onClick={() => setTitle(`[${sug.tag}] ${sug.text}`.slice(0, 160))}
+                          className="rounded border border-border bg-surface hover:bg-accent-soft hover:border-accent/40 px-2 py-1 text-[11px] text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
+                        >
+                          <span className="font-mono text-accent mr-1">{sug.tag}</span>
+                          {sug.text.length > 48 ? `${sug.text.slice(0, 48)}…` : sug.text}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <Label htmlFor={`mit-task-${slot}`} className="text-xs text-ink-muted">
-                      Liên kết với việc (tùy chọn)
+                      Liên kết với việc có sẵn (tùy chọn)
                     </Label>
                     <select
                       id={`mit-task-${slot}`}
@@ -120,7 +228,8 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
                       onChange={(e) => handleSelectTask(e.target.value)}
                       className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                     >
-                      <option value="">Không liên kết</option>
+                      <option value={AUTO_CREATE_TASK_OPTION}>Tự tạo &amp; đồng bộ Việc mới</option>
+                      <option value="">Không liên kết / Gỡ liên kết Việc</option>
                       {tasks
                         .filter((t) => t.status !== 'archived')
                         .map((t) => (
@@ -211,7 +320,7 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
                     {mit.taskId && (
                       <span className="inline-flex items-center gap-0.5 text-accent">
                         <Link2 className="size-3" />
-                        Đồng bộ Việc
+                        Đồng bộ Việc &amp; Lịch
                       </span>
                     )}
                   </span>

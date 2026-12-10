@@ -146,11 +146,13 @@ function TaskRowInner({
           )}
         </div>
         <div className="flex items-center gap-2.5 text-[11px] text-ink-muted font-mono mt-0.5 flex-wrap">
-          {task.dueDateVn && (
+          {task.dueDateVn ? (
             <span className={cn(isOverdue && 'text-status-danger-fg font-semibold')}>
               {task.dueDateVn}
             </span>
-          )}
+          ) : task.scheduledStart ? (
+            <span>{task.scheduledStart.slice(0, 10)}</span>
+          ) : null}
           {task.scheduledStart && task.scheduledEnd && (
             <span className="inline-flex items-center gap-1 text-accent">
               <Clock className="size-3" />
@@ -356,7 +358,11 @@ export function TasksPage() {
       });
     }
     if (tab === 'upcoming') {
-      return byPrio.filter((t) => Boolean(t.dueDateVn && t.dueDateVn > todayVn));
+      return byPrio.filter((t) => {
+        if (t.dueDateVn && t.dueDateVn > todayVn) return true;
+        if (!t.dueDateVn && t.scheduledStart && t.scheduledStart.slice(0, 10) > todayVn) return true;
+        return false;
+      });
     }
     return byPrio;
   }, [allTasks, priorityFilter, tab, todayVn]);
@@ -532,6 +538,8 @@ export function TasksPage() {
           <TabsContent key={tKey} value={tKey} className="pt-4 space-y-5">
             {tKey === 'today' && (
               <MitBlock
+                dateVn={todayVn}
+                isToday
                 mits={briefingQuery.data?.mits ?? []}
                 tasks={allTasks}
                 activeProjects={activeProjects}

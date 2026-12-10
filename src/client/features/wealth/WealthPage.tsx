@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import NumberFlow from '@number-flow/react';
 import {
   AlertCircle,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   Wrench
 } from 'lucide-react';
+import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -28,14 +30,68 @@ import {
 } from './queries';
 
 type WealthTab = 'all' | 'cooling' | 'maintenance' | 'games' | 'entertainment';
+const VALID_WEALTH_TABS: readonly WealthTab[] = [
+  'all',
+  'cooling',
+  'maintenance',
+  'games',
+  'entertainment'
+];
 
 export function WealthPage() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const protectionQuery = useProtectionOverview();
   const gamesQuery = useGamesWatchlist();
   const seedAllMutation = useSeedAllWealthDemo();
+  const entertainmentQuery = useQuery({
+    queryKey: ['entertainment', 'backlog'],
+    queryFn: () => api.getEntertainmentBacklog(),
+    staleTime: 60_000
+  });
 
-  const [activeTab, setActiveTab] = useState<WealthTab>('all');
+  const [activeTab, setActiveTab] = useState<WealthTab>(() => {
+    const p = searchParams.get('tab') as WealthTab | null;
+    return p && VALID_WEALTH_TABS.includes(p) ? p : 'all';
+  });
+  const [maintenancePrefill, setMaintenancePrefill] = useState<string | null>(() => {
+    const a = searchParams.get('addAsset');
+    return a ? a.trim() : null;
+  });
+
+  useEffect(() => {
+    const p = searchParams.get('tab') as WealthTab | null;
+    setActiveTab(p && VALID_WEALTH_TABS.includes(p) ? p : 'all');
+    const a = searchParams.get('addAsset');
+    if (a && a.trim()) {
+      setMaintenancePrefill(a.trim().slice(0, 120));
+    }
+  }, [searchParams]);
+
+  const changeTab = (next: WealthTab) => {
+    setActiveTab(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'all') nextParams.delete('tab');
+    else nextParams.set('tab', next);
+    if (next !== 'maintenance') nextParams.delete('addAsset');
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleConsumeMaintenancePrefill = () => {
+    setMaintenancePrefill(null);
+    if (searchParams.has('addAsset')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('addAsset');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
+  const handleSwitchToMaintenance = (assetName: string) => {
+    setMaintenancePrefill(assetName.slice(0, 120));
+    changeTab('maintenance');
+  };
+
+  const backlogQueuedCount = entertainmentQuery.data?.queuedCount ?? 0;
 
   const { cooling, maintenance } = protectionQuery;
   const { games } = gamesQuery;
@@ -246,7 +302,7 @@ export function WealthPage() {
 
           <Tabs
             value={activeTab}
-            onValueChange={(val) => setActiveTab(val as WealthTab)}
+            onValueChange={(val) => changeTab(val as WealthTab)}
             className="space-y-5"
           >
             <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
@@ -288,7 +344,10 @@ export function WealthPage() {
                 className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm gap-1.5"
               >
                 <Dices className="size-3.5" aria-hidden="true" />
-                <span>Giải trí (≤20)</span>
+                <span>Giải trí</span>
+                <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                  ({backlogQueuedCount}/20)
+                </span>
               </TabsTrigger>
             </TabsList>
 
@@ -298,32 +357,51 @@ export function WealthPage() {
                   <CoolingVaultSection
                     cooling={cooling}
                     isLoading={protectionQuery.isLoading}
+                    backlogQueuedCount={backlogQueuedCount}
+                    onSwitchToMaintenance={handleSwitchToMaintenance}
                   />
                   <MaintenanceSection
                     maintenance={maintenance}
                     isLoading={protectionQuery.isLoading}
+                    prefillName={maintenancePrefill}
+                    onConsumePrefill={handleConsumeMaintenancePrefill}
                   />
                 </div>
 
                 <div className="min-w-0 lg:col-span-5">
-                  <GameRadarSection games={games} isLoading={gamesQuery.isLoading} />
+                  <GameRadarSection
+                    games={games}
+                    isLoading={gamesQuery.isLoading}
+                    backlogQueuedCount={backlogQueuedCount}
+                  />
                 </div>
               </div>
             </TabsContent>
 
             <TabsContent value="cooling" className="mt-0">
-              <CoolingVaultSection cooling={cooling} isLoading={protectionQuery.isLoading} />
+              <CoolingVaultSection
+                cooling={cooling}
+                isLoading={protectionQuery.isLoading}
+                backlogQueuedCount={backlogQueuedCount}
+                onSwitchToMaintenance={handleSwitchToMaintenance}
+              />
             </TabsContent>
 
             <TabsContent value="maintenance" className="mt-0">
               <MaintenanceSection
                 maintenance={maintenance}
                 isLoading={protectionQuery.isLoading}
+                prefillName={maintenancePrefill}
+                onConsumePrefill={handleConsumeMaintenancePrefill}
               />
             </TabsContent>
 
             <TabsContent value="games" className="mt-0">
-              <GameRadarSection games={games} isLoading={gamesQuery.isLoading} />
+              <GameRadarSection
+                games={games}
+                isLoading={gamesQuery.isLoading}
+                backlogQueuedCount={backlogQueuedCount}
+              />
             </TabsContent>
 
             <TabsContent value="entertainment" className="mt-0">
