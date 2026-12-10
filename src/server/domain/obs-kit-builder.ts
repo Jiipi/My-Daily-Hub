@@ -35,58 +35,93 @@ function platformSlug(platform: StreamPlatform): string {
   return 'TikTok';
 }
 
+function makeAudioFilter(
+  id: string,
+  versionedId: string,
+  name: string,
+  settings: Record<string, unknown>
+): Record<string, unknown> {
+  return {
+    balance: 0.5,
+    deinterlace_field_order: 0,
+    deinterlace_mode: 0,
+    enabled: true,
+    flags: 0,
+    hotkeys: {},
+    id,
+    mixers: 0,
+    monitoring_type: 0,
+    muted: false,
+    name,
+    prev_ver: 536870912,
+    private_settings: {},
+    'push-to-mute': false,
+    'push-to-mute-delay': 0,
+    'push-to-talk': false,
+    'push-to-talk-delay': 0,
+    settings,
+    sync: 0,
+    versioned_id: versionedId,
+    volume: 1.0
+  };
+}
+
 function buildMicFilters(config: StreamKitConfig): Array<Record<string, unknown>> {
   const filters: Array<Record<string, unknown>> = [];
   if (config.micFilters.rnnoise) {
-    filters.push({
-      id: 'noise_suppress_filter_v2',
-      versioned_id: 'noise_suppress_filter_v2',
-      name: 'Khu on AI (RNNoise - Quan net)',
-      enabled: true,
-      settings: { method: 'rnnoise' }
-    });
+    filters.push(
+      makeAudioFilter(
+        'noise_suppress_filter',
+        'noise_suppress_filter_v2',
+        'Khu on AI (RNNoise - Quan net)',
+        { method: 'rnnoise' }
+      )
+    );
   }
   if (config.micFilters.noiseGate) {
-    filters.push({
-      id: 'noise_gate_filter',
-      versioned_id: 'noise_gate_filter',
-      name: 'Noise Gate (Chan ban phim co)',
-      enabled: true,
-      settings: {
-        close_threshold: -42.0,
-        open_threshold: -34.0,
-        attack_time: 25,
-        hold_time: 200,
-        release_time: 150
-      }
-    });
+    filters.push(
+      makeAudioFilter(
+        'noise_gate_filter',
+        'noise_gate_filter',
+        'Noise Gate (Chan ban phim co)',
+        {
+          close_threshold: -42.0,
+          open_threshold: -34.0,
+          attack_time: 25,
+          hold_time: 200,
+          release_time: 150
+        }
+      )
+    );
   }
   if (config.micFilters.compressor) {
-    filters.push({
-      id: 'compressor_filter',
-      versioned_id: 'compressor_filter',
-      name: 'Compressor (Giu giong deu)',
-      enabled: true,
-      settings: {
-        ratio: 4.0,
-        threshold: -18.0,
-        attack_time: 6,
-        release_time: 60,
-        output_gain: 2.0
-      }
-    });
+    filters.push(
+      makeAudioFilter(
+        'compressor_filter',
+        'compressor_filter',
+        'Compressor (Giu giong deu)',
+        {
+          ratio: 4.0,
+          threshold: -18.0,
+          attack_time: 6,
+          release_time: 60,
+          output_gain: 2.0
+        }
+      )
+    );
   }
   if (config.micFilters.limiter) {
-    filters.push({
-      id: 'limiter_filter',
-      versioned_id: 'limiter_filter',
-      name: 'Limiter (Chong vo tieng)',
-      enabled: true,
-      settings: {
-        threshold: -1.5,
-        release_time: 60
-      }
-    });
+    filters.push(
+      makeAudioFilter(
+        'limiter_filter',
+        'limiter_filter',
+        'Limiter (Chong vo tieng)',
+        {
+          threshold: -1.5,
+          release_time: 60
+        }
+      )
+    );
   }
   return filters;
 }
@@ -101,6 +136,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
   const isVertical = config.activePlatform === 'tiktok';
   const meta = STREAM_PLATFORM_META[config.activePlatform];
 
+  // Khớp chính xác hằng SIMPLE_ENCODER_NVENC ("nvenc") / SIMPLE_ENCODER_X264 ("x264") trong OBS Studio 28-33
   const simpleEncoder = config.encoder === 'nvenc' ? 'nvenc' : 'x264';
   const advEncoder = config.encoder === 'nvenc' ? 'obs_nvenc_h264_tex' : 'obs_x264';
 
@@ -132,8 +168,10 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       `VBitrate=${config.videoBitrateKbps}`,
       `ABitrate=${config.audioBitrateKbps}`,
       `StreamEncoder=${simpleEncoder}`,
-      'Preset=quality',
-      'UseAdvanced=false',
+      'StreamAudioEncoder=aac',
+      'UseAdvanced=true',
+      'Preset=veryfast',
+      'NVENCPreset2=p5',
       'RecQuality=Stream',
       'RecFormat2=mkv',
       '',
@@ -167,7 +205,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
     2
   );
 
-  // Never embed secret Stream Key — user pastes it directly into OBS for net-cafe security
+  // Không nhúng Stream Key bí mật — người dùng tự dán trực tiếp trong OBS để an toàn trên máy tiệm net
   const serviceObj =
     config.activePlatform === 'tiktok'
       ? {
@@ -188,36 +226,67 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
         };
   const serviceJson = JSON.stringify(serviceObj, null, 2);
 
-  // Build real OBS Scene Collection JSON
+  // Dùng Global Audio Devices (DesktopAudioDevice1 + AuxAudioDevice1) theo đúng chuẩn OBSBasic_SceneCollections.cpp
+  // để không bị lặp âm thanh / vọng mic khi chuyển Scene và xuất hiện chuẩn trong Audio Mixer của OBS.
+  const desktopAudioDevice1 = {
+    balance: 0.5,
+    deinterlace_field_order: 0,
+    deinterlace_mode: 0,
+    enabled: true,
+    flags: 0,
+    hotkeys: {},
+    id: 'wasapi_output_capture',
+    mixers: 255,
+    monitoring_type: 0,
+    muted: false,
+    name: 'Am thanh Game / Desktop',
+    prev_ver: 536870912,
+    private_settings: {},
+    'push-to-mute': false,
+    'push-to-mute-delay': 0,
+    'push-to-talk': false,
+    'push-to-talk-delay': 0,
+    settings: { device_id: 'default' },
+    sync: 0,
+    versioned_id: 'wasapi_output_capture',
+    volume: 0.25,
+    filters: []
+  };
+
+  const auxAudioDevice1 = {
+    balance: 0.5,
+    deinterlace_field_order: 0,
+    deinterlace_mode: 0,
+    enabled: true,
+    flags: 0,
+    hotkeys: {},
+    id: 'wasapi_input_capture',
+    mixers: 255,
+    monitoring_type: 0,
+    muted: false,
+    name: 'Mic Quan Net',
+    prev_ver: 536870912,
+    private_settings: {},
+    'push-to-mute': false,
+    'push-to-mute-delay': 0,
+    'push-to-talk': false,
+    'push-to-talk-delay': 0,
+    settings: { device_id: 'default' },
+    sync: 0,
+    versioned_id: 'wasapi_input_capture',
+    volume: 1.0,
+    filters: buildMicFilters(config)
+  };
+
   const activeOverlays = config.overlays.filter((ov) => ov.enabled);
   const sources: Array<Record<string, unknown>> = [];
 
-  // Audio sources
-  sources.push({
-    id: 'wasapi_input_capture',
-    versioned_id: 'wasapi_input_capture',
-    name: 'Mic Quan Net',
-    volume: 1.0,
-    muted: false,
-    settings: { device_id: 'default' },
-    filters: buildMicFilters(config)
-  });
-
-  sources.push({
-    id: 'wasapi_output_capture',
-    versioned_id: 'wasapi_output_capture',
-    name: 'Am thanh Game / Desktop',
-    volume: 0.25,
-    muted: false,
-    settings: { device_id: 'default' },
-    filters: []
-  });
-
-  // Video capture sources
+  // Video capture sources (tương thích OBS 28–33)
   sources.push({
     id: 'game_capture',
     versioned_id: 'game_capture',
     name: 'Game Capture (Tu bat Game)',
+    enabled: true,
     settings: {
       capture_mode: 'any_fullscreen',
       capture_cursor: true,
@@ -229,6 +298,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
     id: 'monitor_capture',
     versioned_id: 'monitor_capture',
     name: 'Man hinh (Du phong)',
+    enabled: true,
     settings: { capture_cursor: true }
   });
 
@@ -236,27 +306,30 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
     id: 'dshow_input',
     versioned_id: 'dshow_input',
     name: 'Webcam',
+    enabled: true,
     settings: {}
   });
 
-  // Clean backdrop + title text sources for Starting / BRB
+  // Dùng color_source_v3 + text_gdiplus_v2 (tương thích rộng từ OBS 28 tới 33)
   sources.push({
-    id: 'color_source_v3',
+    id: 'color_source',
     versioned_id: 'color_source_v3',
     name: 'Nen Cho Live',
+    enabled: true,
     settings: {
-      color: 4279901214, // #1E1E1E dark charcoal
+      color: 4279901214, // #1E1E1E
       width: dims.baseWidth,
       height: dims.baseHeight
     }
   });
 
   sources.push({
-    id: 'text_gdiplus_v3',
-    versioned_id: 'text_gdiplus_v3',
+    id: 'text_gdiplus',
+    versioned_id: 'text_gdiplus_v2',
     name: 'Chu Sap Len Song',
+    enabled: true,
     settings: {
-      text: 'SAP LEN SONG — CHO MOT XUI NHE!',
+      text: 'SAP LEN SONG - CHO MOT XIU NHE!',
       align: 'center',
       valign: 'center',
       font: { face: 'Segoe UI', size: isVertical ? 54 : 68, style: 'Bold' }
@@ -264,11 +337,12 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
   });
 
   sources.push({
-    id: 'text_gdiplus_v3',
-    versioned_id: 'text_gdiplus_v3',
+    id: 'text_gdiplus',
+    versioned_id: 'text_gdiplus_v2',
     name: 'Chu Tam Nghi',
+    enabled: true,
     settings: {
-      text: 'TAM NGHI VAI PHUT — QUAY LAI NGAY!',
+      text: 'TAM NGHI VAI PHUT - QUAY LAI NGAY!',
       align: 'center',
       valign: 'center',
       font: { face: 'Segoe UI', size: isVertical ? 54 : 68, style: 'Bold' }
@@ -281,6 +355,9 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       id: 'browser_source',
       versioned_id: 'browser_source',
       name: `Overlay - ${ov.name}`,
+      enabled: true,
+      mixers: 255,
+      volume: 1.0,
       settings: {
         url: ov.url,
         width: ov.width,
@@ -347,6 +424,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       id: 'scene',
       versioned_id: 'scene',
       name,
+      enabled: true,
       settings: {
         id_counter: 50,
         items: [
@@ -355,14 +433,13 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
             x: Math.round(dims.baseWidth * 0.1),
             y: Math.round(dims.baseHeight * 0.44)
           }),
-          makeItem('Am thanh Game / Desktop'),
           ...buildOverlayItems()
         ]
       }
     });
   }
 
-  // Always include Gameplay + Cam as primary fallback if user unchecked all
+  // Luôn giữ ít nhất 1 scene Game + Cam nếu người dùng tắt hết
   if (
     config.scenes.gameplayCam ||
     (!config.scenes.startingSoon && !config.scenes.justChatting && !config.scenes.beRightBack)
@@ -385,14 +462,13 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       id: 'scene',
       versioned_id: 'scene',
       name,
+      enabled: true,
       settings: {
         id_counter: 100,
         items: [
           makeItem('Man hinh (Du phong)', { ...gameBox, visible: false }),
           makeItem('Game Capture (Tu bat Game)', gameBox),
           makeItem('Webcam', camBox),
-          makeItem('Mic Quan Net'),
-          makeItem('Am thanh Game / Desktop'),
           ...buildOverlayItems()
         ]
       }
@@ -406,12 +482,11 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       id: 'scene',
       versioned_id: 'scene',
       name,
+      enabled: true,
       settings: {
         id_counter: 150,
         items: [
           makeItem('Webcam', { boundsX: dims.baseWidth, boundsY: dims.baseHeight }),
-          makeItem('Mic Quan Net'),
-          makeItem('Am thanh Game / Desktop'),
           ...buildOverlayItems()
         ]
       }
@@ -425,6 +500,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       id: 'scene',
       versioned_id: 'scene',
       name,
+      enabled: true,
       settings: {
         id_counter: 200,
         items: [
@@ -432,8 +508,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
           makeItem('Chu Tam Nghi', {
             x: Math.round(dims.baseWidth * 0.1),
             y: Math.round(dims.baseHeight * 0.44)
-          }),
-          makeItem('Am thanh Game / Desktop')
+          })
         ]
       }
     });
@@ -443,6 +518,8 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
     sceneOrder.find((s) => s.name.includes('Choi Game'))?.name ?? sceneOrder[0]?.name ?? '2. Choi Game + Cam';
 
   const sceneCollectionObj = {
+    DesktopAudioDevice1: desktopAudioDevice1,
+    AuxAudioDevice1: auxAudioDevice1,
     current_scene: defaultScene,
     current_program_scene: defaultScene,
     current_transition: 'Fade',
@@ -472,7 +549,7 @@ function wrapPowerShellAsBat(psBody: string): string {
     'set "NHIP_SELF=%~f0"',
     'set "NHIP_DIR=%~dp0"',
     'set "NHIP_PS1=%TEMP%\\nhip-stream-%RANDOM%-%RANDOM%.ps1"',
-    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath $env:NHIP_SELF -Raw -Encoding UTF8; $marker = \'###NHIP_PS1_START###\'; $idx = $raw.IndexOf($marker); if ($idx -lt 0) { exit 1 }; [IO.File]::WriteAllText($env:NHIP_PS1, $raw.Substring($idx + $marker.Length), [Text.UTF8Encoding]::new($false))"',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath $env:NHIP_SELF -Raw -Encoding UTF8; $marker = \'###NHIP_\' + \'PS1_START###\'; $idx = $raw.LastIndexOf($marker); if ($idx -lt 0) { exit 1 }; [IO.File]::WriteAllText($env:NHIP_PS1, $raw.Substring($idx + $marker.Length), [Text.UTF8Encoding]::new($false))"',
     'if errorlevel 1 (',
     '  echo [!] Khong khoi chay duoc PowerShell tren may nay.',
     '  pause',
@@ -512,19 +589,20 @@ function Find-Or-Install-Obs {
   )
   foreach ($exe in $existingCandidates) {
     if (Test-Path -LiteralPath $exe) {
-      $isPortable = ($exe -eq $portableExe) -or (Test-Path -LiteralPath (Join-Path (Split-Path (Split-Path (Split-Path $exe))) 'portable_mode.txt'))
       $rootDir = Split-Path (Split-Path (Split-Path $exe))
-      $basicDir = if ($isPortable) {
-        Join-Path $rootDir 'config\\obs-studio\\basic'
+      $isPortable = ($exe -eq $portableExe) -or (Test-Path -LiteralPath (Join-Path $rootDir 'portable_mode.txt'))
+      $configRoot = if ($isPortable) {
+        Join-Path $rootDir 'config\\obs-studio'
       } else {
-        Join-Path $env:APPDATA 'obs-studio\\basic'
+        Join-Path $env:APPDATA 'obs-studio'
       }
+      $basicDir = Join-Path $configRoot 'basic'
       Write-Host "[OK] Tim thay OBS co san: $exe" -ForegroundColor Green
-      return @{ Exe = $exe; RootDir = $rootDir; BasicDir = $basicDir; IsPortable = $isPortable }
+      return @{ Exe = $exe; RootDir = $rootDir; ConfigRoot = $configRoot; BasicDir = $basicDir; IsPortable = $isPortable }
     }
   }
 
-  # 2. Chua co OBS -> Tai ban OBS Studio Portable chinh chu (khong can quyen Admin)
+  # 2. Chua co OBS -> Tai ban OBS Studio Portable x64 moi nhat chinh chu (khong can quyen Admin)
   Write-Host "[1/3] May chua co OBS. Dang lay link OBS Studio Portable chinh chu tu GitHub..." -ForegroundColor Cyan
   $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/obsproject/obs-studio/releases/latest' -Headers @{ 'User-Agent' = 'Nhip-Stream-Kit' }
   $asset = $rel.assets | Where-Object { $_.name -match 'Windows-(x64|64bit).*\\.zip$' -and $_.name -notmatch 'pdb|symbols' } | Select-Object -First 1
@@ -551,10 +629,35 @@ function Find-Or-Install-Obs {
   }
   Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
 
-  # Bat che do Portable
-  Set-Content -LiteralPath (Join-Path $portableDir 'portable_mode.txt') -Value 'portable' -Encoding ASCII
-  $basicDir = Join-Path $portableDir 'config\\obs-studio\\basic'
-  return @{ Exe = $portableExe; RootDir = $portableDir; BasicDir = $basicDir; IsPortable = $true }
+  # Tim obs64.exe (ke ca khi ban OBS tuong lai boc them 1 cap thu muc)
+  $foundExe = if (Test-Path -LiteralPath $portableExe) {
+    $portableExe
+  } else {
+    (Get-ChildItem -Path $portableDir -Filter 'obs64.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+  }
+  if (-not $foundExe) { throw 'Giai nen xong nhung khong tim thay obs64.exe.' }
+
+  $actualRoot = Split-Path (Split-Path (Split-Path $foundExe))
+  Set-Content -LiteralPath (Join-Path $actualRoot 'portable_mode.txt') -Value 'portable' -Encoding ASCII
+  $configRoot = Join-Path $actualRoot 'config\\obs-studio'
+  $basicDir = Join-Path $configRoot 'basic'
+  return @{ Exe = $foundExe; RootDir = $actualRoot; ConfigRoot = $configRoot; BasicDir = $basicDir; IsPortable = $true }
+}
+
+function Ensure-Skip-FirstRun-Wizard([string]$configRoot, [string]$profileName, [string]$profileDir, [string]$collectionName, [string]$collectionFile) {
+  New-Item -ItemType Directory -Force -Path $configRoot | Out-Null
+  $nl = [Environment]::NewLine
+  $initBody = "[General]$($nl)FirstRun=true$($nl)"
+  if ($profileName -and $collectionName) {
+    $initBody += "$($nl)[Basic]$($nl)Profile=$profileName$($nl)ProfileDir=$profileDir$($nl)SceneCollection=$collectionName$($nl)SceneCollectionFile=$collectionFile$($nl)"
+  }
+  # OBS 31-33 doc user.ini; OBS <= 30 doc global.ini -> ghi ca 2 neu chua ton tai de tat Auto-Config Wizard lan dau
+  foreach ($iniName in @('user.ini', 'global.ini')) {
+    $p = Join-Path $configRoot $iniName
+    if (-not (Test-Path -LiteralPath $p)) {
+      [IO.File]::WriteAllText($p, $initBody, [Text.UTF8Encoding]::new($false))
+    }
+  }
 }
 
 function Write-Cleanup-Script {
@@ -599,6 +702,9 @@ Write-Host '   NHIP - SETUP OBS NHANH CHO TIEM NET' -ForegroundColor Cyan
 Write-Host '   Ho so: ${files.profileDisplayName}' -ForegroundColor Cyan
 Write-Host '==================================================' -ForegroundColor Cyan
 
+# Dong OBS dang chay (neu co) de ghi cau hinh khong bi OBS ghi de nguoc lai
+Get-Process -Name 'obs64' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
 $obs = Find-Or-Install-Obs
 $profileDir = Join-Path $obs.BasicDir 'profiles\\${files.profileSlug}'
 $scenesDir = Join-Path $obs.BasicDir 'scenes'
@@ -630,6 +736,8 @@ try {
   }
 } catch {}
 
+Ensure-Skip-FirstRun-Wizard $obs.ConfigRoot '${files.profileDisplayName}' '${files.profileSlug}' '${files.collectionDisplayName}' '${files.collectionSlug}'
+
 Write-Host "[OK] Da ghi Profile '${files.profileDisplayName}' va Scene '${files.collectionDisplayName}'" -ForegroundColor Green
 Write-Cleanup-Script
 
@@ -641,7 +749,7 @@ Write-Host '[OK] Dang mo OBS Studio...' -ForegroundColor Green
 Start-Process -FilePath $obs.Exe -WorkingDirectory $obsWorkDir -ArgumentList $argsList
 
 Write-Host ''
-Write-Host 'XONG! Vao OBS -> Settings -> Stream -> Dan Stream Key roi kiem tra Mic/Cam la len song.' -ForegroundColor Green
+Write-Host 'XONG! OBS da mo san Profile, Scene, Loc on Mic & Overlay. Dan Stream Key la len song.' -ForegroundColor Green
 Start-Sleep -Seconds 3
 `;
 
@@ -770,6 +878,8 @@ Write-Host '   NHIP - BUNG GOI BACKUP OBS CA NHAN' -ForegroundColor Cyan
 Write-Host '   Goi: ${safeLabel}' -ForegroundColor Cyan
 Write-Host '==================================================' -ForegroundColor Cyan
 
+Get-Process -Name 'obs64' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
 $scriptDir = $env:NHIP_DIR
 $backupZip = Join-Path $scriptDir 'backup-obs.zip'
 if (-not (Test-Path -LiteralPath $backupZip)) {
@@ -811,6 +921,7 @@ if ($rootJsons.Count -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $srcBasi
 }
 
 Remove-Item -LiteralPath $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
+Ensure-Skip-FirstRun-Wizard $obs.ConfigRoot '' '' '' ''
 Write-Cleanup-Script
 
 $obsWorkDir = Split-Path $obs.Exe

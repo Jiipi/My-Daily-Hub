@@ -71,18 +71,29 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
     expect(ytFiles.basicIni).toContain('BaseCY=1080');
     expect(ytFiles.basicIni).toContain('VBitrate=6500');
     expect(ytFiles.basicIni).toContain('StreamEncoder=nvenc');
+    expect(ytFiles.basicIni).toContain('NVENCPreset2=p5');
+    expect(ytFiles.basicIni).toContain('Preset=veryfast');
+    expect(ytFiles.basicIni).toContain('StreamAudioEncoder=aac');
+    expect(ytFiles.basicIni).toContain('UseAdvanced=true');
     expect(JSON.parse(ytFiles.serviceJson).settings.key).toBe('');
 
     const ytScene = JSON.parse(ytFiles.sceneCollectionJson) as {
-      sources: Array<{ id: string; name: string; filters?: Array<{ id: string }>; settings?: { url?: string } }>;
+      DesktopAudioDevice1?: { volume: number; mixers: number };
+      AuxAudioDevice1?: { mixers: number; filters?: Array<{ id: string; versioned_id: string }> };
+      sources: Array<{ id: string; name: string; settings?: { url?: string } }>;
     };
-    const mic = ytScene.sources.find((s) => s.id === 'wasapi_input_capture');
-    expect(mic?.filters?.map((f) => f.id)).toEqual([
+    expect(ytScene.DesktopAudioDevice1?.volume).toBe(0.25);
+    expect(ytScene.DesktopAudioDevice1?.mixers).toBe(255);
+    expect(ytScene.AuxAudioDevice1?.mixers).toBe(255);
+    expect(ytScene.AuxAudioDevice1?.filters?.map((f) => f.versioned_id)).toEqual([
       'noise_suppress_filter_v2',
       'noise_gate_filter',
       'compressor_filter',
       'limiter_filter'
     ]);
+    expect(ytScene.AuxAudioDevice1?.filters?.[0]?.id).toBe('noise_suppress_filter');
+    // Đảm bảo không bị nhân đôi mic/game audio trong sources gây vọng tiếng
+    expect(ytScene.sources.some((s) => s.id === 'wasapi_input_capture' || s.id === 'wasapi_output_capture')).toBe(false);
     const browserSource = ytScene.sources.find((s) => s.id === 'browser_source');
     expect(browserSource?.settings?.url).toBe('https://streamelements.com/overlay/test-alert');
 
@@ -109,6 +120,8 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
     expect(setupBat).toContain('###NHIP_PS1_START###');
     expect(setupBat).toContain('Find-Or-Install-Obs');
     expect(setupBat).toContain('Win32_VideoController');
+    expect(setupBat).toContain('Ensure-Skip-FirstRun-Wizard');
+    expect(setupBat).toContain('FirstRun=true');
     expect(setupBat).toContain('DON-DEP-KHI-VE.bat');
 
     const cleanupBat = buildCleanupBat();
