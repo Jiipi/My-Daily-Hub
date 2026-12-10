@@ -338,7 +338,7 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
   });
 
   it('recommends optimal OBS config from GPU, CPU, screen and measured upload speed', () => {
-    // 1. Strong net-cafe PC (RTX 3060 + 25 Mbps) -> NVENC 1080p60 6500 kbps on YouTube
+    // 1. Strong net-cafe PC (RTX 3060 + 25 Mbps) -> NVENC HEVC 1080p60 6500 kbps + Audio 192 + Lanczos on YouTube
     const rtx = recommendStreamConfig(
       {
         gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)',
@@ -352,12 +352,15 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
       'youtube'
     );
     expect(rtx.gpu.displayName).toBe('NVIDIA GeForce RTX 3060');
-    expect(rtx.encoder).toBe('nvenc');
+    expect(rtx.encoder).toBe('nvenc_hevc');
     expect(rtx.resolution).toBe('1080p');
     expect(rtx.fps).toBe(60);
     expect(rtx.videoBitrateKbps).toBe(6500);
+    expect(rtx.audioBitrateKbps).toBe(192);
+    expect(rtx.scaleFilter).toBe('lanczos');
+    expect(rtx.overlayFps).toBe(60);
 
-    // 2. Strong PC but slow upload (6 Mbps) -> capped cleanly to 720p60 & ~3900 kbps
+    // 2. Strong PC (RTX 4060) but slow upload (6 Mbps) -> capped cleanly to 720p60 & ~3900 kbps
     const slowNet = recommendStreamConfig(
       {
         gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11, D3D11)',
@@ -370,7 +373,8 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
       },
       'youtube'
     );
-    expect(slowNet.encoder).toBe('nvenc');
+    expect(slowNet.encoder).toBe('nvenc_av1');
+    expect(slowNet.encoderQuality).toBe('quality');
     expect(slowNet.resolution).toBe('720p');
     expect(slowNet.fps).toBe(60);
     expect(slowNet.videoBitrateKbps).toBeLessThanOrEqual(4000);
@@ -391,11 +395,12 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
       'facebook'
     );
     expect(oldRec.encoder).toBe('x264');
+    expect(oldRec.encoderQuality).toBe('performance');
     expect(oldRec.resolution).toBe('720p');
     expect(oldRec.fps).toBe(30);
     expect(oldRec.warnings.length).toBeGreaterThan(0);
 
-    // 4. AMD Radeon + 12 cores + 9 Mbps on TikTok 9:16 -> x264 1080p60 4500 kbps
+    // 4. AMD Radeon RX 6600 + 9 Mbps on TikTok 9:16 -> AMD AMF hardware encoder 1080p60 4500 kbps
     const amdTikTok = recommendStreamConfig(
       {
         gpuRaw: 'ANGLE (AMD, AMD Radeon RX 6600 Direct3D11)',
@@ -408,41 +413,64 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
       },
       'tiktok'
     );
-    expect(amdTikTok.encoder).toBe('x264');
+    expect(amdTikTok.encoder).toBe('amd');
+    expect(amdTikTok.encoderQuality).toBe('quality');
     expect(amdTikTok.resolution).toBe('1080p');
     expect(amdTikTok.fps).toBe(60);
     expect(amdTikTok.videoBitrateKbps).toBe(4500);
 
-    // 5. RTX 3060 + 2K monitor + 30 Mbps on YouTube -> 2K 1440p60 14000 kbps
-    const yt2k = recommendStreamConfig(
+    // 5. RTX 4070 + 4K monitor + 55 Mbps on YouTube -> AV1 + 4K60 + p6 + Lanczos + Audio 192 + Overlay 60
+    const yt4kRec = recommendStreamConfig(
       {
-        gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)',
-        cpuCores: 12,
+        gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11)',
+        cpuCores: 16,
         ramGb: 8,
-        screenWidth: 2560,
-        screenHeight: 1440,
-        uploadMbps: 30,
-        pingMs: 16
+        screenWidth: 3840,
+        screenHeight: 2160,
+        uploadMbps: 55,
+        pingMs: 12
       },
       'youtube'
     );
-    expect(yt2k.encoder).toBe('nvenc');
-    expect(yt2k.resolution).toBe('1440p');
-    expect(yt2k.fps).toBe(60);
-    expect(yt2k.videoBitrateKbps).toBe(14000);
+    expect(yt4kRec.encoder).toBe('nvenc_av1');
+    expect(yt4kRec.encoderQuality).toBe('quality');
+    expect(yt4kRec.scaleFilter).toBe('lanczos');
+    expect(yt4kRec.resolution).toBe('2160p');
+    expect(yt4kRec.fps).toBe(60);
+    expect(yt4kRec.videoBitrateKbps).toBe(28000);
+    expect(yt4kRec.audioBitrateKbps).toBe(192);
+    expect(yt4kRec.overlayFps).toBe(60);
 
-    // 6. Generate 4K 2160p60 OBS config -> 3840x2160 & 28000 kbps
+    // 6. Generate 4K 2160p60 AV1 OBS config + verify Lanczos, p6, ProcessPriority & FB H.264 guard
     const yt4k = generateObsConfigFiles({
       ...DEFAULT_STREAM_KIT_CONFIG,
       activePlatform: 'youtube',
-      encoder: 'nvenc',
+      encoder: 'nvenc_av1',
+      encoderQuality: 'quality',
+      scaleFilter: 'lanczos',
+      overlayFps: 60,
+      highPriority: true,
       resolution: '2160p',
       fps: 60,
       videoBitrateKbps: 28000,
+      audioBitrateKbps: 192,
       updatedAt: new Date().toISOString()
     });
     expect(yt4k.basicIni).toContain('BaseCX=3840');
     expect(yt4k.basicIni).toContain('BaseCY=2160');
+    expect(yt4k.basicIni).toContain('ScaleType=lanczos');
+    expect(yt4k.basicIni).toContain('StreamEncoder=nvenc_av1');
+    expect(yt4k.basicIni).toContain('NVENCPreset2=p6');
+    expect(yt4k.basicIni).toContain('ABitrate=192');
     expect(yt4k.basicIni).toContain('VBitrate=28000');
+
+    // Facebook forces AV1 back to H.264 NVENC safely
+    const fbGuard = generateObsConfigFiles({
+      ...DEFAULT_STREAM_KIT_CONFIG,
+      activePlatform: 'facebook',
+      encoder: 'nvenc_av1',
+      updatedAt: new Date().toISOString()
+    });
+    expect(fbGuard.basicIni).toContain('StreamEncoder=nvenc\r\n');
   });
 });

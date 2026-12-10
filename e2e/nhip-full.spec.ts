@@ -673,7 +673,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
 
     await page.getByRole('tab', { name: 'Dựng máy nhanh' }).click();
     await expect(page.getByText('Hoặc bung gói Backup OBS cá nhân của bạn')).toBeVisible();
-    await expect(page.getByText('1 Overlay đang bật')).toBeVisible();
+    await expect(page.getByText(/1 Overlay \(/)).toBeVisible();
 
     // Dọn gói backup E2E
     await page.getByRole('tab', { name: /Kho Backup/i }).click();

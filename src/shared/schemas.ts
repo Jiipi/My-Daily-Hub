@@ -627,7 +627,9 @@ export const SavedLinkListNameSchema = v.object({
 // ─── Trạm Stream Tiệm Net (OBS Portable Setup & Backup) ─────────────────────
 export const StreamPlatformSchema = v.picklist(['youtube', 'facebook', 'tiktok']);
 export const StreamBackupPlatformSchema = v.picklist(['youtube', 'facebook', 'tiktok', 'all']);
-export const StreamEncoderSchema = v.picklist(['nvenc', 'x264']);
+export const StreamEncoderSchema = v.picklist(['nvenc', 'nvenc_hevc', 'nvenc_av1', 'amd', 'x264']);
+export const StreamEncoderQualitySchema = v.picklist(['performance', 'balanced', 'quality']);
+export const StreamScaleFilterSchema = v.picklist(['bicubic', 'lanczos']);
 export const StreamResolutionSchema = v.picklist(['720p', '1080p', '1440p', '2160p']);
 export const StreamOverlayKindSchema = v.picklist(['alert', 'chat', 'donate', 'custom']);
 
@@ -678,6 +680,10 @@ export const StreamKitConfigSchema = v.object({
   fps: v.picklist([30, 60]),
   videoBitrateKbps: v.pipe(v.number(), v.integer(), v.minValue(1500), v.maxValue(35000)),
   audioBitrateKbps: v.picklist([128, 160, 192]),
+  encoderQuality: v.optional(StreamEncoderQualitySchema, 'balanced'),
+  scaleFilter: v.optional(StreamScaleFilterSchema, 'bicubic'),
+  overlayFps: v.optional(v.picklist([30, 60]), 30),
+  highPriority: v.optional(v.boolean(), true),
   customRtmpServer: v.optional(SafeRtmpServerSchema, ''),
   micFilters: v.object({
     rnnoise: v.boolean(),

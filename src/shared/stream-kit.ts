@@ -65,16 +65,41 @@ export const STREAM_PLATFORM_META: Record<
 
 export const STREAM_ENCODER_META: Record<
   StreamEncoder,
-  { label: string; description: string }
+  { label: string; shortLabel: string; youtubeOnly?: boolean; description: string }
 > = {
   nvenc: {
-    label: 'Card NVIDIA (NVENC)',
-    description: 'Khuyên dùng — đa số máy tiệm net dùng GTX/RTX, stream mượt không tụt FPS game.'
+    label: 'NVIDIA NVENC (H.264)',
+    shortLabel: 'NVENC H.264',
+    description: 'Tương thích mọi nền tảng (YouTube, Facebook, TikTok), stream mượt không tụt FPS game.'
+  },
+  nvenc_hevc: {
+    label: 'NVIDIA NVENC HEVC (H.265)',
+    shortLabel: 'NVENC HEVC',
+    youtubeOnly: true,
+    description: 'Chỉ YouTube · GTX 16xx / RTX 20–50xx — nét hơn H.264 khoảng 30% cùng mức bitrate.'
+  },
+  nvenc_av1: {
+    label: 'NVIDIA NVENC AV1',
+    shortLabel: 'NVENC AV1',
+    youtubeOnly: true,
+    description: 'Chỉ YouTube · RTX 40xx / 50xx — chất lượng sắc nét nhất, tiết kiệm băng thông ~45%.'
+  },
+  amd: {
+    label: 'AMD AMF (H.264)',
+    shortLabel: 'AMD AMF',
+    description: 'Dành cho máy quán dùng card rời AMD Radeon RX, nhẹ hơn nhiều so với CPU x264.'
   },
   x264: {
     label: 'CPU (x264)',
-    description: 'Dự phòng nếu máy quán dùng card AMD hoặc không có card rời NVIDIA.'
+    shortLabel: 'CPU x264',
+    description: 'Dự phòng an toàn khi máy không có card rời hoặc dùng card đời quá cũ.'
   }
+};
+
+export const STREAM_QUALITY_LABELS: Record<'performance' | 'balanced' | 'quality', string> = {
+  performance: 'Nhẹ máy (p4 / superfast)',
+  balanced: 'Cân bằng (p5 / veryfast)',
+  quality: 'Chất lượng cao (p6 / faster)'
 };
 
 export const STREAM_OVERLAY_KIND_LABEL: Record<StreamOverlayKind, string> = {
@@ -135,6 +160,10 @@ export const DEFAULT_STREAM_KIT_CONFIG: Omit<StreamKitConfig, 'updatedAt'> = {
   fps: 60,
   videoBitrateKbps: 6500,
   audioBitrateKbps: 160,
+  encoderQuality: 'balanced',
+  scaleFilter: 'bicubic',
+  overlayFps: 30,
+  highPriority: true,
   customRtmpServer: '',
   micFilters: {
     rnnoise: true,

@@ -42,7 +42,8 @@ import {
   STREAM_CHECKLIST_ITEMS,
   STREAM_ENCODER_META,
   STREAM_OVERLAY_KIND_LABEL,
-  STREAM_PLATFORM_META
+  STREAM_PLATFORM_META,
+  STREAM_QUALITY_LABELS
 } from '../../../shared/stream-kit';
 import {
   recommendStreamConfig,
@@ -52,11 +53,13 @@ import {
 import type {
   StreamBackupPlatform,
   StreamEncoder,
+  StreamEncoderQuality,
   StreamKitConfig,
   StreamOverlayItem,
   StreamOverlayKind,
   StreamPlatform,
-  StreamResolution
+  StreamResolution,
+  StreamScaleFilter
 } from '../../../shared/types';
 import { runStreamMachineProbe, type ProbeStage } from './probe-machine';
 import {
@@ -113,6 +116,11 @@ export function StreamPage() {
   const [quickResolution, setQuickResolution] = useState<StreamResolution>(config.resolution);
   const [quickFps, setQuickFps] = useState<30 | 60>(config.fps);
   const [quickBitrate, setQuickBitrate] = useState<number>(config.videoBitrateKbps);
+  const [quickAudioBitrate, setQuickAudioBitrate] = useState<128 | 160 | 192>(config.audioBitrateKbps);
+  const [quickQuality, setQuickQuality] = useState<StreamEncoderQuality>(config.encoderQuality);
+  const [quickScaleFilter, setQuickScaleFilter] = useState<StreamScaleFilter>(config.scaleFilter);
+  const [quickOverlayFps, setQuickOverlayFps] = useState<30 | 60>(config.overlayFps);
+  const [quickHighPriority, setQuickHighPriority] = useState<boolean>(config.highPriority);
   const quickHydratedRef = useRef(false);
 
   // Full editable draft for Customize tab
@@ -161,21 +169,32 @@ export function StreamPage() {
     setQuickResolution(rec.resolution);
     setQuickFps(rec.fps);
     setQuickBitrate(rec.videoBitrateKbps);
+    setQuickAudioBitrate(rec.audioBitrateKbps);
+    setQuickQuality(rec.encoderQuality);
+    setQuickScaleFilter(rec.scaleFilter);
+    setQuickOverlayFps(rec.overlayFps);
+    setQuickHighPriority(rec.highPriority);
+    const encLabel = STREAM_ENCODER_META[rec.encoder].shortLabel;
     if (downloadNow) {
       const qs = new URLSearchParams({
         platform: rec.platform,
         encoder: rec.encoder,
         resolution: rec.resolution,
         fps: String(rec.fps),
-        bitrate: String(rec.videoBitrateKbps)
+        bitrate: String(rec.videoBitrateKbps),
+        audioBitrate: String(rec.audioBitrateKbps),
+        quality: rec.encoderQuality,
+        scale: rec.scaleFilter,
+        overlayFps: String(rec.overlayFps),
+        highPriority: rec.highPriority ? '1' : '0'
       }).toString();
       triggerStreamDownload(`/api/stream/download/setup-bat?${qs}`);
       toast.success(
-        `Đã áp dụng (${rec.encoder === 'nvenc' ? 'NVENC' : 'x264'} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps) và tải file Setup OBS (.bat).`
+        `Đã áp dụng (${encLabel} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps) và tải file Setup OBS (.bat).`
       );
     } else {
       toast.success(
-        `Đã áp dụng cấu hình đề xuất: ${rec.encoder === 'nvenc' ? 'NVIDIA NVENC' : 'CPU x264'} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps.`
+        `Đã áp dụng cấu hình đề xuất: ${encLabel} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps · Audio ${rec.audioBitrateKbps} kbps.`
       );
     }
   };
@@ -195,6 +214,11 @@ export function StreamPage() {
       setQuickResolution(config.resolution);
       setQuickFps(config.fps);
       setQuickBitrate(config.videoBitrateKbps);
+      setQuickAudioBitrate(config.audioBitrateKbps);
+      setQuickQuality(config.encoderQuality);
+      setQuickScaleFilter(config.scaleFilter);
+      setQuickOverlayFps(config.overlayFps);
+      setQuickHighPriority(config.highPriority);
     }
     const hadUnsavedEdits =
       draftHydrated && prevSavedJsonRef.current !== '' && JSON.stringify(draft) !== prevSavedJsonRef.current;
@@ -223,12 +247,18 @@ export function StreamPage() {
     setQuickResolution(meta.defaultResolution);
     setQuickFps(meta.defaultFps);
     setQuickBitrate(recommendedBitrateFor(platform, meta.defaultResolution, meta.defaultFps));
+    if (platform !== 'youtube' && (quickEncoder === 'nvenc_hevc' || quickEncoder === 'nvenc_av1')) {
+      setQuickEncoder('nvenc');
+    }
   };
 
   const selectQuickQuality = (resolution: StreamResolution, fps: 30 | 60) => {
     setQuickResolution(resolution);
     setQuickFps(fps);
     setQuickBitrate(recommendedBitrateFor(quickPlatform, resolution, fps));
+    if (resolution === '1440p' || resolution === '2160p') {
+      setQuickScaleFilter('lanczos');
+    }
   };
 
   const quickQueryString = useMemo(() => {
@@ -237,10 +267,31 @@ export function StreamPage() {
       encoder: quickEncoder,
       resolution: quickResolution,
       fps: String(quickFps),
-      bitrate: String(quickBitrate)
+      bitrate: String(quickBitrate),
+      audioBitrate: String(quickAudioBitrate),
+      quality: quickQuality,
+      scale: quickScaleFilter,
+      overlayFps: String(quickOverlayFps),
+      highPriority: quickHighPriority ? '1' : '0'
     });
     return params.toString();
-  }, [quickPlatform, quickEncoder, quickResolution, quickFps, quickBitrate]);
+  }, [
+    quickPlatform,
+    quickEncoder,
+    quickResolution,
+    quickFps,
+    quickBitrate,
+    quickAudioBitrate,
+    quickQuality,
+    quickScaleFilter,
+    quickOverlayFps,
+    quickHighPriority
+  ]);
+
+  const quickEncodersForPlatform: StreamEncoder[] =
+    quickPlatform === 'youtube'
+      ? ['nvenc', 'nvenc_hevc', 'nvenc_av1', 'amd', 'x264']
+      : ['nvenc', 'amd', 'x264'];
 
   const quickDims = getCanvasDimensions(quickPlatform, quickResolution);
   const quickMeta = STREAM_PLATFORM_META[quickPlatform];
@@ -297,6 +348,11 @@ export function StreamPage() {
         setQuickResolution(res.config.resolution);
         setQuickFps(res.config.fps);
         setQuickBitrate(res.config.videoBitrateKbps);
+        setQuickAudioBitrate(res.config.audioBitrateKbps);
+        setQuickQuality(res.config.encoderQuality);
+        setQuickScaleFilter(res.config.scaleFilter);
+        setQuickOverlayFps(res.config.overlayFps);
+        setQuickHighPriority(res.config.highPriority);
       }
     });
   };
@@ -491,8 +547,13 @@ export function StreamPage() {
 
                     <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1.5">
                       <p className="font-mono text-sm font-semibold tabular-nums text-ink">
-                        {recommendation.encoder === 'nvenc' ? 'NVIDIA NVENC' : 'CPU x264'} ·{' '}
+                        {STREAM_ENCODER_META[recommendation.encoder].shortLabel} ·{' '}
                         {recommendation.resolution} {recommendation.fps} FPS · {recommendation.videoBitrateKbps} kbps
+                      </p>
+                      <p className="font-mono text-[11px] tabular-nums text-ink-muted">
+                        Audio {recommendation.audioBitrateKbps} kbps ·{' '}
+                        {recommendation.scaleFilter === 'lanczos' ? 'Lanczos' : 'Bicubic'} ·{' '}
+                        {STREAM_QUALITY_LABELS[recommendation.encoderQuality]} · Overlay {recommendation.overlayFps} FPS
                       </p>
                       {recommendation.reasons.length > 0 && (
                         <ul className="space-y-0.5 text-xs text-ink-secondary">
@@ -563,21 +624,29 @@ export function StreamPage() {
                 <div className="space-y-3">
                   <div className="space-y-1.5">
                     <span className="text-xs font-medium text-ink-muted">Bộ mã hoá (Encoder)</span>
-                    <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Chọn Encoder">
-                      {(['nvenc', 'x264'] as const).map((enc) => (
+                    <div
+                      className={cn(
+                        'grid gap-1.5',
+                        quickEncodersForPlatform.length > 3 ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-3'
+                      )}
+                      role="group"
+                      aria-label="Chọn Encoder"
+                    >
+                      {quickEncodersForPlatform.map((enc) => (
                         <button
                           key={enc}
                           type="button"
                           aria-pressed={quickEncoder === enc}
+                          title={STREAM_ENCODER_META[enc].description}
                           onClick={() => setQuickEncoder(enc)}
                           className={cn(
-                            'min-h-10 cursor-pointer rounded-lg border px-2.5 text-xs font-medium transition-colors',
+                            'min-h-10 cursor-pointer rounded-lg border px-2 text-xs font-medium transition-colors',
                             quickEncoder === enc
                               ? 'border-accent bg-accent-soft text-accent-soft-fg'
                               : 'border-border bg-surface text-ink-secondary hover:text-ink'
                           )}
                         >
-                          {enc === 'nvenc' ? 'NVIDIA NVENC' : 'CPU x264'}
+                          {STREAM_ENCODER_META[enc].shortLabel}
                         </button>
                       ))}
                     </div>
@@ -636,6 +705,20 @@ export function StreamPage() {
                   </p>
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <Badge variant="outline" className="text-[11px]">
+                      {quickScaleFilter === 'lanczos' ? 'Lanczos (sắc nét)' : 'Bicubic'}
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px]">
+                      Audio {quickAudioBitrate} kbps
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px]">
+                      {quickQuality === 'quality' ? 'Preset cao (p6)' : quickQuality === 'performance' ? 'Preset nhẹ (p4)' : 'Preset cân bằng (p5)'}
+                    </Badge>
+                    {quickHighPriority && (
+                      <Badge variant="outline" className="text-[11px]">
+                        Ưu tiên OBS cao
+                      </Badge>
+                    )}
+                    <Badge variant="outline" className="text-[11px]">
                       <Mic className="mr-1 size-3" aria-hidden="true" />
                       {activeMicFilterCount}/4 bộ lọc khử ồn quán net
                     </Badge>
@@ -644,7 +727,7 @@ export function StreamPage() {
                       {activeSceneCount} Scene dựng sẵn
                     </Badge>
                     <Badge variant="outline" className="text-[11px]">
-                      {enabledOverlayCount} Overlay đang bật
+                      {enabledOverlayCount} Overlay ({quickOverlayFps} FPS)
                     </Badge>
                   </div>
                 </div>
@@ -888,6 +971,9 @@ export function StreamPage() {
                       className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
                     >
                       <option value="nvenc">{STREAM_ENCODER_META.nvenc.label}</option>
+                      <option value="nvenc_hevc">{STREAM_ENCODER_META.nvenc_hevc.label}</option>
+                      <option value="nvenc_av1">{STREAM_ENCODER_META.nvenc_av1.label}</option>
+                      <option value="amd">{STREAM_ENCODER_META.amd.label}</option>
                       <option value="x264">{STREAM_ENCODER_META.x264.label}</option>
                     </select>
                   </div>
@@ -969,6 +1055,73 @@ export function StreamPage() {
                       <option value="160">160 kbps (Chuẩn)</option>
                       <option value="192">192 kbps (Nhạc / giọng rõ)</option>
                     </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="st-quality">Mức Preset chất lượng Encoder</Label>
+                    <select
+                      id="st-quality"
+                      value={draft.encoderQuality}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          encoderQuality: e.target.value as StreamEncoderQuality
+                        }))
+                      }
+                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                    >
+                      <option value="performance">{STREAM_QUALITY_LABELS.performance}</option>
+                      <option value="balanced">{STREAM_QUALITY_LABELS.balanced}</option>
+                      <option value="quality">{STREAM_QUALITY_LABELS.quality}</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="st-scale">Bộ lọc thu phóng (Downscale)</Label>
+                    <select
+                      id="st-scale"
+                      value={draft.scaleFilter}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          scaleFilter: e.target.value as StreamScaleFilter
+                        }))
+                      }
+                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                    >
+                      <option value="bicubic">Bicubic (16 mẫu — nhẹ)</option>
+                      <option value="lanczos">Lanczos (36 mẫu — sắc nét cho máy mạnh)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="st-ov-fps">FPS cho Browser Overlay</Label>
+                    <select
+                      id="st-ov-fps"
+                      value={String(draft.overlayFps)}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          overlayFps: (e.target.value === '60' ? 60 : 30) as 30 | 60
+                        }))
+                      }
+                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                    >
+                      <option value="30">30 FPS (Tiết kiệm CPU)</option>
+                      <option value="60">60 FPS (Alert mượt cho máy mạnh)</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-end">
+                    <label className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border px-3 text-sm text-ink">
+                      <span>Ưu tiên tiến trình OBS (AboveNormal)</span>
+                      <Switch
+                        checked={draft.highPriority}
+                        onCheckedChange={(checked) =>
+                          setDraft((prev) => ({ ...prev, highPriority: checked }))
+                        }
+                      />
+                    </label>
                   </div>
                 </div>
 

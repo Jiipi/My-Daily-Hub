@@ -8,10 +8,12 @@ import {
 } from '../../shared/stream-kit';
 import {
   StreamBackupPlatformSchema,
+  StreamEncoderQualitySchema,
   StreamEncoderSchema,
   StreamKitConfigSchema,
   StreamPlatformSchema,
   StreamResolutionSchema,
+  StreamScaleFilterSchema,
   UpdateStreamBackupSchema
 } from '../../shared/schemas';
 import type {
@@ -135,6 +137,19 @@ function applyQueryOverrides(
   } else if (p.success || res.success || query.fps) {
     next.videoBitrateKbps = recommendedBitrateFor(next.activePlatform, next.resolution, next.fps);
   }
+  if (query.audioBitrate === '128' || query.audioBitrate === '160' || query.audioBitrate === '192') {
+    next.audioBitrateKbps = Number(query.audioBitrate) as 128 | 160 | 192;
+  }
+  const qual = v.safeParse(StreamEncoderQualitySchema, query.quality);
+  if (qual.success) next.encoderQuality = qual.output;
+  const scale = v.safeParse(StreamScaleFilterSchema, query.scale);
+  if (scale.success) next.scaleFilter = scale.output;
+  if (query.overlayFps === '30' || query.overlayFps === '60') {
+    next.overlayFps = Number(query.overlayFps) as 30 | 60;
+  }
+  if (query.highPriority === '0' || query.highPriority === '1') {
+    next.highPriority = query.highPriority === '1';
+  }
   return next;
 }
 
@@ -193,7 +208,12 @@ streamKitRoutes.get('/stream/download/setup-bat', async (c) => {
     encoder: c.req.query('encoder'),
     resolution: c.req.query('resolution'),
     fps: c.req.query('fps'),
-    bitrate: c.req.query('bitrate')
+    bitrate: c.req.query('bitrate'),
+    audioBitrate: c.req.query('audioBitrate'),
+    quality: c.req.query('quality'),
+    scale: c.req.query('scale'),
+    overlayFps: c.req.query('overlayFps'),
+    highPriority: c.req.query('highPriority')
   });
   const bat = buildAutoSetupBat(effective);
   const filename = `nhip-setup-obs-${effective.activePlatform}-${effective.resolution}${effective.fps}.bat`;
@@ -214,7 +234,12 @@ streamKitRoutes.get('/stream/download/config-zip', async (c) => {
     encoder: c.req.query('encoder'),
     resolution: c.req.query('resolution'),
     fps: c.req.query('fps'),
-    bitrate: c.req.query('bitrate')
+    bitrate: c.req.query('bitrate'),
+    audioBitrate: c.req.query('audioBitrate'),
+    quality: c.req.query('quality'),
+    scale: c.req.query('scale'),
+    overlayFps: c.req.query('overlayFps'),
+    highPriority: c.req.query('highPriority')
   });
   const zip = buildConfigZip(effective);
   const filename = `nhip-obs-config-${effective.activePlatform}-${effective.resolution}${effective.fps}.zip`;

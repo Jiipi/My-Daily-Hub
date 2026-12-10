@@ -126,6 +126,34 @@ function buildMicFilters(config: StreamKitConfig): Array<Record<string, unknown>
   return filters;
 }
 
+function resolveEffectiveEncoder(
+  encoder: StreamKitConfig['encoder'],
+  platform: StreamPlatform
+): {
+  simpleEncoder: 'nvenc' | 'nvenc_hevc' | 'nvenc_av1' | 'amd' | 'x264';
+  advEncoder: string;
+} {
+  // Facebook & TikTok chỉ hỗ trợ H.264 — tự chuẩn hoá HEVC/AV1 về NVENC H.264
+  const normalized =
+    platform !== 'youtube' && (encoder === 'nvenc_hevc' || encoder === 'nvenc_av1')
+      ? 'nvenc'
+      : encoder;
+
+  if (normalized === 'nvenc_av1') {
+    return { simpleEncoder: 'nvenc_av1', advEncoder: 'obs_nvenc_av1_tex' };
+  }
+  if (normalized === 'nvenc_hevc') {
+    return { simpleEncoder: 'nvenc_hevc', advEncoder: 'obs_nvenc_hevc_tex' };
+  }
+  if (normalized === 'nvenc') {
+    return { simpleEncoder: 'nvenc', advEncoder: 'obs_nvenc_h264_tex' };
+  }
+  if (normalized === 'amd') {
+    return { simpleEncoder: 'amd', advEncoder: 'h264_texture_amf' };
+  }
+  return { simpleEncoder: 'x264', advEncoder: 'obs_x264' };
+}
+
 export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFiles {
   const pSlug = platformSlug(config.activePlatform);
   const profileSlug = `Nhip_${pSlug}`;
@@ -136,9 +164,13 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
   const isVertical = config.activePlatform === 'tiktok';
   const meta = STREAM_PLATFORM_META[config.activePlatform];
 
-  // Khớp chính xác hằng SIMPLE_ENCODER_NVENC ("nvenc") / SIMPLE_ENCODER_X264 ("x264") trong OBS Studio 28-33
-  const simpleEncoder = config.encoder === 'nvenc' ? 'nvenc' : 'x264';
-  const advEncoder = config.encoder === 'nvenc' ? 'obs_nvenc_h264_tex' : 'obs_x264';
+  // Khớp chính xác hằng SIMPLE_ENCODER_* trong frontend/widgets/OBSBasic.hpp (OBS 28–33)
+  const { simpleEncoder, advEncoder } = resolveEffectiveEncoder(config.encoder, config.activePlatform);
+  const quality = config.encoderQuality ?? 'balanced';
+  const scaleType = config.scaleFilter === 'lanczos' ? 'lanczos' : 'bicubic';
+  const nvencPreset2 = quality === 'quality' ? 'p6' : quality === 'performance' ? 'p4' : 'p5';
+  const x264Preset = quality === 'quality' ? 'faster' : quality === 'performance' ? 'superfast' : 'veryfast';
+  const amdPreset = quality === 'quality' ? 'quality' : quality === 'performance' ? 'speed' : 'balanced';
 
   const basicIni = toCrlf(
     [
@@ -152,7 +184,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       `OutputCY=${dims.outputHeight}`,
       'FPSType=0',
       `FPSCommon=${config.fps}`,
-      'ScaleType=bicubic',
+      `ScaleType=${scaleType}`,
       'ColorFormat=NV12',
       'ColorSpace=709',
       'ColorRange=Partial',
@@ -170,8 +202,9 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
       `StreamEncoder=${simpleEncoder}`,
       'StreamAudioEncoder=aac',
       'UseAdvanced=true',
-      'Preset=veryfast',
-      'NVENCPreset2=p5',
+      `Preset=${x264Preset}`,
+      `NVENCPreset2=${nvencPreset2}`,
+      `AMDPreset=${amdPreset}`,
       'RecQuality=Stream',
       'RecFormat2=mkv',
       '',
@@ -183,24 +216,35 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
     ].join('\n')
   );
 
+  const isNvencFamily = simpleEncoder === 'nvenc' || simpleEncoder === 'nvenc_hevc' || simpleEncoder === 'nvenc_av1';
   const streamEncoderJson = JSON.stringify(
-    config.encoder === 'nvenc'
+    isNvencFamily
       ? {
           bitrate: config.videoBitrateKbps,
           keyint_sec: 2,
-          preset: 'p5',
-          profile: 'high',
+          preset: nvencPreset2,
+          multipass: quality === 'performance' ? 'disabled' : 'qres',
+          profile: simpleEncoder === 'nvenc' ? 'high' : 'main',
           rate_control: 'CBR',
           lookahead: false,
-          psycho_aq: true
+          psycho_aq: true,
+          bf: 2
         }
-      : {
-          bitrate: config.videoBitrateKbps,
-          keyint_sec: 2,
-          preset: 'veryfast',
-          profile: 'high',
-          rate_control: 'CBR'
-        },
+      : simpleEncoder === 'amd'
+        ? {
+            bitrate: config.videoBitrateKbps,
+            keyint_sec: 2,
+            preset: amdPreset,
+            profile: 'high',
+            rate_control: 'CBR'
+          }
+        : {
+            bitrate: config.videoBitrateKbps,
+            keyint_sec: 2,
+            preset: x264Preset,
+            profile: 'high',
+            rate_control: 'CBR'
+          },
     null,
     2
   );
@@ -349,7 +393,8 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
     }
   });
 
-  // User overlays (Browser Sources)
+  // User overlays (Browser Sources — 60 FPS trên máy mạnh, 30 FPS trên máy thường)
+  const overlayFps = config.overlayFps === 60 ? 60 : 30;
   for (const ov of activeOverlays) {
     sources.push({
       id: 'browser_source',
@@ -362,7 +407,7 @@ export function generateObsConfigFiles(config: StreamKitConfig): GeneratedObsFil
         url: ov.url,
         width: ov.width,
         height: ov.height,
-        fps: 30,
+        fps: overlayFps,
         reroute_audio: false,
         shutdown: true,
         restart_when_active: false
@@ -644,14 +689,15 @@ function Find-Or-Install-Obs {
   return @{ Exe = $foundExe; RootDir = $actualRoot; ConfigRoot = $configRoot; BasicDir = $basicDir; IsPortable = $true }
 }
 
-function Ensure-Skip-FirstRun-Wizard([string]$configRoot, [string]$profileName, [string]$profileDir, [string]$collectionName, [string]$collectionFile) {
+function Ensure-Skip-FirstRun-Wizard([string]$configRoot, [string]$profileName, [string]$profileDir, [string]$collectionName, [string]$collectionFile, [bool]$highPriority = $true) {
   New-Item -ItemType Directory -Force -Path $configRoot | Out-Null
   $nl = [Environment]::NewLine
-  $initBody = "[General]$($nl)FirstRun=true$($nl)"
+  $prioLine = if ($highPriority) { "ProcessPriority=AboveNormal$nl" } else { "" }
+  $initBody = "[General]$($nl)FirstRun=true$($nl)$prioLine"
   if ($profileName -and $collectionName) {
     $initBody += "$($nl)[Basic]$($nl)Profile=$profileName$($nl)ProfileDir=$profileDir$($nl)SceneCollection=$collectionName$($nl)SceneCollectionFile=$collectionFile$($nl)"
   }
-  # OBS 31-33 doc user.ini; OBS <= 30 doc global.ini -> ghi ca 2 neu chua ton tai de tat Auto-Config Wizard lan dau
+  # OBS 31-33 doc user.ini & global.ini -> ghi ca 2 neu chua ton tai (tat Auto-Config Wizard + bat ProcessPriority=AboveNormal chong Rendering Lag)
   foreach ($iniName in @('user.ini', 'global.ini')) {
     $p = Join-Path $configRoot $iniName
     if (-not (Test-Path -LiteralPath $p)) {
@@ -721,22 +767,62 @@ Write-B64 (Join-Path $profileDir 'streamEncoder.json') '${b64Encoder}'
 Write-B64 (Join-Path $profileDir 'service.json') '${b64Service}'
 Write-B64 (Join-Path $scenesDir '${files.collectionSlug}.json') '${b64Scene}'
 
-# Lop bao ve kep: neu goi chon NVENC nhung may tiem net khong co card NVIDIA -> tu lui ve x264 tranh loi NVENC
+# Lop bao ve kep GPU: doi chieu card that cua Windows (Win32_VideoController) de tranh loi Encoder (AV1/HEVC/NVENC/AMD)
 try {
   $basicPath = Join-Path $profileDir 'basic.ini'
   $iniText = Get-Content -LiteralPath $basicPath -Raw -Encoding UTF8
-  if ($iniText -match 'StreamEncoder=nvenc') {
-    $gpus = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop | Select-Object -ExpandProperty Name)
-    $hasNvidia = ($gpus | Where-Object { $_ -match 'NVIDIA' }).Count -gt 0
-    if ($gpus.Count -gt 0 -and -not $hasNvidia) {
-      $iniText = $iniText -replace 'StreamEncoder=nvenc', 'StreamEncoder=x264' -replace 'Encoder=obs_nvenc_h264_tex', 'Encoder=obs_x264'
+  $gpus = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop | Select-Object -ExpandProperty Name)
+  if ($gpus.Count -gt 0) {
+    $gpuJoined = ($gpus -join ' | ')
+    $hasNvidia = $gpuJoined -match 'NVIDIA'
+    $hasRtx40Plus = $gpuJoined -match 'RTX\s*(4\d{3}|5\d{3})'
+    $hasModernNvenc = $gpuJoined -match '(RTX\s*(2\d{3}|3\d{3}|4\d{3}|5\d{3})|GTX\s*16\d{2})'
+    $hasAmd = $gpuJoined -match 'AMD|Radeon'
+    $changed = $false
+
+    if ($iniText -match 'StreamEncoder=nvenc_av1' -and -not $hasRtx40Plus) {
+      if ($hasModernNvenc) {
+        $iniText = $iniText -replace 'StreamEncoder=nvenc_av1', 'StreamEncoder=nvenc_hevc' -replace 'Encoder=obs_nvenc_av1_tex', 'Encoder=obs_nvenc_hevc_tex'
+        Write-Host '[!] Card khong phai RTX 40/50 -> tu chuyen tu AV1 sang NVENC HEVC.' -ForegroundColor Yellow
+        $changed = $true
+      } elseif ($hasNvidia) {
+        $iniText = $iniText -replace 'StreamEncoder=nvenc_av1', 'StreamEncoder=nvenc' -replace 'Encoder=obs_nvenc_av1_tex', 'Encoder=obs_nvenc_h264_tex'
+        Write-Host '[!] Card khong ho tro AV1 -> tu chuyen sang NVENC H.264.' -ForegroundColor Yellow
+        $changed = $true
+      }
+    }
+    if ($iniText -match 'StreamEncoder=nvenc_hevc' -and -not $hasModernNvenc -and $hasNvidia) {
+      $iniText = $iniText -replace 'StreamEncoder=nvenc_hevc', 'StreamEncoder=nvenc' -replace 'Encoder=obs_nvenc_hevc_tex', 'Encoder=obs_nvenc_h264_tex'
+      Write-Host '[!] Card NVIDIA doi cu -> tu chuyen tu HEVC sang NVENC H.264.' -ForegroundColor Yellow
+      $changed = $true
+    }
+    if ($iniText -match 'StreamEncoder=nvenc(_hevc|_av1)?' -and -not $hasNvidia) {
+      if ($hasAmd) {
+        $iniText = $iniText -replace 'StreamEncoder=nvenc(_hevc|_av1)?', 'StreamEncoder=amd' -replace 'Encoder=obs_nvenc_[a-z0-9_]+', 'Encoder=h264_texture_amf'
+        Write-Host '[!] May dung card AMD -> tu chuyen sang AMD AMF.' -ForegroundColor Yellow
+      } else {
+        $iniText = $iniText -replace 'StreamEncoder=nvenc(_hevc|_av1)?', 'StreamEncoder=x264' -replace 'Encoder=obs_nvenc_[a-z0-9_]+', 'Encoder=obs_x264'
+        Write-Host '[!] May khong co card NVIDIA -> tu chuyen sang CPU x264.' -ForegroundColor Yellow
+      }
+      $changed = $true
+    }
+    if ($iniText -match 'StreamEncoder=amd' -and -not $hasAmd) {
+      if ($hasNvidia) {
+        $iniText = $iniText -replace 'StreamEncoder=amd', 'StreamEncoder=nvenc' -replace 'Encoder=h264_texture_amf', 'Encoder=obs_nvenc_h264_tex'
+        Write-Host '[!] May dung card NVIDIA -> tu chuyen tu AMD AMF sang NVENC.' -ForegroundColor Yellow
+      } else {
+        $iniText = $iniText -replace 'StreamEncoder=amd', 'StreamEncoder=x264' -replace 'Encoder=h264_texture_amf', 'Encoder=obs_x264'
+        Write-Host '[!] May khong co card AMD -> tu chuyen sang CPU x264.' -ForegroundColor Yellow
+      }
+      $changed = $true
+    }
+    if ($changed) {
       [IO.File]::WriteAllText($basicPath, $iniText, [Text.UTF8Encoding]::new($false))
-      Write-Host '[!] May khong co card NVIDIA -> da tu chuyen Encoder sang CPU x264 de tranh loi NVENC.' -ForegroundColor Yellow
     }
   }
 } catch {}
 
-Ensure-Skip-FirstRun-Wizard $obs.ConfigRoot '${files.profileDisplayName}' '${files.profileSlug}' '${files.collectionDisplayName}' '${files.collectionSlug}'
+Ensure-Skip-FirstRun-Wizard $obs.ConfigRoot '${files.profileDisplayName}' '${files.profileSlug}' '${files.collectionDisplayName}' '${files.collectionSlug}' $${config.highPriority === false ? 'false' : 'true'}
 
 Write-Host "[OK] Da ghi Profile '${files.profileDisplayName}' va Scene '${files.collectionDisplayName}'" -ForegroundColor Green
 Write-Cleanup-Script

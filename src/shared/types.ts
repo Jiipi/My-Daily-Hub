@@ -763,7 +763,9 @@ export interface SavedLinkList {
 // ─── Trạm Stream Tiệm Net (OBS Portable Setup & Backup) ─────────────────────
 export type StreamPlatform = 'youtube' | 'facebook' | 'tiktok';
 export type StreamBackupPlatform = StreamPlatform | 'all';
-export type StreamEncoder = 'nvenc' | 'x264';
+export type StreamEncoder = 'nvenc' | 'nvenc_hevc' | 'nvenc_av1' | 'amd' | 'x264';
+export type StreamEncoderQuality = 'performance' | 'balanced' | 'quality';
+export type StreamScaleFilter = 'bicubic' | 'lanczos';
 export type StreamResolution = '720p' | '1080p' | '1440p' | '2160p';
 export type StreamOverlayKind = 'alert' | 'chat' | 'donate' | 'custom';
 
@@ -784,6 +786,10 @@ export interface StreamKitConfig {
   fps: 30 | 60;
   videoBitrateKbps: number;
   audioBitrateKbps: 128 | 160 | 192;
+  encoderQuality: StreamEncoderQuality;
+  scaleFilter: StreamScaleFilter;
+  overlayFps: 30 | 60;
+  highPriority: boolean;
   customRtmpServer: string;
   micFilters: {
     rnnoise: boolean;
