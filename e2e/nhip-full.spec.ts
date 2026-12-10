@@ -569,6 +569,19 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.getByRole('button', { name: 'Bỏ lọc' }).click();
     await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(2);
 
+    // 3b. Gắn thể loại 1 chạm trên thẻ + lọc theo thể loại & Chưa phân loại
+    await ytCard.getByRole('button', { name: /^Gắn thể loại cho:/ }).click();
+    await page.getByRole('group', { name: 'Gắn thể loại nhanh' }).getByRole('button', { name: 'Nhạc', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(ytCard.getByRole('button', { name: 'Nhạc', exact: true })).toBeVisible({ timeout: 8000 });
+    const categoryBar = page.getByRole('group', { name: 'Lọc theo thể loại' });
+    await categoryBar.getByRole('button', { name: /^Nhạc/ }).click();
+    await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(1);
+    await categoryBar.getByRole('button', { name: /^Chưa phân loại/ }).click();
+    await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(1);
+    await categoryBar.getByRole('button', { name: /^Chưa phân loại/ }).click();
+    await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(2);
+
     // 4. Xoá rồi Hoàn tác
     await ytCard.getByRole('button', { name: /^Tuỳ chọn:/ }).click();
     await page.getByRole('button', { name: 'Xoá', exact: true }).click();
@@ -582,7 +595,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expect(page.getByText('Bài này đã có trong Đã lưu.')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(2);
 
-    // 6. Chia sẻ từ app (PWA share target) → tab Link có sẵn link TikTok
+    // 6. Chia sẻ từ app (PWA share target) → tab Link có sẵn link TikTok + chọn nhanh thể loại Phim
     await page.goto(
       '/capture?share_title=Video+hay&share_text=' +
         encodeURIComponent('Xem nè https://www.tiktok.com/@e2e.user/video/7312345678901234567?_r=1')
@@ -590,12 +603,18 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     const linkField = page.getByLabel('Link YouTube, Facebook hoặc TikTok');
     await expect(linkField).toHaveValue(/tiktok\.com\/@e2e\.user\/video\/7312345678901234567/);
     await expect(page.getByText('Nhận ra: TikTok.')).toBeVisible();
+    await page.getByRole('button', { name: 'Phim', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Phim', exact: true })).toHaveAttribute('aria-pressed', 'true', {
+      timeout: 8000
+    });
     await page.getByRole('button', { name: 'Lưu vào Đã lưu' }).click();
     await expect(page.getByText(/^Đã lưu "/)).toBeVisible({ timeout: 25000 });
     await page.goto('/saved');
-    await expect(
-      page.locator('a[href="https://www.tiktok.com/@e2e.user/video/7312345678901234567"]')
-    ).toBeVisible();
+    const tiktokCard = page.locator('article', {
+      has: page.locator('a[href="https://www.tiktok.com/@e2e.user/video/7312345678901234567"]')
+    });
+    await expect(tiktokCard).toBeVisible();
+    await expect(tiktokCard.getByRole('button', { name: 'Phim', exact: true })).toBeVisible();
 
     // 7. Mobile 375: không tràn ngang, Axe AA
     await page.setViewportSize({ width: 375, height: 812 });

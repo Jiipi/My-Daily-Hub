@@ -183,7 +183,7 @@ export function useCreateSavedLinkList() {
   return useMutation({
     mutationFn: (name: string) => api.createSavedLinkList(name),
     onSuccess: (res) => setLists(queryClient, res.lists),
-    onError: (err) => toastError(err, 'Chưa tạo được danh sách.')
+    onError: (err) => toastError(err, 'Chưa tạo được thể loại.')
   });
 }
 
@@ -192,7 +192,7 @@ export function useRenameSavedLinkList() {
   return useMutation({
     mutationFn: (vars: { id: string; name: string }) => api.renameSavedLinkList(vars.id, vars.name),
     onSuccess: (res) => setLists(queryClient, res.lists),
-    onError: (err) => toastError(err, 'Chưa đổi được tên danh sách.')
+    onError: (err) => toastError(err, 'Chưa đổi được tên thể loại.')
   });
 }
 
@@ -209,9 +209,9 @@ export function useDeleteSavedLinkList() {
             }
           : old
       );
-      toast.success('Đã xoá danh sách. Các link bên trong vẫn được giữ.');
+      toast.success('Đã xoá thể loại. Các bài bên trong vẫn được giữ.');
     },
-    onError: (err) => toastError(err, 'Chưa xoá được danh sách.')
+    onError: (err) => toastError(err, 'Chưa xoá được thể loại.')
   });
 }
 

@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { SAVED_LINK_PLATFORM_LABEL } from '../../../shared/link-parse';
 import type { SavedLink, SavedLinkList } from '../../../shared/types';
+import { getUnusedSuggestedCategories } from './categories';
 import { PLATFORM_TONE, type SavedLinkEditSection } from './SavedLinkCard';
 import {
   useCreateSavedLinkList,
@@ -198,7 +199,7 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
           </label>
 
           <fieldset ref={listsRef} className="space-y-2">
-            <legend className="text-sm font-medium text-ink">Danh sách</legend>
+            <legend className="text-sm font-medium text-ink">Thể loại</legend>
             {lists.length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
                 {lists.map((list) => {
@@ -222,17 +223,39 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
                 })}
               </div>
             ) : (
-              <p className="text-xs text-ink-muted">Chưa có danh sách nào. Tạo một cái như "Nhạc chill" hay "Công thức nấu ăn".</p>
+              <p className="text-xs text-ink-muted">Chưa có thể loại nào. Chọn nhanh bên dưới hoặc tự đặt tên.</p>
+            )}
+            {getUnusedSuggestedCategories(lists).length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {getUnusedSuggestedCategories(lists).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    disabled={createList.isPending}
+                    onClick={() =>
+                      createList.mutate(name, {
+                        onSuccess: (res) => {
+                          setListIds((prev) => (prev.includes(res.list.id) ? prev : [...prev, res.list.id]));
+                        }
+                      })
+                    }
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border bg-surface px-2 text-xs font-medium text-ink-muted hover:border-accent hover:text-ink disabled:opacity-50"
+                  >
+                    <Plus className="size-3" aria-hidden="true" />
+                    {name}
+                  </button>
+                ))}
+              </div>
             )}
             <div className="flex gap-2">
               <Label htmlFor="saved-edit-new-list" className="sr-only">
-                Tên danh sách mới
+                Tên thể loại mới
               </Label>
               <Input
                 id="saved-edit-new-list"
                 value={newListName}
                 maxLength={40}
-                placeholder="Tên danh sách mới"
+                placeholder="Tên thể loại mới (VD: Nhạc, Phim…)"
                 onChange={(e) => setNewListName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
