@@ -137,7 +137,7 @@ phase3Routes.post('/memory/distill', async (c) => {
       return c.json(
         {
           error: 'LEARNED_RULES_LIMIT_EXCEEDED',
-          message: 'Đã đủ trần 20 quy tắc đang bật — hãy bỏ ghim hoặc tắt bớt trước khi chưng cất thêm.'
+          message: 'Đã đủ trần 20 quy tắc đang bật — hãy bỏ ghim hoặc tắt bớt trước khi tổng hợp thêm.'
         },
         409
       );

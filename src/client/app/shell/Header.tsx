@@ -3,6 +3,7 @@ import { Moon, Plus, Search, Sun } from 'lucide-react';
 import { findNavByPath } from '@/app/nav-config';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Button } from '@/components/ui/button';
+import { getCmdShortcutLabel } from '@/lib/platform';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { dayOfWeekVn } from '../../../shared/roadmap/logic';
 
@@ -18,6 +19,7 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
   const { resolvedTheme, toggleTheme } = useTheme();
   const activeNav = findNavByPath(location.pathname);
   const todayVn = useTodayVn();
+  const cmdShortcut = getCmdShortcutLabel();
   const dateLabel = `${WEEKDAY_VN[dayOfWeekVn(todayVn)]}, ${todayVn.slice(8, 10)}/${todayVn.slice(5, 7)}`;
 
   return (
@@ -43,13 +45,13 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
             variant="outline"
             size="sm"
             onClick={onOpenCommand}
-            aria-label="Mở bảng lệnh nhanh (Ctrl+K)"
+            aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
             className="h-9 px-2.5 text-ink-secondary"
           >
             <Search className="size-4" />
             <span className="hidden sm:inline text-xs">Tìm nhanh</span>
             <kbd className="hidden md:inline font-mono text-[10px] text-ink-muted bg-surface-2 border border-border rounded px-1.5 py-0.5 ml-1">
-              ⌘K
+              {cmdShortcut}
             </kbd>
           </Button>
 

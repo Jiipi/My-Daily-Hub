@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Droplets,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -22,9 +24,12 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import type { DaNangClimateMode, WardrobeCategory, WardrobeItem } from '../../../shared/types';
 import { AddWardrobeItemSheet } from './AddWardrobeItemSheet';
 import {
@@ -35,6 +40,7 @@ import {
   useDeleteWardrobeItem,
   useMarkItemCleanEarly,
   useSeedStarterWardrobe,
+  useUpdateWardrobeItem,
   useWardrobeItems
 } from './queries';
 
@@ -82,6 +88,7 @@ export function WardrobePage() {
   const { items, isLoading, isError, error, refetch } = useWardrobeItems();
   const seedMutation = useSeedStarterWardrobe();
   const markCleanMutation = useMarkItemCleanEarly();
+  const updateMutation = useUpdateWardrobeItem();
   const deleteMutation = useDeleteWardrobeItem();
 
   const [activeView, setActiveView] = useState<WardrobeView>(() => {
@@ -124,6 +131,61 @@ export function WardrobePage() {
   const [cleanOnly, setCleanOnly] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<WardrobeItem | null>(null);
+  const [editingItem, setEditingItem] = useState<WardrobeItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCategory, setEditCategory] = useState<WardrobeCategory>('top');
+  const [editColor, setEditColor] = useState('');
+  const [editMaterial, setEditMaterial] = useState('cotton');
+  const [editWaterSafe, setEditWaterSafe] = useState(false);
+  const [editHem, setEditHem] = useState<'high' | 'normal' | 'floor_drag'>('normal');
+  const [editModes, setEditModes] = useState<DaNangClimateMode[]>(['dry_warm']);
+
+  const openEditDialog = (item: WardrobeItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditCategory(item.category);
+    setEditColor(item.colorPrimary);
+    setEditMaterial(item.material);
+    setEditWaterSafe(item.waterSafe);
+    setEditHem(item.hemClearance);
+    setEditModes(item.climateModes.length > 0 ? item.climateModes : ['dry_warm']);
+  };
+
+  const toggleEditMode = (mode: DaNangClimateMode) => {
+    setEditModes((prev) =>
+      prev.includes(mode)
+        ? prev.length > 1
+          ? prev.filter((m) => m !== mode)
+          : prev
+        : [...prev, mode]
+    );
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    if (!editName.trim()) {
+      toast.error('Tên món đồ không được để trống.');
+      return;
+    }
+    updateMutation.mutate(
+      {
+        id: editingItem.id,
+        payload: {
+          name: editName.trim(),
+          category: editCategory,
+          colorPrimary: editColor.trim() || editingItem.colorPrimary,
+          material: editMaterial,
+          waterSafe: editWaterSafe,
+          hemClearance: editHem,
+          climateModes: editModes
+        }
+      },
+      {
+        onSuccess: () => setEditingItem(null)
+      }
+    );
+  };
 
   const stats = useMemo(() => {
     const total = items.length;
@@ -152,11 +214,8 @@ export function WardrobePage() {
       {/* Page Header */}
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
         <div className="min-w-0 space-y-1.5">
-          <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
-            Đời sống · Tự động khóa giặt 3 ngày
-          </p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-            Tủ đồ Đà Nẵng
+            Tủ đồ
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
             <span className="font-mono tabular-nums text-status-success-fg font-medium">
@@ -174,21 +233,23 @@ export function WardrobePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            disabled={seedMutation.isPending}
-            onClick={() => seedMutation.mutate()}
-            className="min-h-10"
-          >
-            {seedMutation.isPending ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Sparkles className="size-4 text-accent" aria-hidden="true" />
-            )}
-            <span>Nạp 10 món mẫu Đà Nẵng</span>
-          </Button>
+          {!isLoading && items.length === 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={seedMutation.isPending}
+              onClick={() => seedMutation.mutate()}
+              className="min-h-10"
+            >
+              {seedMutation.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="size-4 text-accent" aria-hidden="true" />
+              )}
+              <span>Nạp 10 món mẫu</span>
+            </Button>
+          )}
           <Button
             type="button"
             size="lg"
@@ -321,7 +382,7 @@ export function WardrobePage() {
                 Tủ đồ đang trống
               </h2>
               <p className="text-sm text-ink-secondary leading-relaxed">
-                Đừng chụp 100 món cùng lúc. Hãy nạp 10 món mẫu Đà Nẵng để thử bộ lọc mưa/nắng ngay, hoặc chụp từng món mỗi sáng khi mặc thật.
+                Đừng chụp 100 món cùng lúc. Hãy nạp 10 món mẫu để thử bộ lọc mưa/nắng ngay, hoặc chụp từng món mỗi sáng khi mặc thật.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -446,7 +507,7 @@ export function WardrobePage() {
                     {!item.isCleanToday && (
                       <div className="rounded-[var(--radius-md)] border border-status-warning/30 bg-status-warning-soft px-2.5 py-2 space-y-1.5">
                         <p className="text-[11px] font-medium text-status-warning-fg font-mono tabular-nums">
-                          Đang giặt đến {item.washUntilDateVn ?? '—'}
+                          Đang giặt đến {item.washUntilDateVn ? formatDdMmVn(item.washUntilDateVn) : '—'}
                         </p>
                         <Button
                           type="button"
@@ -454,7 +515,7 @@ export function WardrobePage() {
                           size="xs"
                           disabled={markCleanMutation.isPending}
                           onClick={() => markCleanMutation.mutate(item.id)}
-                          className="w-full bg-surface text-ink border-border-strong"
+                          className="w-full bg-surface text-ink border-border-strong min-h-9 sm:min-h-7"
                         >
                           <RotateCcw className="size-3" aria-hidden="true" />
                           <span>Giặt xong sớm</span>
@@ -463,21 +524,33 @@ export function WardrobePage() {
                     )}
                   </div>
 
-                  {/* Footer: wear count + safe delete */}
+                  {/* Footer: wear count + edit + safe delete */}
                   <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                     <span className="text-xs font-mono tabular-nums text-ink-muted">
                       Mặc {item.wearCount} lần
                     </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Xóa ${item.name}`}
-                      onClick={() => setPendingDelete(item)}
-                      className="text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                    </Button>
+                    <div className="flex items-center gap-0.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Sửa ${item.name}`}
+                        onClick={() => openEditDialog(item)}
+                        className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-ink hover:bg-surface-2"
+                      >
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Xoá ${item.name}`}
+                        onClick={() => setPendingDelete(item)}
+                        className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </Card>
@@ -491,6 +564,141 @@ export function WardrobePage() {
       {/* Add Item Sheet */}
       <AddWardrobeItemSheet open={addSheetOpen} onOpenChange={setAddSheetOpen} />
 
+      {/* Edit Wardrobe Item Dialog */}
+      <Dialog
+        open={editingItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingItem(null);
+        }}
+      >
+        <DialogContent className="bg-surface border border-border sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg text-ink">
+              Sửa thông tin món đồ
+            </DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              Chỉnh lại tên, phân loại hoặc thuộc tính nếu gắn nhãn tự động chưa khớp.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveEdit} className="space-y-3.5">
+            <div className="space-y-1">
+              <Label htmlFor="edit-wardrobe-name" className="text-xs">Tên món đồ</Label>
+              <Input
+                id="edit-wardrobe-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                maxLength={120}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <Label htmlFor="edit-wardrobe-cat" className="text-xs">Phân loại</Label>
+                <select
+                  id="edit-wardrobe-cat"
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value as WardrobeCategory)}
+                  className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
+                >
+                  <option value="top">Áo</option>
+                  <option value="bottom">Quần</option>
+                  <option value="outerwear">Áo khoác</option>
+                  <option value="shoes">Giày</option>
+                  <option value="onepiece">Nguyên bộ</option>
+                  <option value="accessory">Phụ kiện</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="edit-wardrobe-color" className="text-xs">Màu chính</Label>
+                <Input
+                  id="edit-wardrobe-color"
+                  value={editColor}
+                  onChange={(e) => setEditColor(e.target.value)}
+                  maxLength={40}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <Label htmlFor="edit-wardrobe-mat" className="text-xs">Chất liệu</Label>
+                <select
+                  id="edit-wardrobe-mat"
+                  value={editMaterial}
+                  onChange={(e) => setEditMaterial(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
+                >
+                  <option value="cotton">Cotton</option>
+                  <option value="linen">Linen</option>
+                  <option value="synthetic">Thể thao</option>
+                  <option value="waterproof">Trượt nước</option>
+                  <option value="leather">Da trơn</option>
+                  <option value="suede">Da lộn</option>
+                  <option value="denim">Denim / Jean</option>
+                  <option value="knit">Len / Dệt kim</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="edit-wardrobe-hem" className="text-xs">Độ cao gấu</Label>
+                <select
+                  id="edit-wardrobe-hem"
+                  value={editHem}
+                  onChange={(e) => setEditHem(e.target.value as 'high' | 'normal' | 'floor_drag')}
+                  className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
+                >
+                  <option value="normal">Vừa gọn</option>
+                  <option value="high">Cao / ngắn</option>
+                  <option value="floor_drag">Dài quét đất (kỵ mưa)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-ink">Chế độ khí hậu phù hợp</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(['heavy_rain', 'extreme_heat', 'cool_humid', 'dry_warm'] as DaNangClimateMode[]).map(
+                  (mode) => {
+                    const active = editModes.includes(mode);
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => toggleEditMode(mode)}
+                        className={`px-2.5 min-h-8 rounded-md border text-xs font-medium cursor-pointer ${
+                          active
+                            ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                            : 'border-border bg-bg text-ink-secondary'
+                        }`}
+                      >
+                        {CLIMATE_LABELS[mode]}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between rounded-md border border-border bg-bg px-3 py-2 cursor-pointer">
+              <span className="text-xs text-ink">Chịu nước / phù hợp đi mưa</span>
+              <Switch
+                checked={editWaterSafe}
+                onCheckedChange={(v) => setEditWaterSafe(Boolean(v))}
+              />
+            </label>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingItem(null)}>
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={updateMutation.isPending}>
+                {updateMutation.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Safe Delete Confirmation Dialog */}
       <Dialog
         open={pendingDelete !== null}
@@ -501,11 +709,11 @@ export function WardrobePage() {
         <DialogContent className="bg-surface border border-border">
           <DialogHeader>
             <DialogTitle className="font-display text-lg text-ink">
-              Xóa món đồ khỏi tủ?
+              Xoá món đồ khỏi tủ?
             </DialogTitle>
             <DialogDescription className="text-ink-secondary">
               Món{' '}
-              <strong className="text-ink">{pendingDelete?.name}</strong> và ảnh lưu trữ đi kèm sẽ bị xóa vĩnh viễn khỏi Tủ đồ Đà Nẵng.
+              <strong className="text-ink">{pendingDelete?.name}</strong> và ảnh lưu trữ đi kèm sẽ bị xoá vĩnh viễn khỏi Tủ đồ.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="bg-surface-2/60 border-border">
@@ -514,7 +722,7 @@ export function WardrobePage() {
               variant="outline"
               onClick={() => setPendingDelete(null)}
             >
-              Giữ lại
+              Huỷ
             </Button>
             <Button
               type="button"
@@ -522,7 +730,7 @@ export function WardrobePage() {
               disabled={deleteMutation.isPending}
               onClick={handleConfirmDelete}
             >
-              Xóa món đồ
+              Xoá món đồ
             </Button>
           </DialogFooter>
         </DialogContent>

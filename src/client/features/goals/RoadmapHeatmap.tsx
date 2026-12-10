@@ -150,8 +150,8 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
                         'aspect-square w-full rounded-[4px] sm:rounded-md border transition-transform duration-120 hover:scale-[1.08] cursor-pointer focus-visible:outline-2 focus-visible:outline-accent focus-visible:z-10',
                         st === 'full' && 'bg-accent border-accent',
                         st === 'min' && 'bg-accent-soft border-accent/45',
-                        st === 'miss' && 'bg-status-danger-soft border-status-danger/35',
-                        st === 'fut' && 'bg-surface-2 border-border',
+                        st === 'miss' && 'bg-surface-2 border-border-strong/75',
+                        st === 'fut' && 'bg-bg border-dashed border-border',
                         isToday && 'ring-2 ring-ink ring-offset-1 ring-offset-surface z-10'
                       )}
                     />
@@ -192,13 +192,13 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
-              className="size-3.5 rounded-[4px] bg-status-danger-soft border border-status-danger/35 inline-block"
+              className="size-3.5 rounded-[4px] bg-surface-2 border border-border-strong/75 inline-block"
               aria-hidden="true"
             />
             <span>Bỏ lỡ</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-3.5 rounded-[4px] bg-surface-2 border border-border inline-block" aria-hidden="true" />
+            <span className="size-3.5 rounded-[4px] bg-bg border border-dashed border-border inline-block" aria-hidden="true" />
             <span>Chưa tới</span>
           </span>
           <span className="inline-flex items-center gap-1.5">

@@ -11,6 +11,7 @@ import {
   Sun
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { getCmdShortcutLabel } from '@/lib/platform';
 import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -236,7 +237,7 @@ export function StyleguidePage() {
                 Hoàn thiện luồng công việc trọng tâm buổi sáng và kiểm tra lịch họp khách hàng.
               </p>
               <p className="text-sm text-ink-secondary">
-                Đọc gọn trong 5 phút: giữ tối đa 3 việc quan trọng nhất (MITs), ưu tiên khung Deep Work 08:30–11:30.
+                Đọc gọn trong 5 phút: giữ tối đa 3 việc trọng tâm (MIT), ưu tiên khung tập trung sâu 08:30–11:30.
               </p>
             </div>
             <Separator />
@@ -247,7 +248,7 @@ export function StyleguidePage() {
                 <span>15.450.000₫</span>
                 <span>2026-12-09</span>
                 <kbd className="rounded-md border border-border bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary">
-                  ⌘K
+                  {getCmdShortcutLabel()}
                 </kbd>
               </div>
             </div>
@@ -266,7 +267,7 @@ export function StyleguidePage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => toast.success('Đã lưu thay đổi vào SQLite!')}>Hành động chính</Button>
+                <Button onClick={() => toast.success('Đã lưu thay đổi!')}>Hành động chính</Button>
                 <Button variant="secondary">Thứ cấp</Button>
                 <Button variant="outline">Viền mảnh</Button>
                 <Button variant="ghost">Nhẹ</Button>

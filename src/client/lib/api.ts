@@ -353,7 +353,19 @@ export const api = {
     }),
 
   deleteMit: (id: string) =>
-    requestJson<{ ok: boolean }>(`/api/mits/${encodeURIComponent(id)}`, {
+    requestJson<{
+      ok: boolean;
+      deletedTask?: boolean;
+      deletedMit?: {
+        id: string;
+        dateVn: string;
+        slot: 1 | 2 | 3;
+        projectId: string | null;
+        taskId: string | null;
+        title: string;
+        status: 'todo' | 'done' | 'skipped';
+      } | null;
+    }>(`/api/mits/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
 
@@ -408,10 +420,45 @@ export const api = {
     }),
 
   wearOutfit: (itemIds: string[], source: 'ai_pick' | 'deterministic_fallback' | 'manual') =>
-    requestJson<{ ok: boolean; washUntilDateVn: string }>('/api/wardrobe/wear', {
+    requestJson<{
+      ok: boolean;
+      wearLogId?: string;
+      washUntilDateVn: string;
+      washedCount?: number;
+    }>('/api/wardrobe/wear', {
       method: 'POST',
       body: JSON.stringify({ itemIds, source })
     }),
+
+  undoWearOutfit: (wearLogId: string) =>
+    requestJson<{ ok: boolean; revertedCount: number }>(
+      `/api/wardrobe/wear/${encodeURIComponent(wearLogId)}`,
+      {
+        method: 'DELETE'
+      }
+    ),
+
+  updateWardrobeItem: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      category: WardrobeCategory;
+      colorPrimary: string;
+      material: string;
+      waterSafe: boolean;
+      hemClearance: 'high' | 'normal' | 'floor_drag';
+      warmthLevel: number;
+      formality: number;
+      climateModes: DaNangClimateMode[];
+    }>
+  ) =>
+    requestJson<{ ok: boolean; item: Partial<WardrobeItem> }>(
+      `/api/wardrobe/items/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      }
+    ),
 
   markItemCleanEarly: (id: string) =>
     requestJson<{ ok: boolean }>(`/api/wardrobe/items/${encodeURIComponent(id)}/clean`, {
@@ -451,6 +498,16 @@ export const api = {
     requestJson<{ ok: boolean }>(`/api/cooling/${encodeURIComponent(id)}/resolve`, {
       method: 'POST',
       body: JSON.stringify({ action })
+    }),
+
+  creditCoolingItemToFund: (id: string) =>
+    requestJson<{
+      ok: boolean;
+      creditedAmountVnd: number;
+      creditedToFundAt: string;
+      nextMoneyVnd: number;
+    }>(`/api/cooling/${encodeURIComponent(id)}/credit-fund`, {
+      method: 'POST'
     }),
 
   deleteCoolingItem: (id: string) =>
@@ -576,6 +633,7 @@ export const api = {
     }),
 
   saveWeeklyReview: (payload: {
+    weekVn?: string;
     workedWell: string;
     blockedBy: string;
     changeOneThing: string;

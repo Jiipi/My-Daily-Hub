@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import type { LearnedRule, LearnedRuleDomain } from '../../../shared/types';
 
 export const MEMORY_KEYS = {
@@ -63,7 +64,7 @@ export function MemoryRulesSection() {
       api.createLearnedRule(payload),
     onSuccess: () => {
       setNewRuleText('');
-      toast.success('Đã thêm quy tắc cá nhân hóa vào Tầng 3 Bộ nhớ AI.');
+      toast.success('Đã thêm quy tắc vào bộ nhớ cá nhân.');
       invalidateMemory();
     },
     onError: (err) => {
@@ -105,12 +106,12 @@ export function MemoryRulesSection() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteLearnedRule(id),
     onSuccess: () => {
-      toast.success('Đã xóa quy tắc khỏi bộ nhớ AI.');
+      toast.success('Đã xoá quy tắc khỏi bộ nhớ AI.');
       invalidateMemory();
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa quy tắc.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá quy tắc.');
       }
     }
   });
@@ -119,13 +120,13 @@ export function MemoryRulesSection() {
     mutationFn: () => api.distillMemoryRules(),
     onSuccess: (res) => {
       toast.success(
-        `Đã chưng cất ${res.distilledFeedbackCount} phản hồi → thêm ${res.addedRulesCount} quy tắc mới (${res.decayedRulesCount} quy tắc hạ trọng số 90 ngày).`
+        `Đã tổng hợp ${res.distilledFeedbackCount} phản hồi → thêm ${res.addedRulesCount} quy tắc mới (${res.decayedRulesCount} quy tắc giảm ưu tiên sau 90 ngày).`
       );
       invalidateMemory();
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Chưng cất quy tắc thất bại.');
+        toast.error(err instanceof Error ? err.message : 'Tổng hợp quy tắc thất bại.');
       }
     }
   });
@@ -157,13 +158,13 @@ export function MemoryRulesSection() {
         <div className="space-y-1 min-w-0">
           <CardTitle className="flex items-center gap-2 flex-wrap">
             <Brain className="size-4 text-accent" aria-hidden="true" />
-            <span>Tầng 3 · Bộ nhớ cá nhân hóa AI</span>
+            <span>Ghi nhớ thói quen cá nhân</span>
             <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
               {data?.activeCount ?? 0}/{data?.maxActiveRules ?? 20} quy tắc bật
             </Badge>
           </CardTitle>
           <CardDescription>
-            Chưng cất phản hồi 👍/👎 và Nhật ký 48h vào tối Chủ Nhật qua Privacy Airlock. Quy tắc không ghim quá 90 ngày sẽ tự giảm trọng số để tránh đóng khung sở thích cũ.
+            Tổng hợp từ phản hồi 👍/👎 và Nhật ký 48h vào tối Chủ nhật (thông tin nhạy cảm luôn được ẩn trước khi gửi). Quy tắc không ghim quá 90 ngày sẽ tự giảm ưu tiên để tránh đóng khung thói quen cũ.
           </CardDescription>
         </div>
 
@@ -180,7 +181,7 @@ export function MemoryRulesSection() {
           ) : (
             <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
           )}
-          <span>Chưng cất quy tắc tuần ngay</span>
+          <span>Tổng hợp quy tắc tuần ngay</span>
         </Button>
       </CardHeader>
 
@@ -188,7 +189,7 @@ export function MemoryRulesSection() {
         {/* Status strip */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-md border border-border bg-surface-2 px-2.5 py-1 font-mono tabular-nums text-ink-secondary">
-            {data?.undistilledFeedbackCount ?? 0} phản hồi chờ chưng cất
+            {data?.undistilledFeedbackCount ?? 0} phản hồi chờ tổng hợp
           </span>
           {(data?.decayCandidatesCount ?? 0) > 0 && (
             <span className="inline-flex items-center gap-1 rounded-md border border-status-warning/35 bg-status-warning-soft px-2.5 py-1 text-status-warning-fg font-medium">
@@ -198,7 +199,7 @@ export function MemoryRulesSection() {
           )}
           {data?.lastDistilledAt && (
             <span className="text-ink-muted">
-              Lần chưng cất gần nhất: {data.lastDistilledAt.slice(0, 10)}
+              Lần tổng hợp gần nhất: {formatDdMmVn(data.lastDistilledAt.slice(0, 10))}
             </span>
           )}
         </div>
@@ -219,8 +220,8 @@ export function MemoryRulesSection() {
                 onChange={(e) => setNewDomain(e.target.value as LearnedRuleDomain)}
                 className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
               >
-                <option value="outfit">Trang phục Đà Nẵng</option>
-                <option value="content">Nội dung &amp; Hook</option>
+                <option value="outfit">Trang phục &amp; phối đồ</option>
+                <option value="content">Nội dung &amp; mở bài</option>
                 <option value="entertainment">Giải trí buổi tối</option>
                 <option value="general">Tổng quan sáng</option>
               </select>
@@ -264,7 +265,7 @@ export function MemoryRulesSection() {
           <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-status-danger-fg">
               <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-              <span>Không tải được danh sách quy tắc Tầng 3.</span>
+              <span>Không tải được danh sách quy tắc cá nhân.</span>
             </div>
             <Button
               type="button"
@@ -278,7 +279,7 @@ export function MemoryRulesSection() {
           </div>
         ) : rules.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-ink-muted">
-            Chưa có quy tắc nào trong Tầng 3. Hãy bấm 👍/👎 trên Gợi ý Trang phục, Hook hoặc Giải trí rồi bấm &ldquo;Chưng cất quy tắc tuần ngay&rdquo;, hoặc tự ghim quy tắc thủ công ở trên.
+            Chưa có quy tắc nào được lưu. Hãy bấm 👍/👎 trên gợi ý phối đồ, nội dung hoặc giải trí rồi bấm &ldquo;Tổng hợp quy tắc tuần ngay&rdquo;, hoặc tự thêm quy tắc thủ công ở trên.
           </div>
         ) : (
           <ul className="space-y-2">
@@ -303,7 +304,7 @@ export function MemoryRulesSection() {
                       {rule.pinnedByUser && (
                         <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/25 text-[10px]">
                           <Pin className="size-2.5" aria-hidden="true" />
-                          <span>Đã ghim (miễn phân rã)</span>
+                          <span>Đã ghim (luôn giữ)</span>
                         </Badge>
                       )}
                       {rule.isDecayCandidate && (
@@ -333,7 +334,7 @@ export function MemoryRulesSection() {
                         size="icon-xs"
                         variant={rule.pinnedByUser ? 'secondary' : 'ghost'}
                         disabled={updateMutation.isPending || deleteMutation.isPending}
-                        title={rule.pinnedByUser ? 'Bỏ ghim quy tắc' : 'Ghim bảo vệ khỏi phân rã 90 ngày'}
+                        title={rule.pinnedByUser ? 'Bỏ ghim quy tắc' : 'Ghim để giữ cố định quá 90 ngày'}
                         aria-label={rule.pinnedByUser ? 'Bỏ ghim quy tắc' : 'Ghim quy tắc'}
                         onClick={() =>
                           updateMutation.mutate({
@@ -370,7 +371,7 @@ export function MemoryRulesSection() {
                         size="icon-xs"
                         variant="ghost"
                         disabled={updateMutation.isPending || deleteMutation.isPending}
-                        aria-label="Xóa quy tắc"
+                        aria-label="Xoá quy tắc"
                         className="text-ink-muted hover:text-status-danger-fg"
                         onClick={() => deleteMutation.mutate(rule.id)}
                       >

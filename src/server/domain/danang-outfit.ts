@@ -3,10 +3,12 @@ import type {
   DaNangClimateMode,
   OutfitCandidate,
   ProfileDna,
+  SupportedCity,
   WardrobeCategory,
   WardrobeItem,
   WeatherSnapshot
 } from '../../shared/types';
+import { getCityConfig } from '../../shared/city';
 import { isItemCleanOnDate } from '../../shared/date-vn';
 
 export interface ClimateClassification {
@@ -18,30 +20,42 @@ export interface ClimateClassification {
 
 export function classifyDaNangClimate(
   weather: WeatherSnapshot,
-  monthVn: number
+  monthVn: number,
+  city: SupportedCity = 'danang'
 ): ClimateClassification {
-  // Ưu tiên thời tiết thực tế trong ngày trước, sau đó tham chiếu đặc trưng mùa Đà Nẵng
+  const cityCfg = getCityConfig(city);
+  const isHcm = cityCfg.id === 'hcm';
+  const isHcmRainySeason = isHcm && monthVn >= 5 && monthVn <= 11;
+
+  // Ưu tiên thời tiết thực tế trong ngày trước, sau đó tham chiếu đặc trưng mùa từng thành phố
   if (weather.maxRainProbPct >= 60 || weather.precipSumMm >= 4.0) {
     return {
       mode: 'heavy_rain',
-      label: 'Mưa Bão & Ngập Cục Bộ',
-      summary: `Khả năng mưa tới ${weather.maxRainProbPct}% (${weather.precipSumMm}mm), ẩm ${weather.humidityPct}%. Tránh giày da lộn & quần dài quét đất.`,
-      maintenanceTip:
-        'Mùa mưa ẩm Đà Nẵng: Khơi thông thoát nước, bật máy hút ẩm & tuyệt đối không cất quần áo còn hơi ẩm.'
+      label: isHcm ? 'Mưa Rào Chiều & Đường Ướt' : 'Mưa Bão & Ngập Cục Bộ',
+      summary: isHcm
+        ? `TP.HCM có khả năng mưa rào ${weather.maxRainProbPct}% (${weather.precipSumMm}mm), ẩm ${weather.humidityPct}%. Tránh giày da lộn & quần dài quét đất khi chạy xe chiều.`
+        : `Khả năng mưa tới ${weather.maxRainProbPct}% (${weather.precipSumMm}mm), ẩm ${weather.humidityPct}%. Tránh giày da lộn & quần dài quét đất.`,
+      maintenanceTip: isHcm
+        ? 'Mùa mưa rào TP.HCM (Th5–Th11): Chuẩn bị sẵn áo mưa trong cốp xe, kiểm tra gạt mưa/phanh và phơi thoáng đồ ẩm.'
+        : 'Mùa mưa ẩm Đà Nẵng: Khơi thông thoát nước, bật máy hút ẩm & tuyệt đối không cất quần áo còn hơi ẩm.'
     };
   }
 
   if (weather.apparentTempC >= 34 || weather.tempMaxC >= 33) {
     return {
       mode: 'extreme_heat',
-      label: 'Hè Nắng Gắt & Oi Ẩm',
+      label: isHcm ? 'Nắng Nóng & Oi Bức' : 'Hè Nắng Gắt & Oi Ẩm',
       summary: `Nhiệt cảm nhận ${weather.apparentTempC}°C, UV ${weather.uvIndexMax}. Ưu tiên vải linen/cotton siêu thoáng và áo khoác chống UV khi chạy xe.`,
-      maintenanceTip:
-        'Đợt nắng gắt Đà Nẵng: Kiểm tra vệ sinh lưới lọc điều hòa để tiết kiệm điện và làm mát sâu.'
+      maintenanceTip: `Đợt nắng gắt ${cityCfg.name}: Kiểm tra vệ sinh lưới lọc điều hòa để tiết kiệm điện và làm mát sâu.`
     };
   }
 
-  if (weather.tempMinC <= 21 || weather.tempCurrentC <= 22 || monthVn === 12 || monthVn === 1) {
+  // TP.HCM không có đợt lạnh mùa đông (Th12–Th1 là mùa khô nắng); chỉ Đà Nẵng mới kích hoạt mùa mát ẩm theo tháng
+  const isCoolWeather = cityCfg.hasCoolSeason
+    ? weather.tempMinC <= 21 || weather.tempCurrentC <= 22 || monthVn === 12 || monthVn === 1
+    : weather.tempMinC <= 20 && weather.tempCurrentC <= 22;
+
+  if (isCoolWeather) {
     return {
       mode: 'cool_humid',
       label: 'Mát & Ẩm (Se Lạnh Đêm/Sáng)',
@@ -53,10 +67,13 @@ export function classifyDaNangClimate(
 
   return {
     mode: 'dry_warm',
-    label: 'Khô Vàng Dễ Chịu',
-    summary: `Trời tạnh ráo ${weather.tempMinC}–${weather.tempMaxC}°C, mưa thấp (${weather.maxRainProbPct}%). Thoải mái diện sneaker, sơ mi cotton/linen.`,
-    maintenanceTip:
-      'Mùa khô vàng Th2–Th4 Đà Nẵng: Thời điểm lý tưởng đặt lịch bảo dưỡng điều hòa trước mùa nóng tháng 5.'
+    label: isHcm ? (isHcmRainySeason ? 'Nắng Nhẹ · Coi Chừng Mưa Chiều' : 'Khô Nắng Dễ Chịu') : 'Khô Vàng Dễ Chịu',
+    summary: isHcm && isHcmRainySeason
+      ? `TP.HCM ${weather.tempMinC}–${weather.tempMaxC}°C, xác suất mưa ${weather.maxRainProbPct}%. Mùa mưa Th5–Th11 vẫn nên thủ sẵn áo mưa gọn cho buổi chiều.`
+      : `Trời tạnh ráo ${weather.tempMinC}–${weather.tempMaxC}°C, mưa thấp (${weather.maxRainProbPct}%). Thoải mái diện sneaker, sơ mi cotton/linen.`,
+    maintenanceTip: isHcm
+      ? 'Mùa khô TP.HCM (Th12–Th4): Thời điểm tốt vệ sinh điều hòa và kiểm tra lốp/dầu xe trước đợt nắng đỉnh điểm.'
+      : 'Mùa khô vàng Th2–Th4 Đà Nẵng: Thời điểm lý tưởng đặt lịch bảo dưỡng điều hòa trước mùa nóng tháng 5.'
   };
 }
 
@@ -158,7 +175,7 @@ export function filterAndBuildOutfits(params: {
   const learnedPreferLight = /linen|siêu thoáng|độ ấm <= 2|tránh.*vải dày/.test(learnedJoined);
   const learnedPreferNeutral = /trung tính|tối giản/.test(learnedJoined);
   if (learnedOutfitRules.length > 0) {
-    rulesApplied.push(`Đang áp dụng ${learnedOutfitRules.length} quy tắc Tầng 3 đã học`);
+    rulesApplied.push(`Đang áp dụng ${learnedOutfitRules.length} quy tắc cá nhân đã học`);
   }
 
   // Chấm điểm xoay vòng tủ đồ + khớp Hồ sơ DNA cá nhân + Quy tắc Tầng 3
@@ -248,9 +265,10 @@ export function filterAndBuildOutfits(params: {
           ? 'Set 2 · Phương án xoay vòng đổi gió'
           : 'Set 3 · Gọn nhẹ linh hoạt';
 
+    const cityName = getCityConfig(dna.climatePrefs.city).name;
     const reasonParts: string[] = [];
     if (climateMode === 'heavy_rain') {
-      reasonParts.push('An toàn dưới mưa Đà Nẵng, nhanh khô');
+      reasonParts.push(`An toàn dưới mưa ${cityName}, nhanh khô`);
     } else if (climateMode === 'extreme_heat') {
       reasonParts.push('Thoáng khí tối đa cho nắng nóng');
     } else if (climateMode === 'cool_humid') {

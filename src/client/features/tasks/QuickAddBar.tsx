@@ -5,7 +5,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTodayVn } from '@/lib/use-today-vn';
-import { parseVietnameseQuickAdd } from '../../../shared/nl-parse';
+import { formatDdMmVn } from '../../../shared/date-vn';
+import { formatTaskPriorityLabel, parseVietnameseQuickAdd } from '../../../shared/nl-parse';
 import { useCreateTask } from './queries';
 
 interface QuickAddBarProps {
@@ -17,7 +18,7 @@ interface QuickAddBarProps {
 export function QuickAddBar({
   defaultDueDateVn = null,
   defaultProjectId = null,
-  placeholder = 'Thêm nhanh: "mai 9h họp dự án !2", "thứ 6 14h30 gym", "15/12 nộp CV"...'
+  placeholder = 'Thêm nhanh: "mai 9h họp dự án gấp", "thứ 6 14h30 gym", "15/12 nộp CV"...'
 }: QuickAddBarProps) {
   const [text, setText] = useState('');
   const createTask = useCreateTask();
@@ -46,7 +47,7 @@ export function QuickAddBar({
         onSuccess: () => {
           toast.success(
             snapshot.scheduledStart
-              ? `Đã thêm "${snapshot.title}" (${snapshot.scheduledStart.slice(0, 10)} ${snapshot.scheduledStart.slice(11, 16)})`
+              ? `Đã thêm "${snapshot.title}" (${formatDdMmVn(snapshot.scheduledStart.slice(0, 10))} ${snapshot.scheduledStart.slice(11, 16)})`
               : `Đã thêm "${snapshot.title}"`
           );
           setText('');
@@ -84,7 +85,7 @@ export function QuickAddBar({
           {parsed.dueDateVn && (
             <Badge variant="secondary" className="font-mono gap-1">
               <CalendarDays className="size-3" />
-              {parsed.dueDateVn}
+              {formatDdMmVn(parsed.dueDateVn)}
             </Badge>
           )}
           {parsed.scheduledStart && parsed.scheduledEnd && (
@@ -96,7 +97,7 @@ export function QuickAddBar({
           {parsed.priority > 0 && (
             <Badge variant="secondary" className="gap-1">
               <Flag className="size-3" />
-              P{parsed.priority}
+              {formatTaskPriorityLabel(parsed.priority)}
             </Badge>
           )}
         </div>

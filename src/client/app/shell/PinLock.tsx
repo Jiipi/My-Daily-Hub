@@ -77,7 +77,7 @@ export function PinLock({ localDevHintPin, onUnlocked }: PinLockProps) {
             </div>
 
             <p className="text-sm text-ink-secondary leading-relaxed">
-              Nhập mã PIN cá nhân để truy cập không gian làm việc và dữ liệu SQLite riêng trên VPS.
+              Nhập mã PIN cá nhân để truy cập không gian làm việc và dữ liệu cá nhân của bạn.
             </p>
 
             {localDevHintPin && (

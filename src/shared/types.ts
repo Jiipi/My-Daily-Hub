@@ -1,3 +1,7 @@
+import type { SupportedCity } from './city';
+
+export type { SupportedCity };
+
 export type DaNangClimateMode = 'cool_humid' | 'dry_warm' | 'extreme_heat' | 'heavy_rain';
 
 export type WeatherOverridePreset =
@@ -31,6 +35,7 @@ export interface WeatherSnapshot {
 
 export interface ProfileDna {
   climatePrefs: {
+    city?: SupportedCity;
     commuteMode: 'motorbike' | 'car' | 'walk_bus';
     heatSensitivity: 'normal' | 'high_sweat' | 'cold_sensitive';
     preferWaterproofOuter: boolean;
@@ -172,6 +177,7 @@ export interface CoolingVaultItem {
   status: CoolingStatus;
   notes: string;
   resolvedAt: string | null;
+  creditedToFundAt?: string | null;
   createdAt: string;
 }
 
@@ -231,6 +237,7 @@ export interface YoutubeHookAnalysis {
   audiencePainExtracted: string;
   personalAdaptationAngle: string;
   usedAgenticMode: boolean;
+  isSample?: boolean;
 }
 
 export interface YoutubePainSignal {
@@ -280,12 +287,17 @@ export interface TodayBriefingResponse {
   dateVn: string;
   isoWeekVn: string;
   isSunday: boolean;
+  showWeeklyReviewCard?: boolean;
+  weeklyReviewWeekVn?: string;
+  city?: SupportedCity;
+  cityName?: string;
   greeting: string;
   runtimeMode: {
     aiLive: boolean;
     mediaLive: boolean;
     itadLive: boolean;
     youtubeApiLive: boolean;
+    tmdbLive?: boolean;
     weatherOverride: WeatherOverridePreset;
   };
   climate: {

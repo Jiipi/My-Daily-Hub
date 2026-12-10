@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
@@ -28,7 +28,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
-import { addDaysVn } from '../../../shared/date-vn';
+import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
 import {
   addMinutesVnDateTime,
   minutesToHHmm,
@@ -83,7 +83,7 @@ function formatAgendaEventTime(ev: UnifiedCalendarItem, dateVn: string): string 
 }
 
 function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
-  const { ref, isDragging } = useDraggable<DragPayload>({
+  const { ref, handleRef, isDragging } = useDraggable<DragPayload>({
     id: `unscheduled-task:${task.id}`,
     data: {
       kind: 'task-item',
@@ -93,12 +93,20 @@ function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
     }
   });
 
+  const mergedRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      ref(el);
+      handleRef(el);
+    },
+    [ref, handleRef]
+  );
+
   return (
     <div
-      ref={ref}
+      ref={mergedRef}
       data-testid={`cal-draggable-task-${task.id}`}
       className={cn(
-        'rounded-lg border border-border bg-bg px-2.5 py-2 text-xs flex items-center gap-2 cursor-grab active:cursor-grabbing hover:border-border-strong transition-colors',
+        'rounded-lg border border-border bg-bg px-2.5 py-2 text-xs flex items-center gap-2 cursor-grab active:cursor-grabbing select-none touch-none hover:border-border-strong transition-colors',
         isDragging && 'opacity-45 ring-2 ring-accent'
       )}
     >
@@ -205,7 +213,7 @@ export function CalendarPage() {
     setSlideDir(dir);
     if (view === 'day') setSelectedDate((d) => addDaysVn(d, dir));
     else if (view === 'week') setSelectedDate((d) => addDaysVn(d, dir * 7));
-    else if (view === 'agenda') setSelectedDate((d) => addDaysVn(d, dir * 7));
+    else if (view === 'agenda') setSelectedDate((d) => addDaysVn(d, dir * 14));
     else {
       const y = Number(selectedDate.slice(0, 4));
       const m = Number(selectedDate.slice(5, 7));
@@ -232,7 +240,8 @@ export function CalendarPage() {
 
     const duration = Math.max(15, src.durationMin ?? 60);
     const startMin = tgt.startMin;
-    const nextStart = `${tgt.dateVn}T${minutesToHHmm(startMin)}`;
+    const targetDateVn = tgt.dateVn;
+    const nextStart = `${targetDateVn}T${minutesToHHmm(startMin)}`;
     const nextEnd = addMinutesVnDateTime(nextStart, duration);
 
     if (src.kind === 'task-item') {
@@ -240,14 +249,16 @@ export function CalendarPage() {
         {
           id: src.id,
           payload: {
-            dueDateVn: tgt.dateVn,
+            dueDateVn: targetDateVn,
             scheduledStart: nextStart,
             scheduledEnd: nextEnd
           }
         },
         {
           onSuccess: () => {
-            toast.success(`Đã xếp "${src.title ?? 'việc'}" vào ${tgt.dateVn} ${minutesToHHmm(startMin)}`);
+            toast.success(
+              `Đã xếp "${src.title ?? 'việc'}" vào ${formatDdMmVn(targetDateVn)} ${minutesToHHmm(startMin)}`
+            );
           }
         }
       );
@@ -348,6 +359,7 @@ export function CalendarPage() {
                 size="icon-sm"
                 onClick={() => stepRange(-1)}
                 aria-label="Khoảng trước"
+                className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
               >
                 <ChevronLeft className="size-4" />
               </Button>
@@ -356,7 +368,7 @@ export function CalendarPage() {
                 variant="ghost"
                 size="sm"
                 onClick={() => setSelectedDate(todayVn)}
-                className="h-7 px-2.5 text-xs"
+                className="min-h-11 sm:min-h-7 px-2.5 text-xs"
               >
                 Hôm nay
               </Button>
@@ -366,6 +378,7 @@ export function CalendarPage() {
                 size="icon-sm"
                 onClick={() => stepRange(1)}
                 aria-label="Khoảng sau"
+                className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
               >
                 <ChevronRight className="size-4" />
               </Button>
@@ -568,9 +581,17 @@ export function CalendarPage() {
                                 );
                               })}
                               {dayItems.length > 3 && (
-                                <div className="text-[10px] font-mono text-ink-muted px-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedDate(d);
+                                    changeView('day');
+                                  }}
+                                  className="text-[10px] font-mono text-accent hover:underline px-1 cursor-pointer text-left"
+                                >
                                   +{dayItems.length - 3} mục khác
-                                </div>
+                                </button>
                               )}
                             </div>
                           </div>

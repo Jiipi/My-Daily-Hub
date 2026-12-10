@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import type { PlannerTask, TaskStatus } from '../../../shared/types';
 
 export function useTasks(filters?: {
@@ -97,7 +98,7 @@ export function useDeleteTask() {
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa việc');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá việc');
       }
     }
   });
@@ -167,11 +168,11 @@ export function useDeleteProject() {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-      toast.success('Đã xóa dự án');
+      toast.success('Đã xoá dự án');
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa dự án');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá dự án');
       }
     }
   });
@@ -187,7 +188,7 @@ export function useUpsertMit() {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       toast.success(
-        res.dateVn ? `Đã chốt MIT ngày ${res.dateVn}` : 'Đã chốt MIT hôm nay'
+        res.dateVn ? `Đã chốt việc trọng tâm ngày ${formatDdMmVn(res.dateVn)}` : 'Đã chốt việc trọng tâm hôm nay'
       );
     },
     onError: (err) => {
@@ -221,14 +222,53 @@ export function useDeleteMit() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.deleteMit(id),
-    onSuccess: () => {
+    onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      const snap = res.deletedMit;
+      toast.success(
+        res.deletedTask
+          ? 'Đã xoá việc trọng tâm và việc đi kèm'
+          : 'Đã xoá việc trọng tâm',
+        snap
+          ? {
+              duration: 6000,
+              action: {
+                label: 'Hoàn tác',
+                onClick: () => {
+                  void api
+                    .upsertMit({
+                      slot: snap.slot,
+                      title: snap.title,
+                      dateVn: snap.dateVn,
+                      projectId: snap.projectId,
+                      taskId: snap.taskId,
+                      autoCreateTask: Boolean(res.deletedTask)
+                    })
+                    .then(async (restored) => {
+                      if (snap.status !== 'todo') {
+                        await api.toggleMit(restored.id, snap.status);
+                      }
+                      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+                      void queryClient.invalidateQueries({ queryKey: ['mits'] });
+                      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+                      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+                      toast.success('Đã khôi phục việc trọng tâm');
+                    })
+                    .catch(() => {
+                      toast.error('Không thể khôi phục việc trọng tâm');
+                    });
+                }
+              }
+            }
+          : undefined
+      );
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa MIT');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá việc trọng tâm');
       }
     }
   });

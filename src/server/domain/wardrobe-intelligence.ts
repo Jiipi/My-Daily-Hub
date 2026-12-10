@@ -11,6 +11,7 @@ import type {
   WardrobeCategory,
   WardrobeItem
 } from '../../shared/types';
+import { getCityConfig, normalizeCity } from '../../shared/city';
 import { getVnDateParts, isItemCleanOnDate } from '../../shared/date-vn';
 import { sanitizeHttpUrl } from '../../shared/url-safety';
 import { assertSafePublicHttpsUrl, fetchTextWithLimits } from '../privacy/safe-fetch';
@@ -127,11 +128,27 @@ function countValidCombosForMode(items: WardrobeItem[], mode: DaNangClimateMode)
   return { tops, bottoms, outerwear, shoes, onepiece, waterSafeCount, combos };
 }
 
+async function loadSelectedCityFromDb(db: HubDatabase) {
+  const row = await db
+    .prepare(`SELECT climate_prefs_json FROM profile_dna WHERE id = 1`)
+    .first<{ climate_prefs_json: string }>();
+  if (!row) return getCityConfig('danang');
+  try {
+    const parsed = JSON.parse(row.climate_prefs_json) as { city?: string };
+    return getCityConfig(normalizeCity(parsed.city));
+  } catch {
+    return getCityConfig('danang');
+  }
+}
+
 export async function computeClosetGapAnalysis(
   db: HubDatabase,
   todayVn: string
 ): Promise<ClosetGapAnalysis> {
-  const items = await loadActiveWardrobeItems(db, todayVn);
+  const [items, cityCfg] = await Promise.all([
+    loadActiveWardrobeItems(db, todayVn),
+    loadSelectedCityFromDb(db)
+  ]);
   const coverageByClimate: ClimateCoverageStat[] = [];
   const gapWarnings: string[] = [];
 
@@ -143,7 +160,7 @@ export async function computeClosetGapAnalysis(
     } else if (
       c.combos < 4 ||
       (mode === 'heavy_rain' && (c.shoes === 0 || c.outerwear === 0)) ||
-      (mode === 'cool_humid' && c.outerwear === 0)
+      (mode === 'cool_humid' && cityCfg.hasCoolSeason && c.outerwear === 0)
     ) {
       status = 'thin';
     }
@@ -168,20 +185,20 @@ export async function computeClosetGapAnalysis(
       }
       if (mode === 'heavy_rain' && c.shoes === 0) {
         gapWarnings.push(
-          'Mùa mưa Đà Nẵng đang thiếu giày hoặc sandal chịu nước (hiện có 0 đôi an toàn khi ngập cục bộ).'
+          `Mùa mưa tại ${cityCfg.name} đang thiếu giày hoặc sandal chịu nước (hiện có 0 đôi an toàn khi đường ngập).`
         );
       }
       if (mode === 'heavy_rain' && c.outerwear === 0) {
         gapWarnings.push(
-          'Thiếu áo khoác trượt nước/gió gọn cho ngày mưa ẩm Đà Nẵng.'
+          `Thiếu áo khoác trượt nước/gió gọn cho ngày mưa ẩm tại ${cityCfg.name}.`
         );
       }
       if (mode === 'extreme_heat' && c.tops < 2) {
         gapWarnings.push(
-          'Mùa hè nắng gắt (35–38°C) mới có dưới 2 áo thoáng (linen/cotton độ ấm 1–2) — dễ kẹt khi khóa giặt 3 ngày.'
+          'Mùa nắng gắt mới có dưới 2 áo thoáng (linen/cotton độ ấm 1–2) — dễ kẹt khi khoá giặt 3 ngày.'
         );
       }
-      if (mode === 'cool_humid' && c.outerwear === 0) {
+      if (mode === 'cool_humid' && cityCfg.hasCoolSeason && c.outerwear === 0) {
         gapWarnings.push(
           'Tiết trời mát ẩm Th12–Th1 đang thiếu lớp áo khoác gió nhẹ khi chạy xe máy sáng sớm/tối.'
         );
@@ -330,7 +347,7 @@ export async function evaluatePurchaseAgainstCloset(
     verdict = `Cảnh báo trùng đồ cao: Tủ bạn đã có ${similarOwnedItems.length} món rất giống (${similarOwnedItems.map((i) => i.name).join(', ')}) và món mới chỉ mở thêm +${unlockedCombosDelta} bộ phối. Nên bỏ qua để giữ tiền.`;
   } else if (unlockedCombosDelta >= 4 && duplicateRisk === 'low') {
     recommendation = 'fills_real_gap';
-    verdict = `Lấp đúng lỗ hổng tủ đồ Đà Nẵng! Món "${candidate.name}" mở khóa thêm +${unlockedCombosDelta} bộ phối hợp lệ (từ ${beforeCombos} lên ${afterCombos}) mà không bị trùng với đồ hiện có.`;
+    verdict = `Lấp đúng lỗ hổng tủ đồ! Món "${candidate.name}" mở khóa thêm +${unlockedCombosDelta} bộ phối hợp lệ (từ ${beforeCombos} lên ${afterCombos}) mà không bị trùng với đồ hiện có.`;
   } else {
     recommendation = 'cool_down_first';
     verdict =
@@ -450,17 +467,18 @@ function matchClosetToTheme(
 function buildFormulasFromCloset(
   isoWeekVn: string,
   items: WardrobeItem[],
-  liveHeadlines: ReadonlyArray<CachedFashionHeadline>
+  liveHeadlines: ReadonlyArray<CachedFashionHeadline>,
+  cityName = 'Đà Nẵng'
 ): FashionTrendFormula[] {
   const themes = [
     {
       id: `fashion-${isoWeekVn}-1`,
       trendTitle:
-        liveHeadlines[0]?.title || 'Tối giản Đơn sắc & Phom Gọn Gàng (Quiet Minimalism)',
-      sourceLabel: liveHeadlines[0]?.sourceLabel || 'Điểm tin Minimalist Đà Nẵng',
+        liveHeadlines[0]?.title || 'Tối giản Đơn sắc & Phom Gọn Gàng',
+      sourceLabel: liveHeadlines[0]?.sourceLabel || `Điểm tin Tối giản ${cityName}`,
       sourceUrl: sanitizeHttpUrl(liveHeadlines[0]?.url ?? null),
       danangAdaptation:
-        'Giữ bảng màu trung tính (Đen / Xám / Navy / Kem) với độ tương phản nhẹ — nhìn chỉn chu khi họp và mát mắt dưới nắng miền Trung.',
+        `Giữ bảng màu trung tính (Đen / Xám / Navy / Kem) với độ tương phản nhẹ — nhìn chỉn chu khi họp và mát mắt dưới nắng ${cityName}.`,
       matcher: (i: WardrobeItem) =>
         /đen|navy|xám|trắng|kem|be/i.test(i.colorPrimary) && i.formality >= 3,
       antiShoppingTip:
@@ -469,11 +487,11 @@ function buildFormulasFromCloset(
     {
       id: `fashion-${isoWeekVn}-2`,
       trendTitle:
-        liveHeadlines[1]?.title || 'Gorpcore Gọn Nhẹ & Layer Chịu Ẩm Mưa Bất Chợt',
-      sourceLabel: liveHeadlines[1]?.sourceLabel || 'Thực chiến Khí hậu Biển',
+        liveHeadlines[1]?.title || 'Gọn Nhẹ & Chịu Ẩm Mưa Bất Chợt',
+      sourceLabel: liveHeadlines[1]?.sourceLabel || `Thực chiến Khí hậu ${cityName}`,
       sourceUrl: sanitizeHttpUrl(liveHeadlines[1]?.url ?? null),
       danangAdaptation:
-        'Phối lớp trong thoáng mồ hôi kèm lớp ngoài trượt nước/chắn gió mỏng cho những buổi chạy xe máy qua cầu Sông Hàn.',
+        `Phối lớp trong thoáng mồ hôi kèm lớp ngoài trượt nước/chắn gió mỏng cho những buổi chạy xe máy tại ${cityName}.`,
       matcher: (i: WardrobeItem) =>
         i.waterSafe || i.climateModes.includes('heavy_rain') || i.climateModes.includes('cool_humid'),
       antiShoppingTip:
@@ -486,11 +504,11 @@ function buildFormulasFromCloset(
       sourceLabel: liveHeadlines[2]?.sourceLabel || 'Tủ đồ Bền vững',
       sourceUrl: sanitizeHttpUrl(liveHeadlines[2]?.url ?? null),
       danangAdaptation:
-        'Đẩy các món độ ấm 1–2 ít mặc gần đây lên trước để tăng độ thoáng khi độ ẩm Đà Nẵng > 75%.',
+        `Đẩy các món độ ấm 1–2 ít mặc gần đây lên trước để tăng độ thoáng khi độ ẩm ${cityName} > 75%.`,
       matcher: (i: WardrobeItem) =>
         i.warmthLevel <= 2 || i.material === 'linen' || i.material === 'cotton',
       antiShoppingTip:
-        'Thay vì săn sale fast-fashion, hãy mặc xoay vòng các món ít lượt mặc nhất trong tủ đồ hiện tại của bạn.'
+        'Thay vì săn sale, hãy mặc xoay vòng các món ít lượt mặc nhất trong tủ đồ hiện tại của bạn.'
     }
   ];
 
@@ -510,7 +528,10 @@ export async function loadOrRefreshWeeklyFashionDigest(
   force = false
 ): Promise<FashionWeeklyDigest> {
   const { dateVn, isoWeekVn } = getVnDateParts();
-  const items = await loadActiveWardrobeItems(env.DB, dateVn);
+  const [items, cityCfg] = await Promise.all([
+    loadActiveWardrobeItems(env.DB, dateVn),
+    loadSelectedCityFromDb(env.DB)
+  ]);
 
   if (!force) {
     const cached = await env.DB.prepare(
@@ -531,7 +552,7 @@ export async function loadOrRefreshWeeklyFashionDigest(
             periodKey: isoWeekVn,
             source: parsed.source,
             generatedAt: cached.created_at,
-            formulas: buildFormulasFromCloset(isoWeekVn, items, parsed.headlines)
+            formulas: buildFormulasFromCloset(isoWeekVn, items, parsed.headlines, cityCfg.name)
           };
         }
       } catch {
@@ -563,6 +584,6 @@ export async function loadOrRefreshWeeklyFashionDigest(
     periodKey: isoWeekVn,
     source,
     generatedAt: nowIso,
-    formulas: buildFormulasFromCloset(isoWeekVn, items, liveHeadlines)
+    formulas: buildFormulasFromCloset(isoWeekVn, items, liveHeadlines, cityCfg.name)
   };
 }

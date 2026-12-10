@@ -200,6 +200,7 @@ export async function generateContentBridgeOutput(
     sourceType: ContentSourceType;
     cleanSummary: string;
     pillar: string;
+    cityName?: string;
   },
   modelId: string
 ): Promise<{
@@ -254,17 +255,18 @@ export async function generateContentBridgeOutput(
   }
 
   const s = fallbackCtx.cleanSummary;
+  const cityName = fallbackCtx.cityName || 'Đà Nẵng';
   if (fallbackCtx.sourceType === 'outfit') {
     return {
       hooks3s: [
-        `Sống ở Đà Nẵng mới hiểu vì sao hôm nay mình dẹp hết đồ đẹp sang một bên để chọn đúng bộ này (${s}).`,
+        `Sống ở ${cityName} mới hiểu vì sao hôm nay mình dẹp hết đồ đẹp sang một bên để chọn đúng bộ này (${s}).`,
         `Đừng mua thêm quần áo mới trước khi bạn áp dụng thử quy tắc lọc thời tiết 5 giây mỗi sáng này.`,
         `Một thay đổi nhỏ trong cách chọn đồ đi xe máy sáng nay giúp mình đỡ mệt hơn hẳn suốt 8 tiếng làm việc.`
       ],
       outline3Points: [
-        `Bối cảnh thật sáng nay tại Đà Nẵng: độ ẩm/mưa nắng thực tế và lý do loại bỏ các món kỵ thời tiết.`,
+        `Bối cảnh thật sáng nay tại ${cityName}: độ ẩm/mưa nắng thực tế và lý do loại bỏ các món kỵ thời tiết.`,
         `Trải nghiệm thực tế khi mặc (${s}) di chuyển & làm việc — điểm ăn tiền nằm ở chất liệu chứ không phải giá tiền.`,
-        `Bài học rút gọn cho tủ đồ tinh gọn 20–30 món: mặc đúng ngữ cảnh thay vì chạy theo fast-fashion.`
+        `Bài học rút gọn cho tủ đồ tinh gọn 20–30 món: mặc đúng ngữ cảnh thay vì mua theo mốt.`
       ],
       usedLiveAi: false
     };
@@ -291,7 +293,7 @@ export async function generateContentBridgeOutput(
       hooks3s: [
         `Đợi đúng lúc tựa game này chạm đáy lịch sử giá Việt Nam (${s}) mới mua — cảm giác tiết kiệm tiền thật nó đã thế nào!`,
         `Cách mình săn đúng đáy giá Steam VND tự động mà không cần thức canh từng đợt sale lớn.`,
-        `Tối rảnh sau giờ làm tại Đà Nẵng: tựa game (${s}) có thực sự xứng đáng với quỹ thời gian ít ỏi không?`
+        `Tối rảnh sau giờ làm tại ${cityName}: tựa game (${s}) có thực sự xứng đáng với quỹ thời gian ít ỏi không?`
       ],
       outline3Points: [
         `Mức giá đáy lịch sử VND vừa bắt được của (${s}) so với mặt bằng sale thông thường.`,
@@ -305,8 +307,8 @@ export async function generateContentBridgeOutput(
   return {
     hooks3s: [
       `Một chi tiết rất thật trong công việc hôm nay của mình (${s}) mà ít ai nói thẳng trên mạng.`,
-      `Thay vì ôm đồm 10 việc một lúc, đây là kết quả khi mình khóa cứng trần 3 việc quan trọng nhất: ${s}.`,
-      `Ghi chép thật từ góc làm việc tại Đà Nẵng hôm nay: điều mình vừa nhận ra khi xử lý (${s}).`
+      `Thay vì ôm đồm 10 việc một lúc, đây là kết quả khi mình khóa cứng trần 3 việc trọng tâm: ${s}.`,
+      `Ghi chép thật từ góc làm việc tại ${cityName} hôm nay: điều mình vừa nhận ra khi xử lý (${s}).`
     ],
     outline3Points: [
       `Vấn đề thực tế gặp phải hôm nay xoay quanh (${s}) gắn với trụ cột "${fallbackCtx.pillar}".`,
@@ -364,14 +366,15 @@ export async function analyzeYoutubeVideoHooks(
             retentionStructure: parsed.retentionStructure.slice(0, 3).map((s) => String(s).slice(0, 200)),
             audiencePainExtracted: String(parsed.audiencePainExtracted || 'Nhu cầu tối ưu thực tế').slice(0, 220),
             personalAdaptationAngle: String(
-              parsed.personalAdaptationAngle || 'Liên hệ trải nghiệm thực tế tại Đà Nẵng'
+              parsed.personalAdaptationAngle || 'Liên hệ trải nghiệm thực tế của chính bạn'
             ).slice(0, 240),
-            usedAgenticMode: useAgentic
+            usedAgenticMode: useAgentic,
+            isSample: false
           };
         }
       }
     } catch {
-      // Lùi về bản phân tích giả lập có cấu trúc khi chưa có API key hoặc vượt ~20 RPD
+      // Lùi về bản phân tích mẫu có cấu trúc khi chưa có API key hoặc vượt giới hạn ngày
     }
   }
 
@@ -386,8 +389,9 @@ export async function analyzeYoutubeVideoHooks(
     audiencePainExtracted:
       'Người xem mệt mỏi với lời khuyên chung chung — họ cần biết chính xác cái gì dùng bền, tiết kiệm thời gian và hợp túi tiền thực tế.',
     personalAdaptationAngle:
-      'Quay lại trải nghiệm thật của chính bạn tại Đà Nẵng (chi phí thật, điều kiện thời tiết/góc làm việc thật) rồi đẩy dàn ý này sang Gemini Notebook / Google Flow.',
-    usedAgenticMode: useAgentic
+      'Quay lại trải nghiệm thật của chính bạn (chi phí thật, điều kiện thời tiết/góc làm việc thật) rồi đẩy dàn ý này sang Gemini Notebook hoặc Google Flow.',
+    usedAgenticMode: false,
+    isSample: true
   };
 }
 

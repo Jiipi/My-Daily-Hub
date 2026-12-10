@@ -128,14 +128,11 @@ export function WealthPage() {
       {/* Page Header */}
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
         <div className="min-w-0 space-y-1.5">
-          <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
-            Tài chính hành vi · Tài sản cốt lõi · Steam VND
-          </p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Ví &amp; Deal
           </h1>
           <p className="text-sm text-ink-secondary max-w-2xl">
-            Khóa làm nguội chống mua sắm cảm tính, chu kỳ bảo dưỡng ≤ 25 thiết bị, radar săn đáy giá game Steam VN và bộ chọn giải trí buổi tối (≤ 20 tựa).
+            Khóa làm nguội chống mua sắm cảm tính, lịch bảo dưỡng thiết bị (≤ 25 món), theo dõi giá game Steam VN và bộ chọn giải trí buổi tối (≤ 20 tựa).
           </p>
         </div>
 
@@ -169,142 +166,147 @@ export function WealthPage() {
         </div>
       </section>
 
-      {/* KPI Summary Strip */}
-      <section aria-label="Tổng quan ví và tài sản" className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <Card className="min-w-0 sm:col-span-1 border-status-success/35 bg-status-success-soft/30">
-          <CardContent className="pt-1 flex items-start gap-3.5">
-            <div className="size-10 rounded-[var(--radius-md)] bg-status-success-soft text-status-success-fg border border-status-success/25 flex items-center justify-center shrink-0 mt-0.5">
-              <PiggyBank className="size-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-medium text-ink-secondary">
-                Tổng tiền đã giữ ví
-              </p>
-              {protectionQuery.isLoading ? (
-                <Skeleton className="h-8 w-36" />
-              ) : (
-                <div className="font-display text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-status-success-fg truncate">
-                  <NumberFlow
-                    value={summaryStats.totalSavedVnd}
-                    locales="vi-VN"
-                    suffix="₫"
-                  />
-                </div>
-              )}
-              <p className="text-[11px] text-ink-muted">
-                Từ các món đã bỏ mua sau khi làm nguội
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="flex flex-col gap-6">
+        {/* KPI Summary Strip — trên mobile đẩy xuống sau khu vực thao tác để vào thẳng hành động */}
+        <section
+          aria-label="Tổng quan ví và tài sản"
+          className="order-2 sm:order-1 grid grid-cols-1 sm:grid-cols-3 gap-3.5"
+        >
+          <Card className="min-w-0 sm:col-span-1 border-status-success/35 bg-status-success-soft/30">
+            <CardContent className="pt-1 flex items-start gap-3.5">
+              <div className="size-10 rounded-[var(--radius-md)] bg-status-success-soft text-status-success-fg border border-status-success/25 flex items-center justify-center shrink-0 mt-0.5">
+                <PiggyBank className="size-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-medium text-ink-secondary">
+                  Tổng tiền đã giữ ví
+                </p>
+                {protectionQuery.isLoading ? (
+                  <Skeleton className="h-8 w-36" />
+                ) : (
+                  <div className="font-display text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-status-success-fg truncate">
+                    <NumberFlow
+                      value={summaryStats.totalSavedVnd}
+                      locales="vi-VN"
+                      suffix="₫"
+                    />
+                  </div>
+                )}
+                <p className="text-[11px] text-ink-muted">
+                  Từ các món đã bỏ mua sau khi làm nguội
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
-        <Card className="min-w-0">
-          <CardContent className="pt-1 flex items-start gap-3.5">
-            <div className="size-10 rounded-[var(--radius-md)] bg-status-warning-soft text-status-warning-fg border border-status-warning/25 flex items-center justify-center shrink-0 mt-0.5">
-              <Clock className="size-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-medium text-ink-secondary">
-                Kho làm nguội
-              </p>
-              {protectionQuery.isLoading ? (
-                <Skeleton className="h-8 w-28" />
-              ) : (
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span className="font-display text-2xl sm:text-3xl font-semibold tabular-nums text-ink">
-                    {summaryStats.activeCoolingCount}
-                  </span>
-                  <span className="text-xs text-ink-secondary">đang làm nguội</span>
-                </div>
-              )}
-              <p className="text-[11px] font-mono tabular-nums text-status-warning-fg">
-                {summaryStats.expiredReadyCount} món sẵn sàng chốt
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+          <Card className="min-w-0">
+            <CardContent className="pt-1 flex items-start gap-3.5">
+              <div className="size-10 rounded-[var(--radius-md)] bg-status-warning-soft text-status-warning-fg border border-status-warning/25 flex items-center justify-center shrink-0 mt-0.5">
+                <Clock className="size-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-medium text-ink-secondary">
+                  Kho làm nguội
+                </p>
+                {protectionQuery.isLoading ? (
+                  <Skeleton className="h-8 w-28" />
+                ) : (
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-display text-2xl sm:text-3xl font-semibold tabular-nums text-ink">
+                      {summaryStats.activeCoolingCount}
+                    </span>
+                    <span className="text-xs text-ink-secondary">đang làm nguội</span>
+                  </div>
+                )}
+                <p className="text-[11px] font-mono tabular-nums text-status-warning-fg">
+                  {summaryStats.expiredReadyCount} món sẵn sàng chốt
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
-        <Card className="min-w-0">
-          <CardContent className="pt-1 flex items-start gap-3.5">
-            <div className="size-10 rounded-[var(--radius-md)] bg-accent-soft text-accent-soft-fg border border-accent/25 flex items-center justify-center shrink-0 mt-0.5">
-              <Gamepad2 className="size-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-medium text-ink-secondary">
-                Bảo dưỡng &amp; Radar Deal
-              </p>
-              {isLoading ? (
-                <Skeleton className="h-8 w-28" />
-              ) : (
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span className="font-display text-2xl sm:text-3xl font-semibold tabular-nums text-ink">
-                    {summaryStats.dealHitCount}
-                  </span>
-                  <span className="text-xs text-ink-secondary">deal chạm đáy</span>
-                </div>
-              )}
-              <p className="text-[11px] font-mono tabular-nums text-ink-muted">
-                {summaryStats.dueMaintenanceCount} thiết bị đến/quá hạn · {maintenance.length}/25 tài sản
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+          <Card className="min-w-0">
+            <CardContent className="pt-1 flex items-start gap-3.5">
+              <div className="size-10 rounded-[var(--radius-md)] bg-accent-soft text-accent-soft-fg border border-accent/25 flex items-center justify-center shrink-0 mt-0.5">
+                <Gamepad2 className="size-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-medium text-ink-secondary">
+                  Bảo dưỡng &amp; Giá game
+                </p>
+                {isLoading ? (
+                  <Skeleton className="h-8 w-28" />
+                ) : (
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-display text-2xl sm:text-3xl font-semibold tabular-nums text-ink">
+                      {summaryStats.dealHitCount}
+                    </span>
+                    <span className="text-xs text-ink-secondary">game chạm đáy</span>
+                  </div>
+                )}
+                <p className="text-[11px] font-mono tabular-nums text-ink-muted">
+                  {summaryStats.dueMaintenanceCount} thiết bị đến/quá hạn · {maintenance.length}/25 tài sản
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </section>
 
-      {isError ? (
-        <Card className="border-status-danger/35">
-          <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-            <div className="size-11 rounded-[var(--radius-lg)] bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
-              <AlertCircle className="size-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1 max-w-md">
-              <h2 className="text-base font-semibold text-ink">
-                Không tải được dữ liệu Ví &amp; Deal
-              </h2>
-              <p className="text-sm text-ink-muted">
-                {protectionQuery.error instanceof Error
-                  ? protectionQuery.error.message
-                  : 'Kết nối tạm gián đoạn. Vui lòng thử lại.'}
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={handleRefreshAll} className="min-h-10">
-              <RefreshCw className="size-4" aria-hidden="true" />
-              <span>Thử lại</span>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          {(protectionQuery.isError || gamesQuery.isError) && (
-            <Card className="border-status-danger/35 bg-status-danger-soft/30">
-              <CardContent className="py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <AlertCircle className="size-4 text-status-danger-fg shrink-0 mt-0.5" aria-hidden="true" />
-                  <p className="text-xs sm:text-sm text-status-danger-fg">
-                    {protectionQuery.isError
-                      ? 'Không tải được dữ liệu Kho làm nguội & Bảo dưỡng.'
-                      : 'Không tải được danh sách Radar game Steam.'}
+        <div className="order-1 sm:order-2 space-y-5">
+          {isError ? (
+            <Card className="border-status-danger/35">
+              <CardContent className="py-10 flex flex-col items-center text-center gap-3">
+                <div className="size-11 rounded-[var(--radius-lg)] bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
+                  <AlertCircle className="size-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1 max-w-md">
+                  <h2 className="text-base font-semibold text-ink">
+                    Không tải được dữ liệu Ví &amp; Deal
+                  </h2>
+                  <p className="text-sm text-ink-muted">
+                    {protectionQuery.error instanceof Error
+                      ? protectionQuery.error.message
+                      : 'Kết nối tạm gián đoạn. Vui lòng thử lại.'}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRefreshAll}
-                  className="shrink-0 self-start sm:self-auto bg-surface"
-                >
-                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                <Button type="button" variant="outline" onClick={handleRefreshAll} className="min-h-10">
+                  <RefreshCw className="size-4" aria-hidden="true" />
                   <span>Thử lại</span>
                 </Button>
               </CardContent>
             </Card>
-          )}
+          ) : (
+            <>
+              {(protectionQuery.isError || gamesQuery.isError) && (
+                <Card className="border-status-danger/35 bg-status-danger-soft/30">
+                  <CardContent className="py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertCircle className="size-4 text-status-danger-fg shrink-0 mt-0.5" aria-hidden="true" />
+                      <p className="text-xs sm:text-sm text-status-danger-fg">
+                        {protectionQuery.isError
+                          ? 'Không tải được dữ liệu Kho làm nguội & Bảo dưỡng.'
+                          : 'Không tải được danh sách giá game Steam.'}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRefreshAll}
+                      className="shrink-0 self-start sm:self-auto bg-surface"
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                      <span>Thử lại</span>
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
 
-          <Tabs
-            value={activeTab}
-            onValueChange={(val) => changeTab(val as WealthTab)}
-            className="space-y-5"
-          >
+              <Tabs
+                value={activeTab}
+                onValueChange={(val) => changeTab(val as WealthTab)}
+                className="space-y-5"
+              >
             <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
               <TabsTrigger value="all" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
                 Tất cả
@@ -408,8 +410,10 @@ export function WealthPage() {
               <EntertainmentBacklogSection />
             </TabsContent>
           </Tabs>
-        </>
-      )}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

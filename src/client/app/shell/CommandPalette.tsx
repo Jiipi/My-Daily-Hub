@@ -16,7 +16,25 @@ import {
 import { NAV_ITEMS } from '@/app/nav-config';
 import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { normalizeVietnameseSearch } from '@/lib/platform';
 import type { QuickCaptureTab } from './QuickCaptureSheet';
+
+function accentInsensitiveFilter(value: string, search: string, keywords?: string[]): number {
+  const normSearch = normalizeVietnameseSearch(search);
+  if (!normSearch) return 1;
+  const normValue = normalizeVietnameseSearch(value);
+  if (normValue === normSearch) return 1;
+  if (normValue.startsWith(normSearch)) return 0.95;
+  if (normValue.includes(normSearch)) return 0.85;
+  const normKeywords = normalizeVietnameseSearch((keywords ?? []).join(' '));
+  if (normKeywords.includes(normSearch)) return 0.6;
+  const haystack = `${normValue} ${normKeywords}`.trim();
+  const tokens = normSearch.split(/\s+/).filter(Boolean);
+  if (tokens.length > 0 && tokens.every((t) => haystack.includes(t))) {
+    return tokens.every((t) => normValue.includes(t)) ? 0.75 : 0.45;
+  }
+  return 0;
+}
 
 interface CommandPaletteProps {
   open: boolean;
@@ -52,7 +70,7 @@ export function CommandPalette({
         className="p-0 overflow-hidden sm:max-w-lg border border-border bg-surface shadow-[var(--shadow-md)] rounded-[var(--radius-xl)]"
       >
         <DialogTitle className="sr-only">Bảng lệnh nhanh Nhịp</DialogTitle>
-        <Command label="Bảng lệnh nhanh" className="flex flex-col">
+        <Command label="Bảng lệnh nhanh" filter={accentInsensitiveFilter} className="flex flex-col">
           <div className="flex items-center gap-2 border-b border-border px-3.5 h-12">
             <Search className="size-4 text-ink-muted shrink-0" />
             <Command.Input
@@ -101,7 +119,7 @@ export function CommandPalette({
                 className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
               >
                 <Shirt className="size-4 text-accent" />
-                <span className="flex-1">Thêm món vào Tủ đồ Đà Nẵng</span>
+                <span className="flex-1">Thêm món vào Tủ đồ</span>
               </Command.Item>
             </Command.Group>
 
@@ -150,12 +168,13 @@ export function CommandPalette({
             </Command.Group>
 
             <Command.Group heading="Điều hướng">
-              {NAV_ITEMS.map((item) => {
+              {NAV_ITEMS.filter((i) => !i.hiddenInNav).map((item) => {
                 const Icon = item.icon;
                 return (
                   <Command.Item
                     key={item.id}
-                    value={`${item.label} ${item.path} ${item.description}`}
+                    value={item.label}
+                    keywords={[item.path, item.description]}
                     onSelect={() => go(item.path)}
                     className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
                   >
@@ -168,7 +187,7 @@ export function CommandPalette({
                 );
               })}
               <Command.Item
-                value="tracker cu classic lo trinh 90 ngay"
+                value="ban lo trinh cu classic 90 ngay"
                 onSelect={() => {
                   onOpenChange(false);
                   window.location.href = '/classic';
@@ -176,7 +195,7 @@ export function CommandPalette({
                 className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
               >
                 <Archive className="size-4 text-ink-muted" />
-                <span>Mở bản Tracker cũ (/classic)</span>
+                <span>Mở bản Lộ trình cũ</span>
               </Command.Item>
             </Command.Group>
 

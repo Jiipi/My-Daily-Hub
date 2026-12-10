@@ -220,7 +220,7 @@ export function CvPage() {
 
   const handleDeleteClick = (item: TrackerAppItem) => {
     if (!tracker.isReady) {
-      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể xóa CV.');
+      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể xoá CV.');
       return;
     }
     if (armedDeleteId === item.id) {

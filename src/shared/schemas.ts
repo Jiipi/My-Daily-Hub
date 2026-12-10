@@ -75,6 +75,24 @@ export const WearOutfitSchema = v.object({
   source: v.optional(v.picklist(['ai_pick', 'deterministic_fallback', 'manual']), 'ai_pick')
 });
 
+export const UpdateWardrobeItemSchema = v.object({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+  category: v.optional(v.picklist(['top', 'bottom', 'outerwear', 'shoes', 'onepiece', 'accessory'])),
+  colorPrimary: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),
+  material: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),
+  waterSafe: v.optional(v.boolean()),
+  hemClearance: v.optional(v.picklist(['high', 'normal', 'floor_drag'])),
+  warmthLevel: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(5))),
+  formality: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(5))),
+  climateModes: v.optional(
+    v.pipe(
+      v.array(v.picklist(['cool_humid', 'dry_warm', 'extreme_heat', 'heavy_rain'])),
+      v.minLength(1),
+      v.maxLength(4)
+    )
+  )
+});
+
 export const FeedbackSchema = v.object({
   domain: v.picklist(['outfit', 'content', 'entertainment', 'briefing']),
   targetRefId: v.optional(v.nullable(v.string())),
@@ -87,6 +105,7 @@ export const FeedbackSchema = v.object({
 });
 
 export const WeeklyReviewSchema = v.object({
+  weekVn: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-W\d{2}$/))),
   workedWell: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(400)),
   blockedBy: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(400)),
   changeOneThing: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
@@ -126,6 +145,7 @@ export const WeatherOverrideSchema = v.object({
 
 export const ProfileDnaSchema = v.object({
   climatePrefs: v.object({
+    city: v.optional(v.picklist(['danang', 'hcm']), 'danang'),
     commuteMode: v.picklist(['motorbike', 'car', 'walk_bus']),
     heatSensitivity: v.picklist(['normal', 'high_sweat', 'cold_sensitive']),
     preferWaterproofOuter: v.boolean()

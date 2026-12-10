@@ -1,10 +1,57 @@
 import type { HubDatabase } from '../db/sqlite-adapter';
-import type { HourlyRainWindow, WeatherOverridePreset, WeatherSnapshot } from '../../shared/types';
+import type {
+  HourlyRainWindow,
+  SupportedCity,
+  WeatherOverridePreset,
+  WeatherSnapshot
+} from '../../shared/types';
+import { getCityConfig, normalizeCity } from '../../shared/city';
 import { getVnDateParts } from '../../shared/date-vn';
 
-// Tọa độ trung tâm Đà Nẵng (Cầu Rồng / Hải Châu) — Nguồn thời tiết: Open-Meteo.com (CC BY 4.0)
-const DANANG_LAT = 16.0544;
-const DANANG_LON = 108.2022;
+export function getCityWeatherCoords(city?: SupportedCity): {
+  city: SupportedCity;
+  name: string;
+  latitude: number;
+  longitude: number;
+} {
+  const cfg = getCityConfig(city);
+  return {
+    city: cfg.id,
+    name: cfg.name,
+    latitude: cfg.latitude,
+    longitude: cfg.longitude
+  };
+}
+
+export function buildOpenMeteoUrlForCity(city?: SupportedCity): string {
+  const { latitude, longitude } = getCityWeatherCoords(city);
+  return (
+    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m` +
+    `&hourly=temperature_2m,precipitation_probability,precipitation` +
+    `&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_sum` +
+    `&timezone=Asia%2FHo_Chi_Minh&forecast_days=1`
+  );
+}
+
+const HCM_AFTERNOON_RAIN_SNAPSHOT: Omit<WeatherSnapshot, 'fetchedAt'> = {
+  tempCurrentC: 30,
+  tempMinC: 25,
+  tempMaxC: 32,
+  apparentTempC: 34,
+  humidityPct: 84,
+  maxRainProbPct: 78,
+  precipSumMm: 18.0,
+  uvIndexMax: 7.5,
+  peakRainHours: ['15:00', '16:00', '17:00', '18:00'],
+  hourlySample: [
+    { hour: '08:00', tempC: 28, rainProb: 20, precipMm: 0 },
+    { hour: '12:00', tempC: 32, rainProb: 35, precipMm: 0.4 },
+    { hour: '17:00', tempC: 27, rainProb: 78, precipMm: 9.2 },
+    { hour: '20:00', tempC: 26, rainProb: 45, precipMm: 1.5 }
+  ],
+  source: 'fallback_seasonal'
+};
 
 const PRESET_SNAPSHOTS: Record<Exclude<WeatherOverridePreset, 'live'>, Omit<WeatherSnapshot, 'fetchedAt'>> = {
   heavy_rain_oct: {
@@ -108,8 +155,10 @@ export async function setWeatherOverridePreset(
 }
 
 export async function fetchDaNangWeather(
-  preset: WeatherOverridePreset = 'live'
+  preset: WeatherOverridePreset = 'live',
+  city: SupportedCity = 'danang'
 ): Promise<WeatherSnapshot> {
+  const normalizedCity = normalizeCity(city);
   const nowIso = new Date().toISOString();
   if (preset !== 'live') {
     return {
@@ -118,12 +167,7 @@ export async function fetchDaNangWeather(
     };
   }
 
-  const url =
-    `https://api.open-meteo.com/v1/forecast?latitude=${DANANG_LAT}&longitude=${DANANG_LON}` +
-    `&current=temperature_2m,apparent_temperature,relative_humidity_2m` +
-    `&hourly=temperature_2m,precipitation_probability,precipitation` +
-    `&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_sum` +
-    `&timezone=Asia%2FHo_Chi_Minh&forecast_days=1`;
+  const url = buildOpenMeteoUrlForCity(normalizedCity);
 
   try {
     const controller = new AbortController();
@@ -202,8 +246,15 @@ export async function fetchDaNangWeather(
       fetchedAt: nowIso
     };
   } catch {
-    // Dự phòng theo mùa thực tế Đà Nẵng khi máy đang ngoại tuyến hoàn toàn
+    // Dự phòng theo mùa thực tế của từng thành phố khi không lấy được dữ liệu trực tuyến
     const { month } = getVnDateParts();
+    if (normalizedCity === 'hcm') {
+      // TP.HCM: mùa mưa tháng 5–11 (mưa rào chiều), mùa khô tháng 12–4 (nắng ấm, không có đợt lạnh)
+      if (month >= 5 && month <= 11) {
+        return { ...HCM_AFTERNOON_RAIN_SNAPSHOT, source: 'fallback_seasonal', fetchedAt: nowIso };
+      }
+      return { ...PRESET_SNAPSHOTS.dry_warm_mar, source: 'fallback_seasonal', fetchedAt: nowIso };
+    }
     if (month >= 9 && month <= 11) {
       return { ...PRESET_SNAPSHOTS.heavy_rain_oct, source: 'fallback_seasonal', fetchedAt: nowIso };
     }

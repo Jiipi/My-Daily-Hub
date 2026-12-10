@@ -36,10 +36,12 @@ function isUnauthorizedError(err: unknown): boolean {
 }
 
 export function TrendsAndRetroSection({
+  cityName = 'Đà Nẵng',
   onPrefillBridge,
   retroPrefill,
   onConsumeRetroPrefill
 }: {
+  cityName?: string;
   onPrefillBridge: (text: string) => void;
   retroPrefill?: RetroPrefill | null;
   onConsumeRetroPrefill?: () => void;
@@ -59,8 +61,8 @@ export function TrendsAndRetroSection({
   const [linkedIdeaId, setLinkedIdeaId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [platform, setPlatform] = useState<'youtube' | 'tiktok' | 'reels'>('youtube');
-  const [ctrPct, setCtrPct] = useState('6.5');
-  const [retention30sPct, setRetention30sPct] = useState('62');
+  const [ctrPct, setCtrPct] = useState('');
+  const [retention30sPct, setRetention30sPct] = useState('');
   const [lessonLearned, setLessonLearned] = useState('');
   const retroTitleRef = useRef<HTMLInputElement | null>(null);
 
@@ -101,8 +103,10 @@ export function TrendsAndRetroSection({
     onSuccess: () => {
       setLinkedIdeaId(null);
       setTitle('');
+      setCtrPct('');
+      setRetention30sPct('');
       setLessonLearned('');
-      toast.success('Đã lưu Nhật ký 48h — bài học sẽ tự chưng cất vào Bộ nhớ AI Tầng 3 vào Chủ Nhật!');
+      toast.success('Đã lưu Nhật ký 48h — bài học sẽ tự tổng hợp vào bộ nhớ cá nhân vào Chủ nhật!');
       void queryClient.invalidateQueries({ queryKey: CONTENT_PHASE3_KEYS.retro() });
       void queryClient.invalidateQueries({ queryKey: ['memory'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
@@ -117,13 +121,13 @@ export function TrendsAndRetroSection({
   const deleteRetroMutation = useMutation({
     mutationFn: (id: string) => api.deleteContentRetroLog(id),
     onSuccess: () => {
-      toast.success('Đã xóa bản ghi Nhật ký 48h.');
+      toast.success('Đã xoá bản ghi Nhật ký 48h.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_PHASE3_KEYS.retro() });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa bản ghi Nhật ký 48h.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá bản ghi Nhật ký 48h.');
       }
     }
   });
@@ -184,8 +188,15 @@ export function TrendsAndRetroSection({
         <CardContent className="space-y-3">
           <div className="flex items-center justify-between text-[11px] text-ink-muted">
             <span>Ngày {trendsData?.dateVn ?? 'hôm nay'}</span>
-            <Badge variant="outline" className="text-[10px]">
-              {trendsData?.source === 'google_trends_rss' ? 'Google Trends VN Live' : 'Giả lập cục bộ'}
+            <Badge
+              variant="outline"
+              className={
+                trendsData?.source === 'google_trends_rss'
+                  ? 'text-[10px]'
+                  : 'text-[10px] text-status-warning-fg bg-status-warning-soft border-status-warning/30'
+              }
+            >
+              {trendsData?.source === 'google_trends_rss' ? 'Google Trends VN' : 'Mẫu · dự phòng cục bộ'}
             </Badge>
           </div>
 
@@ -220,9 +231,11 @@ export function TrendsAndRetroSection({
                     <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/25 text-[10px]">
                       {trend.matchedPillar}
                     </Badge>
-                    <span className="font-mono text-[11px] text-ink-muted">
-                      {trend.approxTraffic}
-                    </span>
+                    {trendsData?.source === 'google_trends_rss' && trend.approxTraffic && (
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {trend.approxTraffic}
+                      </span>
+                    )}
                   </div>
 
                   <h3 className="text-sm font-semibold text-ink">{trend.title}</h3>
@@ -239,12 +252,12 @@ export function TrendsAndRetroSection({
                       size="xs"
                       onClick={() =>
                         onPrefillBridge(
-                          `Góc nhìn thực tế tại Đà Nẵng về xu hướng "${trend.title}" (${trend.matchedPillar})`
+                          `Góc nhìn thực tế tại ${cityName} về xu hướng "${trend.title}" (${trend.matchedPillar})`
                         )
                       }
                     >
                       <ArrowUpRight className="size-3" aria-hidden="true" />
-                      <span>Đưa vào Cầu nối Hook</span>
+                      <span>Tạo góc video</span>
                     </Button>
                     {trend.newsUrl && (
                       <a
@@ -275,7 +288,7 @@ export function TrendsAndRetroSection({
                 <span>Nhật ký Phản hồi 48 giờ sau đăng</span>
               </CardTitle>
               <CardDescription>
-                Khép kín vòng học thực tế: ghi đúng 3 con số sau 48h để Tầng 3 Bộ nhớ AI học được kiểu Hook nào giữ chân khán giả tốt nhất.
+                Khép kín vòng học thực tế: ghi đúng 3 con số sau 48h để rút kinh nghiệm kiểu mở bài nào giữ chân khán giả tốt nhất.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -320,7 +333,7 @@ export function TrendsAndRetroSection({
                   id="retro-title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="VD: Setup chống ẩm mùa mưa Đà Nẵng..."
+                  placeholder={`VD: Setup chống ẩm mùa mưa tại ${cityName}...`}
                   maxLength={180}
                   className="h-9 text-xs"
                 />
@@ -352,6 +365,8 @@ export function TrendsAndRetroSection({
                   step="0.1"
                   min={0}
                   max={100}
+                  required
+                  placeholder="VD: 6.5"
                   value={ctrPct}
                   onChange={(e) => setCtrPct(e.target.value)}
                   className="h-9 text-xs font-mono tabular-nums"
@@ -367,6 +382,8 @@ export function TrendsAndRetroSection({
                   step="0.1"
                   min={0}
                   max={100}
+                  required
+                  placeholder="VD: 62"
                   value={retention30sPct}
                   onChange={(e) => setRetention30sPct(e.target.value)}
                   className="h-9 text-xs font-mono tabular-nums"
@@ -450,7 +467,7 @@ export function TrendsAndRetroSection({
                     type="button"
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={`Xóa nhật ký ${log.title}`}
+                    aria-label={`Xoá nhật ký ${log.title}`}
                     className="text-ink-muted hover:text-status-danger-fg shrink-0"
                     onClick={() => deleteRetroMutation.mutate(log.id)}
                   >

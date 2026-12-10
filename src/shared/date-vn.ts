@@ -86,3 +86,40 @@ export function isItemCleanOnDate(washUntilDateVn: string | null, todayVn: strin
   if (!washUntilDateVn) return true;
   return washUntilDateVn <= todayVn;
 }
+
+/**
+ * Ngày tính cho rà soát cuối ngày: nếu người dùng viết trước 04:00 sáng VN (00:00–03:59),
+ * ghi nhận cho ngày hôm trước để sáng dậy vẫn còn lời dặn "Sáng mai làm gì đầu tiên".
+ */
+export function getEffectiveReviewDateVn(now: Date = new Date()): string {
+  const vn = getVnDateParts(now);
+  return vn.hour < 4 ? addDaysVn(vn.dateVn, -1) : vn.dateVn;
+}
+
+/**
+ * Định dạng gọn dd/MM cho thông báo toast & nhãn thân thiện tiếng Việt.
+ */
+export function formatDdMmVn(dateVn: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateVn);
+  if (!m) return dateVn;
+  return `${m[3]}/${m[2]}`;
+}
+
+/**
+ * Định dạng đầy đủ dd/MM/yyyy cho ngày bảo hành hoặc ngày khác năm.
+ */
+export function formatDdMmYyyyVn(dateVn: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateVn);
+  if (!m) return dateVn;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/**
+ * Định dạng dd/MM nếu cùng năm với referenceTodayVn, ngược lại kèm đủ năm dd/MM/yyyy.
+ */
+export function formatSmartDateVn(dateVn: string, referenceTodayVn: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateVn);
+  if (!m) return dateVn;
+  const refYear = referenceTodayVn.slice(0, 4);
+  return m[1] === refYear ? `${m[3]}/${m[2]}` : `${m[3]}/${m[2]}/${m[1]}`;
+}

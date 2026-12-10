@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { addDaysVn, getVnDateParts } from '../src/shared/date-vn';
+import { addDaysVn, formatDdMmVn, getVnDateParts } from '../src/shared/date-vn';
 
 const FINAL_SHOT_DIR = path.resolve(process.cwd(), '.scratch', 'screenshots', 'final');
 fs.mkdirSync(FINAL_SHOT_DIR, { recursive: true });
@@ -164,8 +164,8 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.getByRole('button', { name: /Xem trước & Nhập/i }).click();
     await expect(page).toHaveURL(/\/settings#import$/);
 
-    // Load from localStorage & confirm preview
-    await page.getByRole('button', { name: /1\. Nhập từ localStorage trình duyệt/i }).click();
+    // Load from browser storage & confirm preview
+    await page.getByRole('button', { name: /1\. Nhập từ dữ liệu đã lưu trên trình duyệt/i }).click();
     await expect(page.getByText(/Xem trước dữ liệu trước khi nhập/i)).toBeVisible();
     await page.getByRole('button', { name: /Xác nhận nhập dữ liệu/i }).click();
 
@@ -297,9 +297,9 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await nlInput.fill('mai 9h họp dự án !2');
     const preview = page.getByTestId('nl-quick-add-preview');
     await expect(preview).toBeVisible();
-    await expect(preview).toContainText(tomorrowVn);
+    await expect(preview).toContainText(formatDdMmVn(tomorrowVn));
     await expect(preview).toContainText('09:00–10:00');
-    await expect(preview).toContainText('P2');
+    await expect(preview).toContainText('Cao');
     await nlInput.press('Enter');
 
     await expect(page.getByText(/Đã thêm "họp dự án"/i)).toBeVisible({ timeout: 8000 });
@@ -523,7 +523,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     // Regression: Unknown route renders dedicated 404 page
     await page.goto('/duong-dan-khong-ton-tai-404');
     await expect(page.getByText(/404 · Không tìm thấy trang/i)).toBeVisible({ timeout: 8000 });
-    await page.getByRole('button', { name: /Về trang Hôm nay/i }).click();
+    await page.locator('#main-content').getByRole('button', { name: /Về trang Hôm nay/i }).click();
     await expect(page).toHaveURL(/\/$/);
   });
 

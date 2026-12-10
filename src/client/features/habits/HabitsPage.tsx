@@ -34,6 +34,7 @@ import {
   WD_SHORT
 } from '../../../shared/roadmap/plan';
 import {
+  calWeekDays,
   cellState,
   clampPlanWeek,
   computeStreak,
@@ -45,6 +46,7 @@ import {
   formatVnShortDate,
   getCvTargetForPlanWeek,
   getDayDoc,
+  isAfterPlan,
   isGrabDay,
   phaseOfWeek,
   weekDays,
@@ -81,9 +83,11 @@ function computeCustomHabitStreak(habitId: string, logKeys: Set<string>, todayVn
 export function HabitsPage() {
   const navigate = useNavigate();
   const todayVn = useTodayVn();
+  const planCompleted = isAfterPlan(todayVn);
   const currentPlanWeek = weekOfPlanDay(todayVn);
 
   const [selectedWeek, setSelectedWeek] = useState<number>(currentPlanWeek);
+  const [calWeekAnchor, setCalWeekAnchor] = useState<string>(todayVn);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
@@ -91,28 +95,34 @@ export function HabitsPage() {
   const habitsQuery = useHabits(false);
   const upsertHabitLog = useUpsertHabitLog();
 
-  // Single log query window covering the full 13-week roadmap AND 90 days before today for streaks
+  // Sau ngày 90 (08/03/2027), lưới thói quen cá nhân tự chuyển sang tuần lịch thường để vẫn tick & giữ streak liên tục
+  const fullMonToSun = useMemo(
+    () =>
+      planCompleted
+        ? calWeekDays(calWeekAnchor)
+        : Array.from({ length: 7 }, (_, i) =>
+            addDaysVn(ROADMAP_START_VN, (selectedWeek - 1) * 7 + i - ROADMAP_START_OFFSET)
+          ),
+    [planCompleted, calWeekAnchor, selectedWeek]
+  );
+
+  // Single log query window covering the full 13-week roadmap, 90 days before today for streaks, and any post-90 week
   const logsRange = useMemo(() => {
     const planStartMon = addDaysVn(ROADMAP_START_VN, -ROADMAP_START_OFFSET);
     const planEndSun = addDaysVn(ROADMAP_START_VN, ROADMAP_DAYS - 1);
     const lookbackStart = addDaysVn(todayVn, -90);
-    const from = lookbackStart < planStartMon ? lookbackStart : planStartMon;
-    const to = todayVn > planEndSun ? todayVn : planEndSun;
+    const activeWeekStart = fullMonToSun[0] ?? todayVn;
+    const activeWeekEnd = fullMonToSun[6] ?? todayVn;
+    const from = [lookbackStart, planStartMon, activeWeekStart].sort()[0];
+    const to = [todayVn, planEndSun, activeWeekEnd].sort().at(-1) ?? todayVn;
     return { from, to };
-  }, [todayVn]);
+  }, [todayVn, fullMonToSun]);
 
   const logsQuery = useHabitLogs(logsRange.from, logsRange.to);
 
   // Selected week dates
   const slots = useMemo(() => weekSlots(selectedWeek), [selectedWeek]);
   const ks = useMemo(() => weekDays(selectedWeek), [selectedWeek]);
-  const fullMonToSun = useMemo(
-    () =>
-      Array.from({ length: 7 }, (_, i) =>
-        addDaysVn(ROADMAP_START_VN, (selectedWeek - 1) * 7 + i - ROADMAP_START_OFFSET)
-      ),
-    [selectedWeek]
-  );
 
   const state = tracker.state;
   const streakDays = useMemo(() => computeStreak(state, todayVn), [state, todayVn]);
@@ -209,11 +219,19 @@ export function HabitsPage() {
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
-            <span className="tabular-nums">Lộ trình 90 ngày</span>
-            <span aria-hidden="true">·</span>
-            <span>{phaseOfWeek(selectedWeek)}</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">Tuần {selectedWeek}/{ROADMAP_WEEKS}</span>
+            {planCompleted ? (
+              <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-[11px]">
+                Lộ trình 90 ngày đã hoàn tất
+              </Badge>
+            ) : (
+              <>
+                <span className="tabular-nums">Lộ trình 90 ngày</span>
+                <span aria-hidden="true">·</span>
+                <span>{phaseOfWeek(selectedWeek)}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">Tuần {selectedWeek}/{ROADMAP_WEEKS}</span>
+              </>
+            )}
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Thói quen &amp; Tuần
@@ -394,8 +412,8 @@ export function HabitsPage() {
                         : st === 'min'
                           ? 'bg-accent-soft text-accent-soft-fg border-accent/40 hover:border-accent'
                           : st === 'miss'
-                            ? 'bg-status-danger-soft text-status-danger-fg border-status-danger/35 hover:border-status-danger'
-                            : 'bg-surface-2 text-ink-secondary border-border hover:border-border-strong hover:text-ink';
+                            ? 'bg-surface-2 text-ink-secondary border-border-strong/75 hover:border-border-strong hover:text-ink'
+                            : 'bg-bg text-ink-secondary border-dashed border-border hover:border-border-strong hover:text-ink';
 
                     return (
                       <button
@@ -453,11 +471,11 @@ export function HabitsPage() {
                       <span>Giữ chuỗi</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2.5 rounded-xs bg-status-danger-soft border border-status-danger/35 inline-block" aria-hidden="true" />
+                      <span className="size-2.5 rounded-xs bg-surface-2 border border-border-strong/75 inline-block" aria-hidden="true" />
                       <span>Bỏ lỡ</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2.5 rounded-xs bg-surface-2 border border-border inline-block" aria-hidden="true" />
+                      <span className="size-2.5 rounded-xs bg-bg border border-dashed border-border inline-block" aria-hidden="true" />
                       <span>Chưa tới</span>
                     </span>
                   </div>
@@ -590,15 +608,50 @@ export function HabitsPage() {
               Thói quen cá nhân
             </h2>
             <p className="text-sm text-ink-secondary">
-              Tuần {selectedWeek} ({formatVnShortDate(fullMonToSun[0])}–{formatVnShortDate(fullMonToSun[6])}) · Tick từng ngày để giữ đều nhịp cá nhân.
+              {planCompleted
+                ? `Tuần lịch thường (${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}) · Tiếp tục tick từng ngày để giữ chuỗi liên tiếp.`
+                : `Tuần ${selectedWeek} (${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}) · Tick từng ngày để giữ đều nhịp cá nhân.`}
             </p>
           </div>
-          {habitsQuery.habits.length > 0 && (
-            <Button variant="outline" size="sm" onClick={openCreateDialog} className="self-start sm:self-auto min-h-10 sm:min-h-9">
-              <Plus className="size-4" aria-hidden="true" />
-              <span>Thêm thói quen</span>
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {planCompleted && (
+              <div className="inline-flex items-center rounded-md border border-border bg-surface p-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Tuần lịch trước"
+                  onClick={() => setCalWeekAnchor((d) => addDaysVn(d, -7))}
+                >
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2.5 text-xs"
+                  onClick={() => setCalWeekAnchor(todayVn)}
+                >
+                  Tuần này
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Tuần lịch sau"
+                  onClick={() => setCalWeekAnchor((d) => addDaysVn(d, 7))}
+                >
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+            {habitsQuery.habits.length > 0 && (
+              <Button variant="outline" size="sm" onClick={openCreateDialog} className="min-h-10 sm:min-h-9">
+                <Plus className="size-4" aria-hidden="true" />
+                <span>Thêm thói quen</span>
+              </Button>
+            )}
+          </div>
         </div>
 
         {habitsQuery.isLoading ? (
@@ -616,7 +669,7 @@ export function HabitsPage() {
               </div>
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-ink">Không tải được danh sách thói quen</p>
-                <p className="text-xs text-ink-muted">Hãy thử lại để đồng bộ với SQLite.</p>
+                <p className="text-xs text-ink-muted">Hãy thử lại để đồng bộ dữ liệu.</p>
               </div>
               <Button variant="outline" size="sm" onClick={() => void habitsQuery.refetch()}>
                 <RefreshCw className="size-3.5" aria-hidden="true" />

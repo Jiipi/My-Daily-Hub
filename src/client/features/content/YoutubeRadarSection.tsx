@@ -33,6 +33,8 @@ interface YoutubeRadarSectionProps {
   channels: YoutubeChannelItem[];
   signals: YoutubePainSignal[];
   isLoading: boolean;
+  aiLive?: boolean;
+  cityName?: string;
   onPrefillBridge: (text: string) => void;
 }
 
@@ -43,6 +45,8 @@ export function YoutubeRadarSection({
   channels,
   signals,
   isLoading,
+  aiLive,
+  cityName = 'Đà Nẵng',
   onPrefillBridge
 }: YoutubeRadarSectionProps) {
   const addChannelMutation = useAddYoutubeChannel();
@@ -51,9 +55,10 @@ export function YoutubeRadarSection({
   const analyzeVideoMutation = useAnalyzeYoutubeVideo();
   const generateBridgeMutation = useGenerateContentBridge();
 
-  // YouTube Suggest (client-side VN residential autocomplete)
+  // YouTube Suggest (client-side VN autocomplete)
   const [keywordSeed, setKeywordSeed] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestIsFallback, setSuggestIsFallback] = useState(false);
   const [searchingSuggest, setSearchingSuggest] = useState(false);
 
   // Public Video URL Analyzer
@@ -73,8 +78,9 @@ export function YoutubeRadarSection({
     if (!clean) return;
     setSearchingSuggest(true);
     try {
-      const list = await fetchYoutubeSearchSuggestionsVi(clean);
-      setSuggestions(list);
+      const res = await fetchYoutubeSearchSuggestionsVi(clean);
+      setSuggestions(res.items);
+      setSuggestIsFallback(res.isFallback);
     } catch {
       toast.error('Không thể quét gợi ý từ khóa YouTube.');
     } finally {
@@ -149,14 +155,26 @@ export function YoutubeRadarSection({
       {/* 1. YouTube Search Autocomplete (VN) */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2 flex-wrap">
             <Search className="size-4 text-accent shrink-0" aria-hidden="true" />
             <h2 className="text-base font-semibold text-ink">
-              Từ khóa khán giả tìm thật (YouTube VN)
+              Gợi ý từ khoá YouTube Việt Nam
             </h2>
+            {suggestions.length > 0 && (
+              <Badge
+                variant="outline"
+                className={
+                  suggestIsFallback
+                    ? 'text-[10px] text-status-warning-fg bg-status-warning-soft border-status-warning/30'
+                    : 'text-[10px] text-status-success-fg bg-status-success-soft border-status-success/30'
+                }
+              >
+                {suggestIsFallback ? 'Gợi ý ước đoán' : 'Tìm kiếm thực tế'}
+              </Badge>
+            )}
           </CardTitle>
           <CardDescription>
-            Quét gợi ý tìm kiếm tiếng Việt trực tiếp từ trình duyệt để tìm câu hỏi thực tế.
+            Quét gợi ý tìm kiếm tiếng Việt từ trình duyệt để tìm chủ đề khán giả quan tâm.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -167,7 +185,7 @@ export function YoutubeRadarSection({
                 id="yt-suggest-keyword"
                 value={keywordSeed}
                 onChange={(e) => setKeywordSeed(e.target.value)}
-                placeholder="VD: máy hút ẩm đà nẵng, bàn phím cơ…"
+                placeholder={`VD: máy hút ẩm ${cityName.toLowerCase()}, bàn phím cơ…`}
               />
             </div>
             <Button
@@ -204,17 +222,17 @@ export function YoutubeRadarSection({
         </CardContent>
       </Card>
 
-      {/* 2. YouTube Video Analyzer + RSS Pain Miner */}
+      {/* 2. YouTube Video Analyzer + RSS */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Video className="size-4 text-accent shrink-0" aria-hidden="true" />
             <h2 className="text-base font-semibold text-ink">
-              YouTube RSS Pain Miner &amp; Phân tích Video
+              Theo dõi kênh YouTube &amp; Phân tích mở bài
             </h2>
           </CardTitle>
           <CardDescription>
-            Theo dõi kênh mẫu không tốn quota API và mổ xẻ cấu trúc Hook 3s (tự bật Agentic Mode cho video ≥ 5 phút).
+            Theo dõi video mới từ các kênh mẫu và phân tích cấu trúc mở bài 3 giây đầu.
           </CardDescription>
         </CardHeader>
 
@@ -252,7 +270,7 @@ export function YoutubeRadarSection({
                   className={SELECT_CLS}
                 >
                   <option value={3}>Ngắn (&lt;5p)</option>
-                  <option value={12}>Dài (≥5p · Agentic)</option>
+                  <option value={12}>Dài (≥5p · phân tích sâu)</option>
                 </select>
               </div>
             </div>
@@ -265,10 +283,10 @@ export function YoutubeRadarSection({
               {analyzeVideoMutation.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  <span>Đang phân tích cấu trúc Hook…</span>
+                  <span>Đang phân tích cấu trúc mở bài…</span>
                 </>
               ) : (
-                <span>Phân tích cấu trúc Hook &amp; nỗi đau</span>
+                <span>Phân tích cấu trúc mở bài &amp; nỗi đau</span>
               )}
             </Button>
           </form>
@@ -362,7 +380,7 @@ export function YoutubeRadarSection({
                     <span className="truncate">{ch.channelTitle}</span>
                     <button
                       type="button"
-                      aria-label={`Xóa kênh ${ch.channelTitle}`}
+                      aria-label={`Xoá kênh ${ch.channelTitle}`}
                       disabled={deleteChannelMutation.isPending}
                       onClick={() => deleteChannelMutation.mutate(ch.id)}
                       className="size-5 rounded-full inline-flex items-center justify-center text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft transition-colors cursor-pointer shrink-0"
@@ -381,11 +399,11 @@ export function YoutubeRadarSection({
 
           <Separator />
 
-          {/* Signals & Hook Breakdown */}
+          {/* Signals & Opening Breakdown */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-ink">
-                Tín hiệu nỗi đau &amp; phân tích Hook
+                Tín hiệu nỗi đau &amp; phân tích mở bài
               </h3>
               <span className="text-xs font-mono tabular-nums text-ink-muted">
                 {signals.length} tín hiệu
@@ -434,11 +452,21 @@ export function YoutubeRadarSection({
                           </p>
                         </div>
 
-                        {sig.hookAnalysis?.usedAgenticMode && (
-                          <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                            Agentic
-                          </Badge>
-                        )}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {sig.hookAnalysis && (sig.hookAnalysis.isSample || aiLive === false) && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] text-status-warning-fg bg-status-warning-soft border-status-warning/30"
+                            >
+                              Mẫu · chưa có AI
+                            </Badge>
+                          )}
+                          {sig.hookAnalysis?.usedAgenticMode && !sig.hookAnalysis.isSample && aiLive === true && (
+                            <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                              Phân tích sâu
+                            </Badge>
+                          )}
+                        </div>
                       </div>
 
                       {sig.painQuestion && (
@@ -451,7 +479,7 @@ export function YoutubeRadarSection({
                       {sig.hookAnalysis && (
                         <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3 space-y-2 text-xs text-ink-secondary leading-relaxed">
                           <p className="break-words">
-                            <strong className="text-ink">Hook 3s: </strong>
+                            <strong className="text-ink">Mở bài 3s: </strong>
                             {sig.hookAnalysis.openingHook3s}
                           </p>
                           {sig.hookAnalysis.retentionStructure.length > 0 && (
@@ -467,7 +495,7 @@ export function YoutubeRadarSection({
                             </div>
                           )}
                           <p className="break-words">
-                            <strong className="text-ink">Góc làm lại tại Đà Nẵng: </strong>
+                            <strong className="text-ink">Góc làm lại tại {cityName}: </strong>
                             {sig.hookAnalysis.personalAdaptationAngle}
                           </p>
                         </div>

@@ -14,6 +14,7 @@ import { useAuth } from '@/app/providers/AuthProvider';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
+import { getCmdShortcutLabel } from '@/lib/platform';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -26,6 +27,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
   const navigate = useNavigate();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { authenticated, logout } = useAuth();
+  const cmdShortcut = getCmdShortcutLabel();
 
   const handleNav = (path: string) => {
     if (location.pathname === path) return;
@@ -149,7 +151,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
               <button
                 type="button"
                 onClick={onOpenCommand}
-                aria-label="Mở bảng lệnh nhanh (Ctrl+K)"
+                aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
                 className={cn(
                   'w-full h-9 rounded-lg border border-border bg-bg hover:bg-surface-2 text-ink-muted hover:text-ink flex items-center gap-2 px-2.5 text-xs transition-colors cursor-pointer',
                   'justify-center',
@@ -168,19 +170,20 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
                     !collapsed && 'lg:inline'
                   )}
                 >
-                  ⌘K
+                  {cmdShortcut}
                 </kbd>
               </button>
             }
           />
-          <TooltipContent side="right">Bảng lệnh nhanh (⌘K)</TooltipContent>
+          <TooltipContent side="right">Bảng lệnh nhanh ({cmdShortcut})</TooltipContent>
         </Tooltip>
       </div>
 
       {/* Scrollable Navigation Groups */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-1 space-y-4">
         {NAV_GROUPS.map((group) => {
-          const items = NAV_ITEMS.filter((i) => i.group === group.id);
+          const items = NAV_ITEMS.filter((i) => i.group === group.id && !i.hiddenInNav);
+          if (items.length === 0) return null;
           return (
             <div key={group.id} className="space-y-0.5">
               <div
@@ -208,7 +211,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
       <div className="border-t border-border p-2.5 space-y-1 shrink-0">
         <a
           href="/classic"
-          title="Mở bản Lộ trình 90 ngày cũ (/classic)"
+          title="Mở bản Lộ trình cũ"
           className={cn(
             'w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors',
             'justify-center',
@@ -217,7 +220,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
         >
           <Archive className="size-4 shrink-0" />
           <span className={cn('hidden truncate', !collapsed && 'lg:inline')}>
-            Tracker cũ (/classic)
+            Bản Lộ trình cũ
           </span>
         </a>
 

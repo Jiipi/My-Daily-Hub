@@ -99,7 +99,7 @@ export function useContentFeedback() {
     onSuccess: (_res, vars) => {
       toast.success(
         vars.vote === 1
-          ? 'Đã ghi nhận kiểu Hook hợp giọng điệu của bạn.'
+          ? 'Đã ghi nhận kiểu mở bài hợp giọng điệu của bạn.'
           : 'Đã ghi nhận để tránh lối mở bài này lần sau.'
       );
     },
@@ -135,12 +135,12 @@ export function useDeleteYoutubeChannel() {
   return useMutation({
     mutationFn: (id: string) => api.deleteYoutubeChannel(id),
     onSuccess: () => {
-      toast.success('Đã xóa kênh khỏi radar RSS.');
+      toast.success('Đã xoá kênh khỏi danh sách theo dõi.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa kênh YouTube.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá kênh YouTube.');
       }
     }
   });
@@ -173,7 +173,7 @@ export function useAnalyzeYoutubeVideo() {
       estimatedMinutes?: number;
     }) => api.analyzeYoutubeVideo(payload),
     onSuccess: () => {
-      toast.success('Đã phân tích cấu trúc Hook và giữ chân khán giả.');
+      toast.success('Đã phân tích cấu trúc mở bài và giữ chân khán giả.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
     },
     onError: (err) => {

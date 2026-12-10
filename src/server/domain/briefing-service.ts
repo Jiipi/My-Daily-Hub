@@ -8,13 +8,21 @@ import type {
   DailyMit,
   ProfileDna,
   ProjectWip,
+  SupportedCity,
   TodayBriefingResponse,
   WardrobeItem,
   WeatherOverridePreset,
   WeatherSnapshot,
   WeeklyReview
 } from '../../shared/types';
-import { addDaysVn, getVnDateParts, isItemCleanOnDate } from '../../shared/date-vn';
+import { getCityConfig, normalizeCity } from '../../shared/city';
+import {
+  addDaysVn,
+  computeIsoWeek,
+  formatDdMmVn,
+  getVnDateParts,
+  isItemCleanOnDate
+} from '../../shared/date-vn';
 import { DEFAULT_PROFILE_DNA } from '../db/bootstrap';
 import { fetchDaNangWeather, getWeatherOverridePreset } from './danang-weather';
 import { classifyDaNangClimate, filterAndBuildOutfits } from './danang-outfit';
@@ -51,8 +59,12 @@ export async function loadProfileDna(db: HubDatabase): Promise<ProfileDna> {
     };
   }
 
+  const parsedClimate = JSON.parse(row.climate_prefs_json) as ProfileDna['climatePrefs'];
   return {
-    climatePrefs: JSON.parse(row.climate_prefs_json),
+    climatePrefs: {
+      ...parsedClimate,
+      city: normalizeCity(parsedClimate.city)
+    },
     styleDna: JSON.parse(row.style_dna_json),
     contentDna: JSON.parse(row.content_dna_json),
     boundaries: JSON.parse(row.boundaries_json),
@@ -121,8 +133,10 @@ export async function loadAllWardrobeItems(
 export function buildCalendarWeatherAlerts(
   events: CalendarEventItem[],
   weather: WeatherSnapshot,
-  commuteMode: ProfileDna['climatePrefs']['commuteMode']
+  commuteMode: ProfileDna['climatePrefs']['commuteMode'],
+  city: SupportedCity = 'danang'
 ): string[] {
+  const cityName = getCityConfig(city).name;
   const alerts: string[] = [];
 
   for (const ev of events) {
@@ -134,7 +148,7 @@ export function buildCalendarWeatherAlerts(
 
     if (hitsRainPeak && (isOutdoorOrTransit || commuteMode === 'motorbike')) {
       alerts.push(
-        `Khung ${ev.timeSlot} (${ev.privateTitle}) trùng giờ mưa lớn tại Đà Nẵng — chủ động mang áo mưa gọn và đi sớm 10 phút.`
+        `Khung ${ev.timeSlot} (${ev.privateTitle}) trùng giờ mưa lớn tại ${cityName} — chủ động mang áo mưa gọn và đi sớm 10 phút.`
       );
     } else if (
       isOutdoorOrTransit &&
@@ -150,7 +164,7 @@ export function buildCalendarWeatherAlerts(
 
   if (alerts.length === 0 && weather.maxRainProbPct >= 65 && commuteMode === 'motorbike') {
     alerts.push(
-      `Hôm nay xác suất mưa Đà Nẵng lên tới ${weather.maxRainProbPct}% — kiểm tra sẵn áo mưa trong cốp xe máy trước khi đi.`
+      `Hôm nay xác suất mưa tại ${cityName} lên tới ${weather.maxRainProbPct}% — kiểm tra sẵn áo mưa trong cốp xe máy trước khi đi.`
     );
   }
 
@@ -158,22 +172,23 @@ export function buildCalendarWeatherAlerts(
 }
 
 function buildDeterministicBriefingHeadline(params: {
+  cityName: string;
   mitCount: number;
   doneMitCount: number;
   climateLabel: string;
   weather: WeatherSnapshot;
   eventCount: number;
 }): string {
-  const { mitCount, doneMitCount, climateLabel, weather, eventCount } = params;
+  const { cityName, mitCount, doneMitCount, climateLabel, weather, eventCount } = params;
   const mitPhrase =
     mitCount === 0
-      ? 'Chốt ngay 1–3 việc quan trọng nhất (MITs) để giữ ngày làm việc sắc nét'
+      ? 'Chốt ngay 1–3 việc trọng tâm (MIT) để giữ ngày làm việc sắc nét'
       : doneMitCount === mitCount
         ? `Tuyệt vời, bạn đã hoàn tất trọn vẹn ${mitCount}/${mitCount} việc trọng tâm hôm nay`
-        : `Tập trung dứt điểm ${mitCount - doneMitCount}/${mitCount} MIT hôm nay`;
+        : `Tập trung dứt điểm ${mitCount - doneMitCount}/${mitCount} việc trọng tâm hôm nay`;
 
   const schedPhrase = eventCount > 0 ? `kết hợp ${eventCount} mốc lịch trình` : 'lịch hôm nay khá thoáng';
-  return `Đà Nẵng đang ở chế độ ${climateLabel} (${weather.tempCurrentC}°C, mưa tối đa ${weather.maxRainProbPct}%) — ${schedPhrase}. ${mitPhrase}.`;
+  return `${cityName} đang ở chế độ ${climateLabel} (${weather.tempCurrentC}°C, mưa tối đa ${weather.maxRainProbPct}%) — ${schedPhrase}. ${mitPhrase}.`;
 }
 
 function formatVndShort(vnd: number): string {
@@ -223,6 +238,11 @@ export async function buildTodayBriefing(
   const db = env.DB;
   const vnNow = getVnDateParts();
   const { dateVn, month, hour, dayOfWeek, isoWeekVn } = vnNow;
+  // Thứ Hai kiểm tra rà soát của tuần vừa kết thúc (Chủ nhật hôm qua) để nhắc làm bù nếu quên
+  const yesterdayVn = addDaysVn(dateVn, -1);
+  const [yy, ym, yd] = yesterdayVn.split('-').map(Number);
+  const prevIsoWeekVn = computeIsoWeek(yy, ym, yd);
+  const weeklyReviewTargetWeek = dayOfWeek === 1 ? prevIsoWeekVn : isoWeekVn;
 
   const [
     dna,
@@ -321,7 +341,7 @@ export async function buildTodayBriefing(
         `SELECT week_vn, worked_well, blocked_by, change_one_thing, energy_level, created_at
          FROM weekly_reviews WHERE week_vn = ?`
       )
-      .bind(isoWeekVn)
+      .bind(weeklyReviewTargetWeek)
       .first<{
         week_vn: string;
         worked_well: string;
@@ -406,6 +426,9 @@ export async function buildTodayBriefing(
         }>()
     : null;
 
+  const activeCity = normalizeCity(dna.climatePrefs.city);
+  const activeCityCfg = getCityConfig(activeCity);
+
   let weather: WeatherSnapshot | null = null;
   let reuseCachedWeather = false;
 
@@ -415,10 +438,12 @@ export async function buildTodayBriefing(
       const noteMeta = JSON.parse(cachedBriefing.briefing_note_json) as {
         headline?: string;
         weatherPreset?: WeatherOverridePreset;
+        city?: SupportedCity;
       };
       const fetchedMs = Date.parse(parsedWeather.fetchedAt);
       const weatherAgeMs = Date.now() - fetchedMs;
       const presetMismatch = noteMeta.weatherPreset !== weatherPreset;
+      const cityMismatch = normalizeCity(noteMeta.city) !== activeCity;
       const liveExpired =
         weatherPreset === 'live' &&
         (parsedWeather.source === 'fallback_seasonal' ||
@@ -426,7 +451,7 @@ export async function buildTodayBriefing(
           weatherAgeMs < 0 ||
           weatherAgeMs > LIVE_WEATHER_TTL_MS);
 
-      if (!presetMismatch && !liveExpired) {
+      if (!presetMismatch && !cityMismatch && !liveExpired) {
         weather = parsedWeather;
         reuseCachedWeather = true;
       }
@@ -446,10 +471,10 @@ export async function buildTodayBriefing(
   }
 
   if (!weather) {
-    weather = await fetchDaNangWeather(weatherPreset);
+    weather = await fetchDaNangWeather(weatherPreset, activeCity);
   }
 
-  const climateInfo = classifyDaNangClimate(weather, month);
+  const climateInfo = classifyDaNangClimate(weather, month, activeCity);
 
   const wornTodayItemIds = new Set<string>();
   for (const row of wornLogs.results) {
@@ -508,10 +533,10 @@ export async function buildTodayBriefing(
       id: `alert-game-${g.id}`,
       type: 'game_deal',
       refId: g.id,
-      title: `Săn Đáy Giá Game: ${g.title}`,
-      subtitle: `${g.currentPriceVnd !== null ? formatVndShort(g.currentPriceVnd) : ''} (-${g.discountPct}%)${g.isHistoricalLow ? ' · Chạm ĐÁY LỊCH SỬ VND!' : ''}`,
-      badgeText: g.isHistoricalLow ? 'Đáy lịch sử' : `-${g.discountPct}%`,
-      actionLabel: 'Xem trong Game Radar'
+      title: `Giảm giá game: ${g.title}`,
+      subtitle: `${g.currentPriceVnd !== null ? formatVndShort(g.currentPriceVnd) : ''} (-${g.discountPct}%)${g.isHistoricalLow ? ' · Giá thấp nhất từ trước tới nay' : ''}`,
+      badgeText: g.isHistoricalLow ? 'Giá đáy' : `-${g.discountPct}%`,
+      actionLabel: 'Xem giá game'
     });
   }
 
@@ -520,10 +545,10 @@ export async function buildTodayBriefing(
       id: `alert-cool-${cItem.id}`,
       type: 'cooling_expired',
       refId: cItem.id,
-      title: `Hết hạn Làm Nguội: ${cItem.title} (${formatVndShort(cItem.priceVnd)})`,
+      title: `Hết hạn làm nguội: ${cItem.title} (${formatVndShort(cItem.priceVnd)})`,
       subtitle: cItem.crossCheckHint,
-      badgeText: cItem.isPlannedNeed ? 'Đã lên KH' : `Qua ${cItem.coolingDays} ngày`,
-      actionLabel: 'Quyết định: Giữ tiền / Mua'
+      badgeText: cItem.isPlannedNeed ? 'Đã lên kế hoạch' : `Qua ${cItem.coolingDays} ngày`,
+      actionLabel: 'Chốt giữ / mua'
     });
   }
 
@@ -533,13 +558,13 @@ export async function buildTodayBriefing(
       id: `alert-maint-${asset.id}`,
       type: 'maintenance_due',
       refId: asset.id,
-      title: `Đến hạn Bảo dưỡng: ${asset.name}`,
+      title: `Đến hạn bảo dưỡng: ${asset.name}`,
       subtitle:
         asset.daysUntilDue < 0
-          ? `Đã quá hạn ${Math.abs(asset.daysUntilDue)} ngày (hạn ${asset.nextDueDateVn})`
-          : `Còn ${asset.daysUntilDue} ngày tới mốc bảo dưỡng (${asset.nextDueDateVn})`,
+          ? `Đã quá hạn ${Math.abs(asset.daysUntilDue)} ngày (hạn ${formatDdMmVn(asset.nextDueDateVn)})`
+          : `Còn ${asset.daysUntilDue} ngày tới hạn (${formatDdMmVn(asset.nextDueDateVn)})`,
       badgeText: asset.daysUntilDue <= 0 ? 'Quá hạn' : `Còn ${asset.daysUntilDue} ngày`,
-      actionLabel: 'Đánh dấu đã bảo dưỡng'
+      actionLabel: 'Đã bảo dưỡng'
     });
   }
 
@@ -565,7 +590,7 @@ export async function buildTodayBriefing(
       type: 'retro_due',
       refId: pendingRetroIdea.id,
       title: `Đủ 48h ghi Nhật ký video: ${pendingRetroIdea.source_summary.slice(0, 56)}`,
-      subtitle: `Dàn ý đã xuất ngày ${pendingRetroIdea.date_vn} — nhập CTR & Giữ chân 30s để Tầng 3 AI học`,
+      subtitle: `Dàn ý đã xuất ngày ${formatDdMmVn(pendingRetroIdea.date_vn)} — nhập CTR & giữ chân 30s để rút kinh nghiệm`,
       badgeText: 'Nhật ký 48h',
       actionLabel: 'Ghi kết quả 48h'
     });
@@ -589,8 +614,8 @@ export async function buildTodayBriefing(
               id: `alert-retro-day-${twoDaysAgoVn}`,
               type: 'retro_due',
               refId: twoDaysAgoVn,
-              title: `Đủ 48h cho ${postedCount} video đã đăng ngày ${twoDaysAgoVn}`,
-              subtitle: 'Ghi 3 con số CTR · 30s · 1 bài học để khép vòng học cho kênh',
+              title: `Đủ 48h cho ${postedCount} video đã đăng ngày ${formatDdMmVn(twoDaysAgoVn)}`,
+              subtitle: 'Ghi 3 con số CTR · 30s · 1 bài học để rút kinh nghiệm cho kênh',
               badgeText: 'Nhật ký 48h',
               actionLabel: 'Ghi kết quả 48h'
             });
@@ -603,6 +628,7 @@ export async function buildTodayBriefing(
   }
 
   const liveDeterministicLine = buildDeterministicBriefingHeadline({
+    cityName: activeCityCfg.name,
     mitCount: mits.length,
     doneMitCount: mits.filter((m) => m.status === 'done').length,
     climateLabel: climateInfo.label,
@@ -669,7 +695,7 @@ export async function buildTodayBriefing(
         JSON.stringify(weather),
         calendarHash,
         JSON.stringify(outfitPicks.map((o) => o.id)),
-        JSON.stringify({ headline: briefingHeadline, weatherPreset }),
+        JSON.stringify({ headline: briefingHeadline, weatherPreset, city: activeCity }),
         JSON.stringify(conditionalCards),
         generatedAt
       )
@@ -691,9 +717,9 @@ export async function buildTodayBriefing(
 
   const greeting =
     hour < 11
-      ? 'Chào buổi sáng tại Đà Nẵng'
+      ? `Chào buổi sáng tại ${activeCityCfg.name}`
       : hour < 14
-        ? 'Nhịp nghỉ trưa tại Đà Nẵng'
+        ? `Nhịp nghỉ trưa tại ${activeCityCfg.name}`
         : hour < 18
           ? 'Buổi chiều tập trung'
           : 'Buổi tối thư giãn';
@@ -724,16 +750,23 @@ export async function buildTodayBriefing(
       }
     : null;
 
+  const showWeeklyReviewCard = dayOfWeek === 0 || (dayOfWeek === 1 && !weeklyReview);
+
   return {
     dateVn,
     isoWeekVn,
     isSunday: dayOfWeek === 0,
+    showWeeklyReviewCard,
+    weeklyReviewWeekVn: weeklyReviewTargetWeek,
+    city: activeCityCfg.id,
+    cityName: activeCityCfg.name,
     greeting,
     runtimeMode: {
       aiLive: Boolean(env.GEMINI_API_KEY?.trim()),
       mediaLive: Boolean(env.IMAGEKIT_PRIVATE_KEY?.trim() && env.IMAGEKIT_URL_ENDPOINT?.trim()),
       itadLive: Boolean(env.ITAD_API_KEY?.trim()),
       youtubeApiLive: Boolean(env.YOUTUBE_API_KEY?.trim()),
+      tmdbLive: Boolean(env.TMDB_API_KEY?.trim()),
       weatherOverride: weatherPreset
     },
     climate: {
@@ -745,7 +778,12 @@ export async function buildTodayBriefing(
     },
     weather,
     briefingHeadline,
-    calendarAlerts: buildCalendarWeatherAlerts(calendarEvents, weather, dna.climatePrefs.commuteMode),
+    calendarAlerts: buildCalendarWeatherAlerts(
+      calendarEvents,
+      weather,
+      dna.climatePrefs.commuteMode,
+      activeCity
+    ),
     calendarEvents,
     mits,
     activeProjects,

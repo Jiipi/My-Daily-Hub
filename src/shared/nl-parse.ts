@@ -1,6 +1,17 @@
 import { addDaysVn } from './date-vn';
 import type { TaskPriority } from './types';
 
+export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
+  0: 'Thường',
+  1: 'Trung bình',
+  2: 'Cao',
+  3: 'Gấp'
+};
+
+export function formatTaskPriorityLabel(priority: TaskPriority): string {
+  return TASK_PRIORITY_LABELS[priority] ?? 'Thường';
+}
+
 export interface ParsedQuickAdd {
   title: string;
   dueDateVn: string | null;
@@ -288,5 +299,39 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
     scheduledEnd,
     priority,
     hasExplicitTime
+  };
+}
+
+/**
+ * Neo lại cặp scheduledStart/scheduledEnd sang ngày người dùng chọn tay,
+ * giữ nguyên khung giờ và độ lệch ngày nếu sự kiện vắt qua nửa đêm.
+ */
+export function reanchorScheduleToDate(
+  scheduledStart: string | null,
+  scheduledEnd: string | null,
+  targetDateVn: string
+): { scheduledStart: string | null; scheduledEnd: string | null } {
+  if (!scheduledStart || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateVn)) {
+    return { scheduledStart, scheduledEnd };
+  }
+  const origStartDate = scheduledStart.slice(0, 10);
+  const startTimePart = scheduledStart.slice(11);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(origStartDate) || !startTimePart) {
+    return { scheduledStart, scheduledEnd };
+  }
+  const nextStart = `${targetDateVn}T${startTimePart}`;
+  if (!scheduledEnd) {
+    return { scheduledStart: nextStart, scheduledEnd: null };
+  }
+  const origEndDate = scheduledEnd.slice(0, 10);
+  const endTimePart = scheduledEnd.slice(11);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(origEndDate) || !endTimePart) {
+    return { scheduledStart: nextStart, scheduledEnd };
+  }
+  const dayDiff = diffCalendarDays(origEndDate, origStartDate);
+  const nextEndDate = dayDiff === 0 ? targetDateVn : addDaysVn(targetDateVn, dayDiff);
+  return {
+    scheduledStart: nextStart,
+    scheduledEnd: `${nextEndDate}T${endTimePart}`
   };
 }

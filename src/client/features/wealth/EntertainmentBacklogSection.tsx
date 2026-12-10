@@ -108,7 +108,7 @@ export function EntertainmentBacklogSection() {
   const seedMutation = useMutation({
     mutationFn: () => api.seedEntertainmentBacklog(),
     onSuccess: (res) => {
-      toast.success(`Đã nạp ${res.seeded} tựa giải trí mẫu vào Backlog.`);
+      toast.success(`Đã nạp ${res.seeded} tựa giải trí mẫu vào danh sách.`);
       invalidate();
     },
     onError: (err) => {
@@ -131,7 +131,7 @@ export function EntertainmentBacklogSection() {
         notes: notes.trim()
       }),
     onSuccess: (res) => {
-      toast.success(`Đã thêm "${res.item.title}" vào Backlog.`);
+      toast.success(`Đã thêm "${res.item.title}" vào danh sách giải trí.`);
       setTitle('');
       setNotes('');
       setPosterUrl(null);
@@ -141,7 +141,7 @@ export function EntertainmentBacklogSection() {
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể thêm vào Backlog.');
+        toast.error(err instanceof Error ? err.message : 'Không thể thêm vào danh sách giải trí.');
       }
     }
   });
@@ -152,7 +152,7 @@ export function EntertainmentBacklogSection() {
     onSuccess: (_res, vars) => {
       toast.success(
         vars.status === 'completed'
-          ? 'Đã đánh dấu xem/chơi xong — giải phóng 1 suất trong Backlog ≤ 20!'
+          ? 'Đã đánh dấu xem/chơi xong — trống thêm 1 suất trong danh sách ≤ 20!'
           : 'Đã cập nhật trạng thái mục giải trí.'
       );
       if (pickedResult?.item?.id === vars.id && vars.status !== 'queued') {
@@ -170,7 +170,7 @@ export function EntertainmentBacklogSection() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteEntertainmentItem(id),
     onSuccess: (_res, deletedId) => {
-      toast.success('Đã xóa khỏi Backlog.');
+      toast.success('Đã xoá khỏi danh sách giải trí.');
       if (pickedResult?.item?.id === deletedId) {
         setPickedResult(null);
       }
@@ -178,7 +178,7 @@ export function EntertainmentBacklogSection() {
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa mục khỏi Backlog.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá mục khỏi danh sách giải trí.');
       }
     }
   });
@@ -214,7 +214,7 @@ export function EntertainmentBacklogSection() {
       void queryClient.invalidateQueries({ queryKey: ['memory'] });
       toast.success(
         vars.vote === 1
-          ? 'Đã ghi nhận gu giải trí hợp buổi tối (dùng cho Tầng 3 AI).'
+          ? 'Đã ghi nhận gu giải trí hợp buổi tối vào bộ nhớ cá nhân.'
           : 'Đã ghi nhận nhịp hơi chậm để tránh gợi ý lại.'
       );
     },
@@ -481,7 +481,7 @@ export function EntertainmentBacklogSection() {
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base">
-                Hàng đợi Backlog gọn ({data?.queuedCount ?? 0}/{data?.maxQueued ?? 20})
+                Danh sách chờ giải trí ({data?.queuedCount ?? 0}/{data?.maxQueued ?? 20})
               </CardTitle>
               <CardDescription>
                 Khóa trần cứng 20 tựa đang chờ — muốn thêm tựa mới khi đầy thì phải xem xong hoặc gạch bớt.
@@ -505,7 +505,7 @@ export function EntertainmentBacklogSection() {
               <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs text-status-danger-fg">
                   <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-                  <span>Không tải được danh sách Backlog giải trí.</span>
+                  <span>Không tải được danh sách giải trí.</span>
                 </div>
                 <Button
                   type="button"
@@ -560,7 +560,7 @@ export function EntertainmentBacklogSection() {
                         size="icon-xs"
                         variant="ghost"
                         disabled={statusMutation.isPending || deleteMutation.isPending}
-                        aria-label={`Xóa ${item.title}`}
+                        aria-label={`Xoá ${item.title}`}
                         className="text-ink-muted hover:text-status-danger-fg"
                         onClick={() => deleteMutation.mutate(item.id)}
                       >
@@ -755,7 +755,7 @@ export function EntertainmentBacklogSection() {
                 <span>
                   {(data?.queuedCount ?? 0) >= 20
                     ? 'Đã đủ trần 20 tựa đang chờ'
-                    : 'Lưu vào Backlog gọn'}
+                    : 'Lưu vào danh sách giải trí'}
                 </span>
               </Button>
             </form>

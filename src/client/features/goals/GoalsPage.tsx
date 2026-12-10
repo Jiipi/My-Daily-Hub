@@ -20,6 +20,7 @@ import {
 import {
   formatVnShortDate,
   idxOfPlanDay,
+  isAfterPlan,
   roadWeekFor,
   weekOfPlanDay
 } from '../../../shared/roadmap/logic';
@@ -50,7 +51,16 @@ export function GoalsPage() {
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
 
-  const currentStageId = todayVn < '2027-02-06' ? 1 : todayVn < '2027-07-01' ? 2 : 3;
+  const planCompleted = isAfterPlan(todayVn);
+  // Giai đoạn 2 (06/02–30/06/2027) và Giai đoạn 3 (01/07–31/12/2027) vẫn diễn ra sau khi kết thúc lộ trình 90 ngày
+  const currentStageId =
+    todayVn < '2027-02-06'
+      ? 1
+      : todayVn < '2027-07-01'
+        ? 2
+        : todayVn <= '2027-12-31'
+          ? 3
+          : -1;
   const currentRoadWeek = idxOfPlanDay(todayVn) >= 0 ? roadWeekFor(weekOfPlanDay(todayVn)) : 1;
 
   const [openStages, setOpenStages] = useState<Set<number>>(() => new Set([currentStageId]));
@@ -158,11 +168,31 @@ export function GoalsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums shrink-0">
+          {planCompleted && (
+            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs">
+              Lộ trình 90 ngày đã hoàn tất
+            </Badge>
+          )}
           <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-ink">
             Lộ trình: <strong>{roadmapTotals.done}/{roadmapTotals.total}</strong> việc
           </span>
         </div>
       </section>
+
+      {planCompleted && (
+        <Card className="border-status-success/40 bg-status-success-soft/35">
+          <CardContent className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-status-success-fg">
+                Chúc mừng! Chặng đường 90 ngày (08/12/2026 – 07/03/2027) đã hoàn tất.
+              </p>
+              <p className="text-xs text-ink-secondary">
+                Toàn bộ biểu đồ nhiệt, quỹ tiết kiệm và danh sách việc cũ vẫn được lưu nguyên vẹn để bạn nhìn lại bất cứ lúc nào.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {tracker.isLoading ? (
         <div className="space-y-6">
@@ -189,7 +219,7 @@ export function GoalsPage() {
             <div className="space-y-1">
               <p className="text-sm font-semibold text-ink">Không tải được dữ liệu Mục tiêu</p>
               <p className="text-xs text-ink-muted">
-                Kết nối tạm gián đoạn. Hãy thử tải lại dữ liệu Lộ trình từ SQLite.
+                Kết nối tạm gián đoạn. Hãy thử tải lại dữ liệu Lộ trình.
               </p>
             </div>
             <Button variant="outline" size="sm" onClick={() => void tracker.refetch()}>

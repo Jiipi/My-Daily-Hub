@@ -13,8 +13,10 @@ import type {
   LearnedRuleDomain,
   LocationMode,
   ProfileDna,
+  SupportedCity,
   WeatherSnapshot
 } from '../../shared/types';
+import { getCityConfig } from '../../shared/city';
 
 const SanitizedPromptBrand: unique symbol = Symbol('SanitizedPromptBrand');
 
@@ -120,12 +122,13 @@ export function buildSanitizedBriefingPrompt(input: {
   const safeMits = input.mitTitles.slice(0, 3).map((t) => scrubSensitiveText(t).slice(0, 120));
   const safeRules = input.learnedRules.slice(0, 15).map((r) => scrubSensitiveText(r).slice(0, 160));
 
+  const cityCfg = getCityConfig(input.dna.climatePrefs.city);
   const systemInstruction =
-    'Bạn là trợ lý điều phối buổi sáng cực gọn tại Đà Nẵng. Trả lời bằng tiếng Việt tự nhiên, súc tích trong đúng 1-2 câu thực dụng, không sáo rỗng.';
+    `Bạn là trợ lý điều phối buổi sáng cực gọn tại ${cityCfg.name}. Trả lời bằng tiếng Việt tự nhiên, súc tích trong đúng 1-2 câu thực dụng, không sáo rỗng.`;
 
   const payload = {
     dateVn: input.dateVn,
-    city: 'Da Nang',
+    city: cityCfg.asciiName,
     commute: input.dna.climatePrefs.commuteMode,
     heatSensitivity: input.dna.climatePrefs.heatSensitivity,
     preferWaterproofOuter: input.dna.climatePrefs.preferWaterproofOuter,
@@ -150,10 +153,14 @@ export function buildSanitizedBriefingPrompt(input: {
   );
 }
 
-export function buildSanitizedWardrobeTagPrompt(hintName?: string): SanitizedPrompt {
+export function buildSanitizedWardrobeTagPrompt(
+  hintName?: string,
+  city: SupportedCity = 'danang'
+): SanitizedPrompt {
   const safeHint = hintName ? scrubSensitiveText(hintName).slice(0, 60) : '';
+  const cityName = getCityConfig(city).name;
   return createBrandedPrompt(
-    'Bạn là bộ phân loại trang phục cho tủ đồ khí hậu Đà Nẵng. Chỉ trả về JSON hợp lệ theo schema.',
+    `Bạn là bộ phân loại trang phục cho tủ đồ khí hậu ${cityName}. Chỉ trả về JSON hợp lệ theo schema.`,
     `Phân tích ảnh món đồ trang phục đã xóa EXIF${safeHint ? ` (gợi ý tên: ${safeHint})` : ''} và trả về JSON gồm: name (tiếng Việt ngắn gọn), category (top|bottom|outerwear|shoes|onepiece|accessory), colorPrimary (tiếng Việt), material (cotton|linen|synthetic|denim|leather|suede|knit|waterproof), warmthLevel (1..5), waterSafe (boolean), hemClearance (high|normal|floor_drag), formality (1..5).`
   );
 }
@@ -190,10 +197,11 @@ export function buildSanitizedYoutubeHookPrompt(input: {
 }): SanitizedPrompt {
   const safeTitle = scrubSensitiveText(input.videoTitle || 'Video tham khảo').slice(0, 140);
   const safePillars = input.dna.contentDna.pillars.map((p) => scrubSensitiveText(p).slice(0, 80));
+  const cityName = getCityConfig(input.dna.climatePrefs.city).name;
 
   return createBrandedPrompt(
     'Bạn là chuyên gia mổ xẻ cấu trúc giữ chân khán giả (Hook & Retention) trên YouTube. Chỉ trả về JSON hợp lệ bằng tiếng Việt.',
-    `Phân tích video công khai "${safeTitle}" và đối chiếu với 3 trụ cột kênh cá nhân (${safePillars.join(' | ')}). Trả về JSON gồm: openingHook3s (cách video mở bài trong 3-5 giây đầu), retentionStructure (mảng 3 nhịp chuyển giữ chân người xem), audiencePainExtracted (nỗi đau/câu hỏi cốt lõi của khán giả), personalAdaptationAngle (1 góc nhìn đời thật tại Đà Nẵng để làm lại theo chất riêng).`
+    `Phân tích video công khai "${safeTitle}" và đối chiếu với 3 trụ cột kênh cá nhân (${safePillars.join(' | ')}). Trả về JSON gồm: openingHook3s (cách video mở bài trong 3-5 giây đầu), retentionStructure (mảng 3 nhịp chuyển giữ chân người xem), audiencePainExtracted (nỗi đau/câu hỏi cốt lõi của khán giả), personalAdaptationAngle (1 góc nhìn đời thật tại ${cityName} để làm lại theo chất riêng).`
   );
 }
 

@@ -364,7 +364,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Restrained ViewTransition styling */
+/* Restrained ViewTransition styling — never swallow clicks/drags while a route transition settles */
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--motion-base);

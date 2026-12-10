@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDaysVn } from '../../../shared/date-vn';
 import { dayOfWeekVn } from '../../../shared/roadmap/logic';
@@ -27,17 +28,30 @@ export function MiniCalendar({
   weekStartsOn,
   onSelectDate
 }: MiniCalendarProps) {
-  const year = Number(selectedDateVn.slice(0, 4));
-  const month = Number(selectedDateVn.slice(5, 7));
+  const [viewYm, setViewYm] = useState(() => ({
+    year: Number(selectedDateVn.slice(0, 4)),
+    month: Number(selectedDateVn.slice(5, 7))
+  }));
+
+  useEffect(() => {
+    setViewYm({
+      year: Number(selectedDateVn.slice(0, 4)),
+      month: Number(selectedDateVn.slice(5, 7))
+    });
+  }, [selectedDateVn]);
+
+  const { year, month } = viewYm;
   const currentMonthPrefix = `${year}-${String(month).padStart(2, '0')}`;
   const days = buildMonthGrid(year, month, weekStartsOn);
   const headers = weekStartsOn === 1 ? HEADERS_MON : HEADERS_SUN;
 
+  // Chuyển tháng chỉ lật khung lịch nhỏ, không ép lịch chính nhảy sang chế độ Ngày
   const shiftMonth = (delta: number) => {
     const dt = new Date(Date.UTC(year, month - 1 + delta, 1));
-    const y = dt.getUTCFullYear();
-    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
-    onSelectDate(`${y}-${m}-01`);
+    setViewYm({
+      year: dt.getUTCFullYear(),
+      month: dt.getUTCMonth() + 1
+    });
   };
 
   return (
@@ -51,17 +65,17 @@ export function MiniCalendar({
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label="Tháng trước"
-            className="size-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
+            className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
           >
-            <ChevronLeft className="size-3.5" />
+            <ChevronLeft className="size-4 sm:size-3.5" />
           </button>
           <button
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label="Tháng sau"
-            className="size-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
+            className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
           >
-            <ChevronRight className="size-3.5" />
+            <ChevronRight className="size-4 sm:size-3.5" />
           </button>
         </div>
       </div>

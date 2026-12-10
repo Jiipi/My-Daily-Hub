@@ -24,6 +24,7 @@ export interface NavItemConfig {
   icon: LucideIcon;
   shortcut?: string;
   description: string;
+  hiddenInNav?: boolean;
 }
 
 export const NAV_GROUPS: Array<{ id: NavGroupId; label: string }> = [
@@ -99,7 +100,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/wardrobe',
     group: 'life',
     icon: Shirt,
-    description: 'Tủ đồ thực chiến Đà Nẵng, khóa giặt 3 ngày và tách nền tự động'
+    description: 'Tủ đồ theo thời tiết, khoá giặt 3 ngày và tách nền tự động'
   },
   {
     id: 'content',
@@ -108,7 +109,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/content',
     group: 'life',
     icon: Video,
-    description: 'Xưởng Hook YouTube RSS và cầu nối Đời sống → Nội dung'
+    description: 'Xưởng ý tưởng YouTube và cầu nối Đời sống → Nội dung'
   },
   {
     id: 'wealth',
@@ -126,7 +127,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/settings',
     group: 'system',
     icon: Settings,
-    description: 'Giao diện, ngày Grab, Profile DNA, nhập/xuất dữ liệu và PIN'
+    description: 'Giao diện, ngày Grab, Hồ sơ DNA, nhập/xuất dữ liệu và PIN'
   },
   {
     id: 'styleguide',
@@ -135,7 +136,8 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/styleguide',
     group: 'system',
     icon: Palette,
-    description: 'Hệ thống thiết kế Nhịp (Paper & Ink · Cobalt) và trạng thái UI'
+    description: 'Hệ thống thiết kế Nhịp và trạng thái giao diện',
+    hiddenInNav: true
   }
 ];
 

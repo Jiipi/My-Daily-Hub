@@ -1,12 +1,13 @@
-import React, { startTransition, useRef, useState } from 'react';
+import React, { startTransition, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Check,
   Clock,
   ExternalLink,
   Loader2,
+  PiggyBank,
   Plus,
   ShieldAlert,
   Shirt,
@@ -16,22 +17,23 @@ import {
 import { toast } from 'sonner';
 import type { QuickCapturePrefill, QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
 import { api } from '@/lib/api';
-import { useTodayVn } from '@/lib/use-today-vn';
-import {
-  TRACKER_DOCS_KEY,
-  type TrackerDocsCacheData,
-  usePutTrackerDoc,
-  useTrackerDocs
-} from '@/features/tracker/queries';
+import { TRACKER_DOCS_KEY } from '@/features/tracker/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { buildTrackerStateFromDocs, getDayDoc } from '../../../shared/roadmap/logic';
 import type {
   CoolingCategory,
   CoolingVaultItem,
@@ -41,6 +43,7 @@ import type {
 import { sanitizeHttpUrl } from '../../../shared/url-safety';
 import {
   formatVnd,
+  PROTECTION_KEYS,
   useCreateContentFromWealthItem,
   useCreateCoolingItem,
   useDeleteCoolingItem,
@@ -96,11 +99,7 @@ export function CoolingVaultSection({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const outletCtx = useOutletContext<ShellOutletContext | null>();
-  const todayVn = useTodayVn();
-  // Giữ subscription TRACKER_DOCS_KEY luôn hydrated khi mở thẳng /wealth
-  useTrackerDocs();
-  const putTrackerDoc = usePutTrackerDoc();
-  const creditedItemIdsRef = useRef<Set<string>>(new Set());
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<CoolingVaultItem | null>(null);
   const dnaQuery = useQuery({
     queryKey: ['profile-dna'],
     queryFn: () => api.getProfileDna(),
@@ -113,6 +112,34 @@ export function CoolingVaultSection({
   const seedMutation = useSeedProtectionDemo();
   const contentMutation = useCreateContentFromWealthItem();
 
+  const creditFundMutation = useMutation({
+    mutationFn: (item: CoolingVaultItem) => api.creditCoolingItemToFund(item.id),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: TRACKER_DOCS_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      toast.success(
+        `Đã cộng +${formatVnd(res.creditedAmountVnd)} vào Quỹ tích lũy hôm nay (Mục tiêu & Quỹ)!`,
+        {
+          action: {
+            label: 'Xem Quỹ',
+            onClick: () => startTransition(() => navigate('/goals'))
+          }
+        }
+      );
+    },
+    onError: (err) => {
+      const status = (err as { status?: number })?.status;
+      if (status === 401) return;
+      if (status === 409) {
+        void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
+        toast.info('Khoản tiền giữ ví này đã được cộng vào Quỹ rồi.');
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : 'Không thể cộng khoản giữ ví vào Quỹ.');
+    }
+  });
+
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CoolingCategory>('tech');
   const [priceStr, setPriceStr] = useState('');
@@ -123,50 +150,26 @@ export function CoolingVaultSection({
   const numericPricePreview = Number(priceStr.replace(/[^\d]/g, '')) || 0;
 
   const handleAddSavedToTodayFund = (item: CoolingVaultItem) => {
-    if (creditedItemIdsRef.current.has(item.id)) {
-      toast.info('Khoản tiền giữ ví này đã được cộng vào Quỹ hôm nay rồi.');
+    if (item.creditedToFundAt) {
+      toast.info('Khoản tiền giữ ví này đã được cộng vào Quỹ rồi.');
       return;
     }
-    // Đọc trực tiếp cache mới nhất của React Query thay vì closure cũ để tránh ghi đè khi cộng nhiều món liên tiếp
-    const queryState = queryClient.getQueryState<TrackerDocsCacheData>(TRACKER_DOCS_KEY);
-    if (!queryState || queryState.status !== 'success' || !queryState.data) {
-      toast.error('Dữ liệu Quỹ Lộ trình chưa tải xong — hãy thử lại sau giây lát.');
-      return;
-    }
-    const freshState = buildTrackerStateFromDocs(queryState.data.docs);
-    const existing = getDayDoc(freshState, todayVn);
-    const nextMoney = Math.min(1_000_000_000, (existing.money ?? 0) + item.priceVnd);
-    creditedItemIdsRef.current.add(item.id);
-    putTrackerDoc.mutate(
-      { id: `d-${todayVn}`, data: { ...existing, money: nextMoney } },
-      {
-        onSuccess: () => {
-          toast.success(
-            `Đã chuyển +${formatVnd(item.priceVnd)} vào Quỹ tích lũy hôm nay (Mục tiêu & Quỹ)!`,
-            {
-              action: {
-                label: 'Xem Quỹ',
-                onClick: () => startTransition(() => navigate('/goals'))
-              }
-            }
-          );
-        },
-        onError: () => {
-          creditedItemIdsRef.current.delete(item.id);
-        }
-      }
-    );
+    creditFundMutation.mutate(item);
   };
 
-  const handleDropSaveMoney = (item: CoolingVaultItem) => {
+  const handleDropSaveMoney = (item: CoolingVaultItem, autoCreditFund = false) => {
     resolveMutation.mutate(
       { id: item.id, action: 'drop_save_money', skipDefaultToast: true },
       {
         onSuccess: () => {
+          if (autoCreditFund) {
+            handleAddSavedToTodayFund(item);
+            return;
+          }
           toast.success(`Đã giữ ví +${formatVnd(item.priceVnd)}! Cộng luôn vào Quỹ 90 ngày hôm nay?`, {
             duration: 7000,
             action: {
-              label: `Cộng Quỹ (+${Math.round(item.priceVnd / 1000)}k)`,
+              label: `Cộng quỹ (+${Math.round(item.priceVnd / 1000)}k)`,
               onClick: () => handleAddSavedToTodayFund(item)
             }
           });
@@ -181,10 +184,10 @@ export function CoolingVaultSection({
       {
         onSuccess: () => {
           if (item.category === 'game') {
-            toast.success(`Đã mua "${item.title}" — đẩy luôn vào Backlog Giải trí?`, {
+            toast.success(`Đã mua "${item.title}" — thêm vào Danh sách giải trí?`, {
               duration: 7000,
               action: {
-                label: 'Đẩy vào Backlog',
+                label: 'Thêm vào Giải trí',
                 onClick: () => {
                   void api
                     .addEntertainmentItem({
@@ -195,12 +198,12 @@ export function CoolingVaultSection({
                       notes: 'Mua sau khi qua Kho làm nguội'
                     })
                     .then(() => {
-                      toast.success(`Đã thêm "${item.title}" vào Backlog Giải trí!`);
+                      toast.success(`Đã thêm "${item.title}" vào Danh sách giải trí!`);
                       void queryClient.invalidateQueries({ queryKey: ['entertainment'] });
                     })
                     .catch((err) => {
                       toast.error(
-                        err instanceof Error ? err.message : 'Không thể thêm vào Backlog Giải trí.'
+                        err instanceof Error ? err.message : 'Không thể thêm vào Danh sách giải trí.'
                       );
                     });
                 }
@@ -215,7 +218,7 @@ export function CoolingVaultSection({
               }
             });
           } else if (item.category === 'clothing') {
-            toast.success(`Đã mua "${item.title}" — thêm vào Tủ đồ Đà Nẵng ngay?`, {
+            toast.success(`Đã mua "${item.title}" — thêm vào Tủ đồ ngay?`, {
               duration: 7000,
               action: {
                 label: 'Thêm Tủ đồ',
@@ -279,7 +282,7 @@ export function CoolingVaultSection({
                 </h2>
               </CardTitle>
               <CardDescription className="text-ink-secondary">
-                Chặn dopamine chốt đơn cảm tính cho quần áo, Gunpla, công nghệ và game. Hủy mua thành công sẽ cộng thẳng vào tiền đã giữ ví.
+                Chặn cảm hứng chốt đơn vội cho quần áo, mô hình, công nghệ và game. Huỷ mua thành công sẽ cộng thẳng vào tiền đã giữ ví.
               </CardDescription>
             </div>
 
@@ -358,7 +361,7 @@ export function CoolingVaultSection({
               <div className="rounded-[var(--radius-md)] border border-status-warning/35 bg-status-warning-soft/55 px-3 py-2 flex items-start gap-2 text-xs text-status-warning-fg">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  Backlog Giải trí đang có <strong>{backlogQueuedCount}/20</strong> tựa chưa chơi — cân nhắc hoàn thành bớt trước khi mua thêm game mới!
+                  Danh sách giải trí đang có <strong>{backlogQueuedCount}/20</strong> tựa chưa chơi — cân nhắc hoàn thành bớt trước khi mua thêm game mới!
                 </span>
               </div>
             )}
@@ -366,7 +369,7 @@ export function CoolingVaultSection({
             {category === 'clothing' && title.trim().length >= 2 && (
               <div className="rounded-[var(--radius-md)] border border-accent/25 bg-accent-soft/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-ink-secondary">
-                  Đối chiếu trước với Tủ đồ Đà Nẵng để tránh mua trùng màu/chất liệu?
+                  Đối chiếu trước với Tủ đồ để tránh mua trùng màu/chất liệu?
                 </span>
                 <Button
                   type="button"
@@ -552,9 +555,15 @@ export function CoolingVaultSection({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Xóa ${item.title} khỏi Kho Làm Nguội`}
+                          aria-label={`Xoá ${item.title} khỏi Kho Làm Nguội`}
                           disabled={deleteMutation.isPending}
-                          onClick={() => deleteMutation.mutate(item.id)}
+                          onClick={() => {
+                            if (isActive) {
+                              setPendingDeleteItem(item);
+                            } else {
+                              deleteMutation.mutate(item.id);
+                            }
+                          }}
                           className="text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
@@ -564,6 +573,23 @@ export function CoolingVaultSection({
 
                     {isActive && (
                       <>
+                        {isReady && (
+                          <div className="rounded-[var(--radius-md)] border border-status-warning/40 bg-surface px-3 py-2 text-xs text-ink leading-relaxed">
+                            {item.notes ? (
+                              <>
+                                <strong className="text-status-warning-fg">
+                                  Lý do bạn ghi lúc đầu:{' '}
+                                </strong>
+                                &ldquo;{item.notes}&rdquo; — lý do này hôm nay còn đúng không?
+                              </>
+                            ) : (
+                              <span>
+                                Đã qua thời gian chờ làm nguội — bạn có còn thật sự cần món này hôm nay không?
+                              </span>
+                            )}
+                          </div>
+                        )}
+
                         <p className="rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-xs text-ink-secondary leading-relaxed">
                           {item.crossCheckHint}
                         </p>
@@ -581,7 +607,7 @@ export function CoolingVaultSection({
                               <span>Bỏ mua · Cộng tiền giữ ví</span>
                             </Button>
 
-                            {(item.isExpiredNow || item.isPlannedNeed) && (
+                            {(item.isExpiredNow || item.isPlannedNeed) ? (
                               <Button
                                 type="button"
                                 variant="outline"
@@ -592,6 +618,11 @@ export function CoolingVaultSection({
                               >
                                 Đã mua
                               </Button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-status-warning-fg px-2 py-1 rounded-md bg-status-warning-soft/60">
+                                <Clock className="size-3" aria-hidden="true" />
+                                <span>{item.remainingLabel}</span>
+                              </span>
                             )}
 
                             {item.category === 'clothing' && (
@@ -629,23 +660,72 @@ export function CoolingVaultSection({
                             className="text-ink-secondary hover:text-ink"
                           >
                             <Sparkles className="size-3" aria-hidden="true" />
-                            <span>Rút bài học làm Video</span>
+                            <span>Tạo góc video</span>
                           </Button>
                         </div>
                       </>
                     )}
 
-                    {isSaved && (
-                      <p className="text-xs font-medium text-status-success-fg flex items-center gap-1.5">
-                        <Check className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Đã bỏ mua cảm tính — giữ lại{' '}
-                          <span className="font-mono tabular-nums font-semibold">
-                            {formatVnd(item.priceVnd)}
-                          </span>{' '}
-                          trong ví.
-                        </span>
-                      </p>
+                    {(isSaved || isPurchased) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+                        {isSaved ? (
+                          <p className="text-xs font-medium text-status-success-fg flex items-center gap-1.5">
+                            <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              Đã bỏ mua — giữ lại{' '}
+                              <span className="font-mono tabular-nums font-semibold">
+                                {formatVnd(item.priceVnd)}
+                              </span>{' '}
+                              trong ví.
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="text-xs text-ink-secondary">
+                            Đã chốt mua sau khi cân nhắc ({formatVnd(item.priceVnd)}).
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isSaved && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={
+                                Boolean(item.creditedToFundAt) ||
+                                (creditFundMutation.isPending && creditFundMutation.variables?.id === item.id)
+                              }
+                              onClick={() => handleAddSavedToTodayFund(item)}
+                              className="bg-surface text-ink min-h-8"
+                            >
+                              <PiggyBank className="size-3 text-accent" aria-hidden="true" />
+                              <span>
+                                {item.creditedToFundAt
+                                  ? 'Đã cộng quỹ'
+                                  : `Cộng quỹ (+${Math.round(item.priceVnd / 1000)}k)`}
+                              </span>
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={contentMutation.isPending}
+                            onClick={() =>
+                              contentMutation.mutate({
+                                sourceType: 'cooling_item',
+                                sourceRefId: item.id,
+                                sourceSummary: isSaved
+                                  ? `Bỏ mua ${item.title} và giữ lại ${formatVnd(item.priceVnd)} nhờ Kho làm nguội`
+                                  : `Trải nghiệm sau khi cân nhắc và mua ${item.title} (${formatVnd(item.priceVnd)})`
+                              })
+                            }
+                            className="text-ink-secondary hover:text-ink"
+                          >
+                            <Sparkles className="size-3" aria-hidden="true" />
+                            <span>Tạo góc video</span>
+                          </Button>
+                        </div>
+                      </div>
                     )}
                   </article>
                 );
@@ -654,6 +734,61 @@ export function CoolingVaultSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Xác nhận khi xoá món đang chờ làm nguội để tránh bỏ qua cơ chế cộng quỹ */}
+      <Dialog
+        open={pendingDeleteItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteItem(null);
+        }}
+      >
+        <DialogContent className="bg-surface border border-border sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg text-ink">
+              Bạn muốn bỏ ý định mua hay xoá hẳn?
+            </DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              Món <strong className="text-ink">{pendingDeleteItem?.title}</strong> (
+              {pendingDeleteItem ? formatVnd(pendingDeleteItem.priceVnd) : ''}) đang trong thời gian chờ làm nguội. Nếu bạn đã quyết định không mua nữa, hãy ghi nhận giữ ví để cộng vào Quỹ mục tiêu.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPendingDeleteItem(null)}
+            >
+              Huỷ
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (!pendingDeleteItem) return;
+                const id = pendingDeleteItem.id;
+                setPendingDeleteItem(null);
+                deleteMutation.mutate(id);
+              }}
+            >
+              Xoá hẳn
+            </Button>
+            <Button
+              type="button"
+              disabled={resolveMutation.isPending}
+              onClick={() => {
+                if (!pendingDeleteItem) return;
+                const target = pendingDeleteItem;
+                setPendingDeleteItem(null);
+                handleDropSaveMoney(target, true);
+              }}
+              className="bg-status-success text-accent-fg hover:bg-status-success/90"
+            >
+              Bỏ ý định mua, cộng vào quỹ
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

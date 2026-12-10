@@ -311,7 +311,7 @@ function CalendarEventCardInner({
                 size="sm"
                 variant="destructive"
                 onClick={() => onDeleteEvent(item.id)}
-                aria-label={`Xóa sự kiện ${item.title}`}
+                aria-label={`Xoá sự kiện ${item.title}`}
               >
                 <Trash2 className="size-3.5" />
               </Button>

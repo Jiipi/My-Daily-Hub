@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef } from 'react';
+import { lazy, useEffect, useRef, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'sonner';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -66,10 +66,27 @@ function PreferencesSyncBridge() {
   return null;
 }
 
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return isMobile;
+}
+
 export function NhipApp() {
   const { authChecked, authenticated, localDevHintPin, markAuthenticated } = useAuth();
   const { resolvedTheme } = useTheme();
   const location = useLocation();
+  const isMobile = useIsMobileViewport();
 
   const isPublicStyleguide = location.pathname === '/styleguide';
 
@@ -77,7 +94,7 @@ export function NhipApp() {
     <>
       <Toaster
         theme={resolvedTheme}
-        position="bottom-right"
+        position={isMobile ? 'top-center' : 'bottom-right'}
         richColors={false}
         toastOptions={{
           classNames: {

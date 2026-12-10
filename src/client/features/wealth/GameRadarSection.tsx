@@ -10,8 +10,7 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
-  Trash2,
-  Zap
+  Trash2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -63,7 +62,7 @@ export function GameRadarSection({
       }),
     onSuccess: (_res, game) => {
       void queryClient.invalidateQueries({ queryKey: ['entertainment'] });
-      toast.success(`Đã đẩy "${game.title}" sang Backlog Giải trí!`, {
+      toast.success(`Đã đưa "${game.title}" sang Danh sách giải trí!`, {
         action: {
           label: 'Mở Giải trí',
           onClick: () => startTransition(() => navigate('/wealth?tab=entertainment'))
@@ -72,7 +71,7 @@ export function GameRadarSection({
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
-        toast.error(err instanceof Error ? err.message : 'Không thể đẩy game sang Backlog Giải trí.');
+        toast.error(err instanceof Error ? err.message : 'Không thể đưa game sang Danh sách giải trí.');
       }
     }
   });
@@ -138,7 +137,7 @@ export function GameRadarSection({
             <div className="rounded-[var(--radius-md)] border border-status-warning/35 bg-status-warning-soft/55 px-3 py-2 flex items-start gap-2 text-xs text-status-warning-fg">
               <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                Backlog Giải trí hiện có <strong>{backlogQueuedCount}/20</strong> tựa chưa chơi — cân nhắc dọn bớt trước khi chốt thêm deal Steam!
+                Danh sách giải trí hiện có <strong>{backlogQueuedCount}/20</strong> tựa chưa chơi — cân nhắc dọn bớt trước khi chốt thêm deal Steam!
               </span>
             </div>
           )}
@@ -157,19 +156,7 @@ export function GameRadarSection({
               ) : (
                 <RefreshCw className="size-3.5" aria-hidden="true" />
               )}
-              <span>Quét giá Live Steam/ITAD</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={checkDealsMutation.isPending || games.length === 0}
-              onClick={() => checkDealsMutation.mutate(true)}
-              className="min-h-9"
-            >
-              <Zap className="size-3.5 text-accent" aria-hidden="true" />
-              <span>Giả lập Flash Sale (-75%)</span>
+              <span>Quét giá Steam mới nhất</span>
             </Button>
 
             {!isLoading && games.length === 0 && (
@@ -323,7 +310,7 @@ export function GameRadarSection({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        aria-label={`Xóa ${g.title} khỏi danh sách theo dõi`}
+                        aria-label={`Xoá ${g.title} khỏi danh sách theo dõi`}
                         disabled={deleteMutation.isPending}
                         onClick={() => deleteMutation.mutate(g.id)}
                         className="text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft shrink-0"
@@ -388,7 +375,7 @@ export function GameRadarSection({
                           className="bg-surface text-ink"
                         >
                           <Dices className="size-3" aria-hidden="true" />
-                          <span>Đã mua → Backlog</span>
+                          <span>Đã mua → Danh sách chơi</span>
                         </Button>
                         <Button
                           type="button"
@@ -399,13 +386,18 @@ export function GameRadarSection({
                             contentMutation.mutate({
                               sourceType: 'game',
                               sourceRefId: g.id,
-                              sourceSummary: `${g.title} giảm ${g.discountPct}% còn ${formatVnd(g.currentPriceVnd)}`
+                              sourceSummary:
+                                g.currentPriceVnd === null
+                                  ? `Trải nghiệm và đánh giá tựa game ${g.title}`
+                                  : g.discountPct > 0
+                                    ? `${g.title} giảm ${g.discountPct}% còn ${formatVnd(g.currentPriceVnd)}`
+                                    : `${g.title} (giá hiện tại ${formatVnd(g.currentPriceVnd)})`
                             })
                           }
                           className="text-ink-secondary hover:text-ink"
                         >
                           <Sparkles className="size-3" aria-hidden="true" />
-                          <span>Tạo góc Video</span>
+                          <span>Tạo góc video</span>
                         </Button>
                       </div>
                     </div>

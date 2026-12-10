@@ -7,6 +7,7 @@ import type {
   YoutubeChannelItem,
   YoutubePainSignal
 } from '../../shared/types';
+import { getCityConfig } from '../../shared/city';
 import { getVnDateParts } from '../../shared/date-vn';
 import {
   buildSanitizedContentBridgePrompt,
@@ -169,8 +170,8 @@ export async function syncYoutubeRssSignals(env: Env): Promise<{ syncedVideos: n
               entry.videoUrl,
               entry.channelTitle,
               entry.publishedAt,
-              question ??
-                `Khán giả quan tâm: Làm sao áp dụng "${entry.videoTitle.slice(0, 65)}..." vào thực tế tiết kiệm & bền lâu?`,
+              // Không tự bịa câu hỏi khán giả khi chưa cấu hình YouTube API key
+              question ?? null,
               nowIso
             )
             .run();
@@ -303,13 +304,15 @@ export async function createLifeToContentIdea(
     learnedRules: contentRules.map((r) => r.ruleText)
   });
 
+  const cityName = getCityConfig(dna.climatePrefs.city).name;
   const generated = await generateContentBridgeOutput(
     env,
     prompt,
     {
       sourceType: input.sourceType,
       cleanSummary,
-      pillar: selectedPillar
+      pillar: selectedPillar,
+      cityName
     },
     dna.aiModels.fastModel
   );
@@ -442,6 +445,7 @@ export async function seedStarterContentSignals(
 ): Promise<void> {
   const nowIso = new Date().toISOString();
   const { dateVn } = getVnDateParts();
+  const cityName = getCityConfig(dna.climatePrefs.city).name;
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO youtube_channels (id, channel_id, channel_title, niche_tag, created_at)
@@ -454,8 +458,13 @@ export async function seedStarterContentSignals(
     env.DB.prepare(
       `INSERT OR IGNORE INTO youtube_pain_signals
        (id, video_id, video_title, video_url, channel_title, published_at, pain_question, created_at)
-       VALUES ('ytsig-dQw4w9WgXcQ', 'dQw4w9WgXcQ', 'Setup góc làm việc tối giản chịu ẩm mùa mưa miền Trung', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'Kênh Mẫu Đời Sống & Tech', ?, 'Bình luận hỏi nhiều: "Ở Đà Nẵng mùa mưa tháng 10 ẩm 90% thì dùng máy hút ẩm bao nhiêu lít và kê đồ điện tử sao không mốc?"', ?)`
-    ).bind(nowIso, nowIso),
+       VALUES ('ytsig-dQw4w9WgXcQ', 'dQw4w9WgXcQ', ?, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'Kênh Mẫu Đời Sống & Tech', ?, ?, ?)`
+    ).bind(
+      `Setup góc làm việc tối giản chịu ẩm mùa mưa tại ${cityName}`,
+      nowIso,
+      `Bình luận hỏi nhiều: "Ở ${cityName} mùa mưa ẩm cao thì dùng máy hút ẩm bao nhiêu lít và kê đồ điện tử sao không mốc?"`,
+      nowIso
+    ),
     env.DB.prepare(
       `INSERT OR IGNORE INTO youtube_pain_signals
        (id, video_id, video_title, video_url, channel_title, published_at, pain_question, created_at)
@@ -473,7 +482,7 @@ export async function seedStarterContentSignals(
     await createLifeToContentIdea(env, dna, {
       sourceType: 'outfit',
       sourceSummary:
-        'Cách mình xoay vòng 25 món đồ gọn nhẹ theo 4 kiểu thời tiết mưa nắng thất thường tại Đà Nẵng'
+        `Cách mình xoay vòng 25 món đồ gọn nhẹ theo thời tiết mưa nắng thất thường tại ${cityName}`
     });
   }
 }

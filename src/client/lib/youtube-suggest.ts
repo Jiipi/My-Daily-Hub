@@ -3,9 +3,14 @@
  * (dùng IP dân cư của người dùng tại Đà Nẵng để không bị Google chặn IP máy chủ đám mây).
  */
 
-export async function fetchYoutubeSearchSuggestionsVi(query: string): Promise<string[]> {
+export interface YoutubeSuggestResult {
+  items: string[];
+  isFallback: boolean;
+}
+
+export async function fetchYoutubeSearchSuggestionsVi(query: string): Promise<YoutubeSuggestResult> {
   const clean = query.trim().slice(0, 100);
-  if (!clean) return [];
+  if (!clean) return { items: [], isFallback: false };
 
   const fallback = [
     `${clean} thực tế sau 6 tháng`,
@@ -15,7 +20,7 @@ export async function fetchYoutubeSearchSuggestionsVi(query: string): Promise<st
     `${clean} tiết kiệm chi phí`
   ];
 
-  return new Promise<string[]>((resolve) => {
+  return new Promise<YoutubeSuggestResult>((resolve) => {
     const callbackName = `__ytSuggestCb_${Math.random().toString(36).slice(2, 9)}`;
     const script = document.createElement('script');
     script.referrerPolicy = 'no-referrer';
@@ -38,7 +43,7 @@ export async function fetchYoutubeSearchSuggestionsVi(query: string): Promise<st
       if (settled) return;
       settled = true;
       removeCallbackLater();
-      resolve(fallback);
+      resolve({ items: fallback, isFallback: true });
     }, 2500);
 
     win[callbackName] = (data: unknown) => {
@@ -53,10 +58,12 @@ export async function fetchYoutubeSearchSuggestionsVi(query: string): Promise<st
           .map((entry) => (Array.isArray(entry) ? String(entry[0] ?? '') : String(entry ?? '')))
           .filter(Boolean)
           .slice(0, 8);
-        resolve(list.length > 0 ? list : fallback);
-        return;
+        if (list.length > 0) {
+          resolve({ items: list, isFallback: false });
+          return;
+        }
       }
-      resolve(fallback);
+      resolve({ items: fallback, isFallback: true });
     };
 
     script.onerror = () => {
@@ -65,7 +72,7 @@ export async function fetchYoutubeSearchSuggestionsVi(query: string): Promise<st
       clearTimeout(timer);
       delete win[callbackName];
       script.remove();
-      resolve(fallback);
+      resolve({ items: fallback, isFallback: true });
     };
 
     script.src =
@@ -86,7 +93,7 @@ export function formatIdeaForGeminiNotebook(params: {
     `- Trụ cột nội dung: ${params.pillar}`,
     `- Chất liệu gốc từ đời sống thật: ${params.sourceSummary}`,
     ``,
-    `## 3 Phương Án Mở Bài 3 Giây Đầu (Hook)`,
+    `## 3 Phương Án Mở Bài 3 Giây Đầu`,
     `1. ${params.hooks3s[0]}`,
     `2. ${params.hooks3s[1]}`,
     `3. ${params.hooks3s[2]}`,

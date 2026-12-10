@@ -100,10 +100,42 @@ export function TodayTimelineCard({
     [templateBlocks, blockConflicts]
   );
 
+  const [showAllTemplate, setShowAllTemplate] = useState(false);
+
   const activeTemplateIdx = useMemo(() => {
     if (!isToday) return -1;
     return templateBlocks.findIndex((b) => b.t <= nowHHmm && (!b.e || nowHHmm < b.e));
   }, [isToday, templateBlocks, nowHHmm]);
+
+  const visibleTemplateIndices = useMemo(() => {
+    if (showAllTemplate || templateBlocks.length <= 2) {
+      return templateBlocks.map((_, idx) => idx);
+    }
+    const picked = new Set<number>();
+    if (isToday) {
+      if (activeTemplateIdx >= 0) {
+        picked.add(activeTemplateIdx);
+        if (activeTemplateIdx + 1 < templateBlocks.length) {
+          picked.add(activeTemplateIdx + 1);
+        } else if (activeTemplateIdx - 1 >= 0) {
+          picked.add(activeTemplateIdx - 1);
+        }
+      } else {
+        const nextIdx = templateBlocks.findIndex((b) => b.t > nowHHmm);
+        const startIdx = nextIdx >= 0 ? nextIdx : Math.max(0, templateBlocks.length - 2);
+        picked.add(startIdx);
+        if (startIdx + 1 < templateBlocks.length) picked.add(startIdx + 1);
+      }
+    } else {
+      picked.add(0);
+      if (templateBlocks.length > 1) picked.add(1);
+    }
+    // Luôn hiện các khung cứng bị trùng lịch để người dùng không bỏ lỡ cảnh báo
+    templateBlocks.forEach((b, idx) => {
+      if (b.hard && (blockConflicts[idx]?.length ?? 0) > 0) picked.add(idx);
+    });
+    return Array.from(picked).sort((a, b) => a - b);
+  }, [showAllTemplate, templateBlocks, isToday, activeTemplateIdx, nowHHmm, blockConflicts]);
 
   return (
     <Card className="min-w-0">
@@ -219,10 +251,20 @@ export function TodayTimelineCard({
                     {isToday && (
                       <span className="text-accent font-semibold">Vạch giờ {nowHHmm}</span>
                     )}
+                    {templateBlocks.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllTemplate((prev) => !prev)}
+                        className="normal-case tracking-normal font-sans text-xs font-medium text-accent hover:underline cursor-pointer"
+                      >
+                        {showAllTemplate ? 'Thu gọn' : `Xem cả ngày (${templateBlocks.length})`}
+                      </button>
+                    )}
                   </div>
                 </div>
                 <ul className="divide-y divide-border/70 rounded-lg border border-border bg-bg/60 overflow-hidden">
-                  {templateBlocks.map((b, idx) => {
+                  {visibleTemplateIndices.map((idx) => {
+                    const b = templateBlocks[idx];
                     const isActive = idx === activeTemplateIdx;
                     const isPast = isToday && Boolean(b.e) && b.e <= nowHHmm;
                     const conflicts = blockConflicts[idx] ?? [];

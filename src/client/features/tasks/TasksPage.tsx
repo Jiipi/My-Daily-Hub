@@ -3,12 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import {
   CalendarPlus,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Flag,
   FolderKanban,
   GripVertical,
   Inbox,
+  MoreHorizontal,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -29,7 +31,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
-import { addDaysVn } from '../../../shared/date-vn';
+import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
+import { formatTaskPriorityLabel } from '../../../shared/nl-parse';
 import type { PlannerTask, ProjectDomain, TaskPriority } from '../../../shared/types';
 import { MitBlock } from './MitBlock';
 import { QuickAddBar } from './QuickAddBar';
@@ -47,10 +50,10 @@ import {
 type TasksTab = 'today' | 'inbox' | 'upcoming' | 'projects';
 
 const PRIORITY_META: Record<TaskPriority, { label: string; cls: string }> = {
-  0: { label: 'Thường', cls: 'text-ink-muted border-border' },
-  1: { label: 'P1', cls: 'text-ev-cobalt-fg bg-ev-cobalt-bg border-ev-cobalt-border' },
-  2: { label: 'P2', cls: 'text-status-warning-fg bg-status-warning-soft border-status-warning/30' },
-  3: { label: 'P3 · Gấp', cls: 'text-status-danger-fg bg-status-danger-soft border-status-danger/35' }
+  0: { label: formatTaskPriorityLabel(0), cls: 'text-ink-muted border-border' },
+  1: { label: formatTaskPriorityLabel(1), cls: 'text-ev-cobalt-fg bg-ev-cobalt-bg border-ev-cobalt-border' },
+  2: { label: formatTaskPriorityLabel(2), cls: 'text-status-warning-fg bg-status-warning-soft border-status-warning/30' },
+  3: { label: formatTaskPriorityLabel(3), cls: 'text-status-danger-fg bg-status-danger-soft border-status-danger/35' }
 };
 
 interface TaskRowBaseProps {
@@ -83,18 +86,24 @@ function TaskRowInner({
   const [schedDate, setSchedDate] = useState(task.dueDateVn || todayVn);
   const [schedStart, setSchedStart] = useState(task.scheduledStart?.slice(11, 16) || '09:00');
   const [schedEnd, setSchedEnd] = useState(task.scheduledEnd?.slice(11, 16) || '10:00');
-  const [schedOpen, setSchedOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuView, setMenuView] = useState<'actions' | 'schedule'>('actions');
 
   const isDone = task.status === 'done';
   const isOverdue = !isDone && Boolean(task.dueDateVn && task.dueDateVn < todayVn);
   const prio = PRIORITY_META[task.priority];
+
+  const handleMenuOpenChange = (open: boolean) => {
+    setMenuOpen(open);
+    if (!open) setMenuView('actions');
+  };
 
   return (
     <div
       ref={containerRef}
       data-testid={`task-row-${task.id}`}
       className={cn(
-        'rounded-lg border border-border bg-surface px-3 py-2.5 flex items-center gap-2.5 transition-all duration-180',
+        'rounded-lg border border-border bg-surface px-3 py-2.5 flex items-start gap-2.5 transition-all duration-180',
         isDragging && 'opacity-50 ring-2 ring-accent',
         isDone && 'bg-surface-2/50'
       )}
@@ -104,147 +113,210 @@ function TaskRowInner({
           ref={handleRef}
           type="button"
           aria-label={`Kéo sắp xếp ${task.title}`}
-          className="text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none"
+          className="text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none mt-1"
         >
           <GripVertical className="size-4" />
         </button>
       )}
 
-      <Checkbox
-        aria-label={`Hoàn thành việc ${task.title}`}
-        checked={isDone}
-        onCheckedChange={() => onToggleDone(task)}
-      />
+      <label className="flex items-start gap-2.5 flex-1 min-w-0 cursor-pointer py-0.5 min-h-10 sm:min-h-8">
+        <Checkbox
+          className="mt-0.5"
+          aria-label={`Hoàn thành việc ${task.title}`}
+          checked={isDone}
+          onCheckedChange={() => onToggleDone(task)}
+        />
 
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
+        <span className="flex-1 min-w-0 block">
           <span
             className={cn(
-              'text-sm font-medium transition-colors truncate',
+              'text-sm font-medium block line-clamp-2 break-words leading-snug transition-colors',
               isDone ? 'line-through text-ink-muted' : 'text-ink'
             )}
           >
             {task.title}
           </span>
-          {isOverdue && (
-            <Badge
-              variant="outline"
-              className="text-[10px] h-5 text-status-danger-fg bg-status-danger-soft border-status-danger/35"
-            >
-              Quá hạn
-            </Badge>
-          )}
-          {task.mitSlot && (
-            <Badge variant="secondary" className="text-[10px] font-mono h-5">
-              MIT #{task.mitSlot}
-            </Badge>
-          )}
-          {projectTitle && (
-            <Badge variant="outline" className="text-[10px] h-5">
-              {projectTitle}
-            </Badge>
-          )}
-        </div>
-        <div className="flex items-center gap-2.5 text-[11px] text-ink-muted font-mono mt-0.5 flex-wrap">
-          {task.dueDateVn ? (
-            <span className={cn(isOverdue && 'text-status-danger-fg font-semibold')}>
-              {task.dueDateVn}
+          {(task.priority > 0 ||
+            isOverdue ||
+            task.mitSlot ||
+            projectTitle ||
+            task.dueDateVn ||
+            task.scheduledStart) && (
+            <span className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-1 flex-wrap">
+              {task.priority > 0 && (
+                <Badge variant="outline" className={cn('text-[10px] h-5 px-1.5 font-medium', prio.cls)}>
+                  {prio.label}
+                </Badge>
+              )}
+              {isOverdue && (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] h-5 px-1.5 text-status-danger-fg bg-status-danger-soft border-status-danger/35"
+                >
+                  Quá hạn
+                </Badge>
+              )}
+              {task.mitSlot && (
+                <Badge variant="secondary" className="text-[10px] font-mono h-5 px-1.5">
+                  MIT #{task.mitSlot}
+                </Badge>
+              )}
+              {projectTitle && (
+                <Badge variant="outline" className="text-[10px] h-5 px-1.5">
+                  {projectTitle}
+                </Badge>
+              )}
+              {task.dueDateVn ? (
+                <span className={cn('font-mono', isOverdue && 'text-status-danger-fg font-semibold')}>
+                  {formatDdMmVn(task.dueDateVn)}
+                </span>
+              ) : task.scheduledStart ? (
+                <span className="font-mono">{formatDdMmVn(task.scheduledStart.slice(0, 10))}</span>
+              ) : null}
+              {task.scheduledStart && task.scheduledEnd && (
+                <span className="inline-flex items-center gap-1 font-mono text-accent">
+                  <Clock className="size-3" />
+                  {task.scheduledStart.slice(11, 16)}–{task.scheduledEnd.slice(11, 16)}
+                </span>
+              )}
             </span>
-          ) : task.scheduledStart ? (
-            <span>{task.scheduledStart.slice(0, 10)}</span>
-          ) : null}
-          {task.scheduledStart && task.scheduledEnd && (
-            <span className="inline-flex items-center gap-1 text-accent">
-              <Clock className="size-3" />
-              {task.scheduledStart.slice(11, 16)}–{task.scheduledEnd.slice(11, 16)}
-            </span>
           )}
-        </div>
-      </div>
+        </span>
+      </label>
 
-      <button
-        type="button"
-        onClick={() => onChangePriority(task, (((task.priority + 1) % 4) as TaskPriority))}
-        title="Đổi mức ưu tiên"
-        aria-label={`Ưu tiên ${prio.label}, bấm để đổi`}
-        className={cn(
-          'rounded-md border px-2 py-0.5 text-[11px] font-medium cursor-pointer shrink-0',
-          prio.cls
-        )}
-      >
-        {task.priority === 0 ? <Flag className="size-3" /> : prio.label}
-      </button>
-
-      <Popover open={schedOpen} onOpenChange={setSchedOpen}>
+      <Popover open={menuOpen} onOpenChange={handleMenuOpenChange}>
         <PopoverTrigger
           render={
             <button
               type="button"
-              aria-label={`Xếp lịch cho ${task.title}`}
-              title="Xếp vào lịch"
-              className="size-8 rounded-md flex items-center justify-center text-ink-muted hover:text-accent hover:bg-accent-soft cursor-pointer shrink-0"
+              aria-label={`Tuỳ chọn cho việc ${task.title}`}
+              title="Tuỳ chọn"
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-1 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
             >
-              <CalendarPlus className="size-4" />
+              <MoreHorizontal className="size-4" />
             </button>
           }
         />
-        <PopoverContent className="w-64 space-y-3" align="end">
-          <p className="text-xs font-semibold text-ink">Xếp việc vào Lịch</p>
-          <div className="space-y-2">
-            <div className="space-y-1">
-              <Label htmlFor={`sc-d-${task.id}`} className="text-xs">Ngày</Label>
-              <Input
-                id={`sc-d-${task.id}`}
-                type="date"
-                value={schedDate}
-                onChange={(e) => setSchedDate(e.target.value)}
-                className="font-mono h-8 text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <Label htmlFor={`sc-s-${task.id}`} className="text-xs">Từ</Label>
-                <Input
-                  id={`sc-s-${task.id}`}
-                  type="time"
-                  value={schedStart}
-                  onChange={(e) => setSchedStart(e.target.value)}
-                  className="font-mono h-8 text-xs"
-                />
+        <PopoverContent className={menuView === 'schedule' ? 'w-64 space-y-3' : 'w-56 p-2 space-y-2'} align="end">
+          {menuView === 'actions' ? (
+            <>
+              <div className="space-y-1.5 px-1">
+                <p className="text-[11px] font-medium text-ink-muted flex items-center gap-1.5">
+                  <Flag className="size-3" />
+                  <span>Mức ưu tiên</span>
+                </p>
+                <div className="grid grid-cols-2 gap-1" role="group" aria-label={`Đổi ưu tiên ${task.title}`}>
+                  {([3, 2, 1, 0] as const).map((level) => {
+                    const meta = PRIORITY_META[level];
+                    const active = task.priority === level;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          onChangePriority(task, level);
+                          setMenuOpen(false);
+                        }}
+                        className={cn(
+                          'min-h-9 sm:min-h-7 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
+                          active
+                            ? cn(meta.cls, 'ring-1 ring-ink/30 font-semibold')
+                            : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
+                        )}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label htmlFor={`sc-e-${task.id}`} className="text-xs">Đến</Label>
-                <Input
-                  id={`sc-e-${task.id}`}
-                  type="time"
-                  value={schedEnd}
-                  onChange={(e) => setSchedEnd(e.target.value)}
-                  className="font-mono h-8 text-xs"
-                />
+
+              <div className="border-t border-border pt-1.5 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setMenuView('schedule')}
+                  aria-label={`Xếp lịch cho ${task.title}`}
+                  className="w-full min-h-10 sm:min-h-8 px-2 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left"
+                >
+                  <CalendarPlus className="size-3.5 text-ink-muted shrink-0" />
+                  <span>Xếp vào lịch</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRequestDelete(task);
+                  }}
+                  aria-label={`Xoá việc ${task.title}`}
+                  className="w-full min-h-10 sm:min-h-8 px-2 rounded-md flex items-center gap-2 text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft cursor-pointer text-left"
+                >
+                  <Trash2 className="size-3.5 shrink-0" />
+                  <span>Xoá việc</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMenuView('actions')}
+                  className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <ChevronLeft className="size-3.5" />
+                  <span>Quay lại</span>
+                </button>
+                <p className="text-xs font-semibold text-ink">Xếp vào Lịch</p>
+              </div>
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <Label htmlFor={`sc-d-${task.id}`} className="text-xs">Ngày</Label>
+                  <Input
+                    id={`sc-d-${task.id}`}
+                    type="date"
+                    value={schedDate}
+                    onChange={(e) => setSchedDate(e.target.value)}
+                    className="font-mono h-8 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor={`sc-s-${task.id}`} className="text-xs">Từ</Label>
+                    <Input
+                      id={`sc-s-${task.id}`}
+                      type="time"
+                      value={schedStart}
+                      onChange={(e) => setSchedStart(e.target.value)}
+                      className="font-mono h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={`sc-e-${task.id}`} className="text-xs">Đến</Label>
+                    <Input
+                      id={`sc-e-${task.id}`}
+                      type="time"
+                      value={schedEnd}
+                      onChange={(e) => setSchedEnd(e.target.value)}
+                      className="font-mono h-8 text-xs"
+                    />
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  className="w-full"
+                  onClick={() => {
+                    onSchedule(task, schedDate, schedStart, schedEnd);
+                    handleMenuOpenChange(false);
+                  }}
+                >
+                  Lưu lịch
+                </Button>
               </div>
             </div>
-            <Button
-              size="sm"
-              className="w-full"
-              onClick={() => {
-                onSchedule(task, schedDate, schedStart, schedEnd);
-                setSchedOpen(false);
-              }}
-            >
-              Lưu lịch
-            </Button>
-          </div>
+          )}
         </PopoverContent>
       </Popover>
-
-      <button
-        type="button"
-        onClick={() => onRequestDelete(task)}
-        aria-label={`Xóa việc ${task.title}`}
-        className="size-8 rounded-md flex items-center justify-center text-ink-muted hover:text-status-danger hover:bg-status-danger-soft cursor-pointer shrink-0"
-      >
-        <Trash2 className="size-4" />
-      </button>
     </div>
   );
 }
@@ -312,7 +384,7 @@ export function TasksPage() {
   const tasksQuery = useTasks();
   const projectsQuery = useProjects();
   const briefingQuery = useQuery({
-    queryKey: ['briefing', 'today'],
+    queryKey: ['briefing', 'today', todayVn],
     queryFn: () => api.getTodayBriefing()
   });
 
@@ -402,7 +474,7 @@ export function TasksPage() {
     }, 5000);
     deleteTimersRef.current.set(task.id, timerId);
 
-    toast(`Đã xóa "${task.title}"`, {
+    toast(`Đã xoá "${task.title}"`, {
       duration: 5000,
       action: {
         label: 'Hoàn tác',
@@ -440,7 +512,7 @@ export function TasksPage() {
       },
       {
         onSuccess: () => {
-          toast.success(`Đã xếp "${task.title}" vào ${dateVn} ${startHHmm}–${endHHmm}`);
+          toast.success(`Đã xếp "${task.title}" vào ${formatDdMmVn(dateVn)} ${startHHmm}–${endHHmm}`);
         }
       }
     );
@@ -526,7 +598,7 @@ export function TasksPage() {
                       : 'border-border bg-surface text-ink-muted hover:text-ink'
                   )}
                 >
-                  {p === 'all' ? 'Tất cả' : p === 0 ? 'Thường' : `P${p}`}
+                  {p === 'all' ? 'Tất cả' : PRIORITY_META[p].label}
                 </button>
               ))}
             </div>
@@ -540,6 +612,9 @@ export function TasksPage() {
               <MitBlock
                 dateVn={todayVn}
                 isToday
+                loading={briefingQuery.isLoading}
+                isError={briefingQuery.isError}
+                onRetry={() => void briefingQuery.refetch()}
                 mits={briefingQuery.data?.mits ?? []}
                 tasks={allTasks}
                 activeProjects={activeProjects}
@@ -777,7 +852,7 @@ export function TasksPage() {
                               size="icon-xs"
                               variant="ghost"
                               onClick={() => deleteProject.mutate(p.id)}
-                              aria-label={`Xóa dự án ${p.title}`}
+                              aria-label={`Xoá dự án ${p.title}`}
                             >
                               <Trash2 className="size-3.5 text-status-danger" />
                             </Button>

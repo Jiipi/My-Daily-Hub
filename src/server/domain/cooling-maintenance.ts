@@ -26,11 +26,11 @@ export function computeCoolingDays(
 function formatRemainingTime(unlockAtIso: string, nowMs: number, isPlannedNeed: boolean): string {
   if (isPlannedNeed) return 'Nhu cầu đã lên kế hoạch · Được mua khi đúng giá';
   const diffMs = Date.parse(unlockAtIso) - nowMs;
-  if (diffMs <= 0) return 'Đã hết thời gian làm nguội · Chờ quyết định';
+  if (diffMs <= 0) return 'Đã hết thời gian làm nguội · Sẵn sàng quyết định';
   const hours = Math.ceil(diffMs / 3_600_000);
-  if (hours < 48) return `Còn ${hours} giờ làm nguội`;
+  if (hours < 24) return `Còn ${hours} giờ mới chốt được`;
   const days = Math.ceil(diffMs / 86_400_000);
-  return `Còn ${days} ngày làm nguội`;
+  return `Còn ${days} ngày mới chốt được`;
 }
 
 function buildCrossCheckHint(category: CoolingCategory, activeWardrobeCount: number): string {
@@ -38,7 +38,7 @@ function buildCrossCheckHint(category: CoolingCategory, activeWardrobeCount: num
     case 'clothing':
       return `Kiểm tra chéo Tủ đồ: bạn đang có ${activeWardrobeCount} món đang dùng — món này có trùng màu/kiểu sẵn có không?`;
     case 'game':
-      return 'Kiểm tra chéo Game Radar: đối chiếu mức đáy lịch sử VND trên Steam/ITAD trước khi bấm mua.';
+      return 'Đối chiếu giá game Steam VND trước khi bấm mua để tránh mua lúc chưa giảm sâu.';
     case 'figure_hobby':
       return 'Kiểm tra FOMO Mô hình/Đồ chơi: còn chỗ trưng bày thoáng chống ẩm và vẫn háo hức như ngày đầu chứ?';
     case 'tech':
@@ -66,7 +66,7 @@ export async function loadCoolingVaultSummary(
   const { results } = await db
     .prepare(
       `SELECT id, title, category, price_vnd, source_url, is_planned_need, cooling_days,
-              unlock_at, status, notes, resolved_at, created_at
+              unlock_at, status, notes, resolved_at, credited_to_fund_at, created_at
        FROM cooling_vault_items
        ORDER BY
          CASE status
@@ -89,6 +89,7 @@ export async function loadCoolingVaultSummary(
       status: CoolingStatus;
       notes: string | null;
       resolved_at: string | null;
+      credited_to_fund_at: string | null;
       created_at: string;
     }>();
 
@@ -121,6 +122,7 @@ export async function loadCoolingVaultSummary(
       status: r.status,
       notes: r.notes ?? '',
       resolvedAt: r.resolved_at,
+      creditedToFundAt: r.credited_to_fund_at ?? null,
       createdAt: r.created_at
     };
   });
@@ -130,6 +132,108 @@ export async function loadCoolingVaultSummary(
     totalSavedVnd,
     activeCoolingCount,
     expiredReadyCount
+  };
+}
+
+export async function creditCoolingItemToFund(
+  db: HubDatabase,
+  id: string,
+  todayVn: string
+): Promise<
+  | { ok: true; creditedAmountVnd: number; creditedToFundAt: string; nextMoneyVnd: number }
+  | { ok: false; status: 404 | 409; code: string; message: string }
+> {
+  const row = await db
+    .prepare(
+      `SELECT id, price_vnd, status, credited_to_fund_at
+       FROM cooling_vault_items WHERE id = ?`
+    )
+    .bind(id)
+    .first<{
+      id: string;
+      price_vnd: number;
+      status: CoolingStatus;
+      credited_to_fund_at: string | null;
+    }>();
+
+  if (!row) {
+    return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Không tìm thấy món trong Kho làm nguội.' };
+  }
+  if (row.status !== 'dropped_saved') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'NOT_SAVED_ITEM',
+      message: 'Chỉ món đã bỏ ý định mua mới cộng được vào Quỹ tích luỹ.'
+    };
+  }
+  if (row.credited_to_fund_at) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ALREADY_CREDITED',
+      message: 'Khoản tiền giữ ví này đã được cộng vào Quỹ trước đó rồi.'
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  // Đánh dấu nguyên tử điều kiện credited_to_fund_at IS NULL để chống cộng trùng nếu bấm liên tiếp
+  const claim = await db
+    .prepare(
+      `UPDATE cooling_vault_items
+       SET credited_to_fund_at = ?
+       WHERE id = ? AND status = 'dropped_saved' AND credited_to_fund_at IS NULL`
+    )
+    .bind(nowIso, id)
+    .run();
+
+  if (!claim.meta || claim.meta.changes === 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ALREADY_CREDITED',
+      message: 'Khoản tiền giữ ví này đã được cộng vào Quỹ trước đó rồi.'
+    };
+  }
+
+  const docId = `d-${todayVn}`;
+  const existingDoc = await db
+    .prepare(`SELECT data_json FROM tracker_docs WHERE id = ?`)
+    .bind(docId)
+    .first<{ data_json: string }>();
+
+  let parsedDoc: Record<string, unknown> = {};
+  if (existingDoc) {
+    try {
+      const obj = JSON.parse(existingDoc.data_json);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        parsedDoc = obj as Record<string, unknown>;
+      }
+    } catch {
+      parsedDoc = {};
+    }
+  }
+
+  const currentMoney = Number(parsedDoc.money) || 0;
+  const nextMoneyVnd = Math.min(1_000_000_000, Math.max(0, Math.round(currentMoney + row.price_vnd)));
+  const mergedDoc = { ...parsedDoc, money: nextMoneyVnd };
+
+  await db
+    .prepare(
+      `INSERT INTO tracker_docs (id, data_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         data_json = excluded.data_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(docId, JSON.stringify(mergedDoc), nowIso)
+    .run();
+
+  return {
+    ok: true,
+    creditedAmountVnd: row.price_vnd,
+    creditedToFundAt: nowIso,
+    nextMoneyVnd
   };
 }
 

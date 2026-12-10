@@ -28,7 +28,7 @@ export function MobileTabBar({ onOpenQuickCapture }: MobileTabBarProps) {
     (id) => NAV_ITEMS.find((item) => item.id === id)!
   );
   const secondaryItems = NAV_ITEMS.filter(
-    (item) => !(MOBILE_PRIMARY_NAV_IDS as readonly string[]).includes(item.id)
+    (item) => !item.hiddenInNav && !(MOBILE_PRIMARY_NAV_IDS as readonly string[]).includes(item.id)
   );
 
   const isSecondaryActive = secondaryItems.some((item) =>
@@ -94,7 +94,7 @@ export function MobileTabBar({ onOpenQuickCapture }: MobileTabBarProps) {
             )}
           >
             <Menu className="size-5" />
-            <span>Thêm</span>
+            <span>Khác</span>
           </button>
         </div>
       </nav>
@@ -104,7 +104,7 @@ export function MobileTabBar({ onOpenQuickCapture }: MobileTabBarProps) {
         <SheetContent side="bottom" className="rounded-t-[var(--radius-xl)] max-h-[82dvh] overflow-y-auto pb-8">
           <SheetHeader className="text-left">
             <SheetTitle className="font-display text-xl">Tất cả không gian</SheetTitle>
-            <SheetDescription>Lộ trình 90 ngày, đời sống Đà Nẵng và cài đặt</SheetDescription>
+            <SheetDescription>Lộ trình 90 ngày, Tủ đồ, Nội dung, Ví &amp; Cài đặt</SheetDescription>
           </SheetHeader>
 
           <div className="px-4 grid grid-cols-2 gap-2">

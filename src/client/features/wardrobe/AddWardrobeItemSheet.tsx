@@ -73,7 +73,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
       })
       .catch((err) => {
         if (!cancelled) {
-          toast.error(err instanceof Error ? err.message : 'Lỗi nén ảnh WebP 768px.');
+          toast.error(err instanceof Error ? err.message : 'Lỗi xử lý ảnh trang phục.');
         }
       })
       .finally(() => {
@@ -131,7 +131,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
             Thêm món đồ mới
           </SheetTitle>
           <SheetDescription className="text-ink-secondary">
-            Ảnh được tự động thu nhỏ 768px WebP và xóa sạch GPS/EXIF ngay trên thiết bị trước khi lưu.
+            Ảnh được tự động tối ưu dung lượng và xoá sạch thông tin vị trí ngay trên thiết bị trước khi lưu.
           </SheetDescription>
         </SheetHeader>
 
@@ -160,8 +160,8 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                   <Loader2 className="size-5 animate-spin text-accent" aria-hidden="true" />
                   <p className="text-xs font-medium text-ink-secondary">
                     {enableAiCutout
-                      ? 'Đang nén WebP 768px, xóa EXIF và tách nền AI cục bộ…'
-                      : 'Đang nén WebP 768px và xóa sạch GPS/EXIF…'}
+                      ? 'Đang tối ưu ảnh, xoá thông tin vị trí và tách nền tự động…'
+                      : 'Đang tối ưu ảnh và xoá thông tin vị trí…'}
                   </p>
                 </div>
               ) : processedImg ? (
@@ -177,7 +177,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                     <div className="inline-flex items-center gap-1 rounded-full bg-status-success-soft text-status-success-fg px-2 py-0.5 text-[11px] font-medium">
                       <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
                       <span className="font-mono tabular-nums">
-                        Xóa EXIF · {Math.round(processedImg.sizeBytes / 1024)} KB
+                        Đã xoá vị trí · {Math.round(processedImg.sizeBytes / 1024)} KB
                       </span>
                     </div>
                     <p className="text-xs text-ink-secondary truncate">
@@ -196,7 +196,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                     Chạm để mở Camera hoặc chọn ảnh
                   </p>
                   <p className="text-xs text-ink-muted">
-                    Tối ưu &lt;100 KB WebP · Tự xóa toàn bộ siêu dữ liệu vị trí GPS
+                    Ảnh nhẹ dưới 100 KB · Tự xoá toàn bộ dữ liệu vị trí
                   </p>
                 </div>
               )}
@@ -211,10 +211,10 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
             <div className="min-w-0 space-y-0.5">
               <span className="text-xs font-medium text-ink flex items-center gap-1.5">
                 <Sparkles className="size-3.5 text-accent shrink-0" aria-hidden="true" />
-                <span>Tách nền AI cục bộ (@imgly)</span>
+                <span>Tự động tách nền ảnh</span>
               </span>
               <span className="block text-[11px] text-ink-muted">
-                Chạy hoàn toàn trên trình duyệt (tải ~40 MB mô hình vào cache lần đầu, tự lùi nếu quá 12s).
+                Chạy trực tiếp trên thiết bị của bạn (lần đầu tải gói xử lý ~40 MB, tự giữ ảnh gốc nếu chậm).
               </span>
             </div>
             <Switch

@@ -88,7 +88,7 @@ async function blobToWebp768(inputBlob: Blob): Promise<{
   let quality = 0.82;
   let webpBlob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('Không thể xuất ảnh WebP'))),
+      (b) => (b ? resolve(b) : reject(new Error('Không thể xử lý định dạng ảnh'))),
       'image/webp',
       quality
     );
@@ -99,7 +99,7 @@ async function blobToWebp768(inputBlob: Blob): Promise<{
     quality = 0.65;
     webpBlob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Không thể nén ảnh WebP'))),
+        (b) => (b ? resolve(b) : reject(new Error('Không thể xử lý định dạng ảnh'))),
         'image/webp',
         quality
       );

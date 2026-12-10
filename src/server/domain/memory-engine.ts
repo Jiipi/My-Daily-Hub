@@ -190,7 +190,7 @@ function buildDeterministicRuleCandidates(input: {
         candidates.push({
           domain: 'outfit',
           ruleText:
-            'Ưu tiên chất liệu linen/cotton siêu thoáng (độ ấm <= 2) vào ngày Đà Nẵng nóng ẩm; tránh gợi ý lớp vải dày.'
+            'Ưu tiên chất liệu linen/cotton siêu thoáng (độ ấm <= 2) vào ngày nóng ẩm; tránh gợi ý lớp vải dày.'
         });
       } else if (group.vote === -1 && reason === 'wrong_style') {
         candidates.push({
@@ -210,7 +210,7 @@ function buildDeterministicRuleCandidates(input: {
         candidates.push({
           domain: 'content',
           ruleText:
-            'Ưu tiên câu mở bài 3 giây đi thẳng vào trải nghiệm thật & con số thực tế tại Đà Nẵng theo tinh thần Document, Don’t Create.'
+            'Ưu tiên câu mở bài 3 giây đi thẳng vào trải nghiệm thật & con số thực tế đời sống hằng ngày.'
         });
       } else if (group.vote === -1) {
         candidates.push({

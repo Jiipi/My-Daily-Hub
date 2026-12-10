@@ -29,6 +29,7 @@ import {
 interface ContentBridgeSectionProps {
   ideas: ContentBridgeIdea[];
   isLoading: boolean;
+  aiLive?: boolean;
   bridgeInput: string;
   onBridgeInputChange: (val: string) => void;
   bridgeInputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -44,6 +45,7 @@ const SELECT_CLS =
 export function ContentBridgeSection({
   ideas,
   isLoading,
+  aiLive,
   bridgeInput,
   onBridgeInputChange,
   bridgeInputRef,
@@ -114,7 +116,7 @@ export function ContentBridgeSection({
                 </h2>
               </CardTitle>
               <CardDescription className="text-ink-secondary">
-                Chuyển trải nghiệm thật hôm nay thành 3 câu Hook mở bài 3 giây và dàn ý 3 ý chính để đẩy sang Gemini Notebook.
+                Chuyển trải nghiệm thật hôm nay thành 3 câu mở bài 3 giây và dàn ý 3 ý chính để đẩy sang Gemini Notebook.
               </CardDescription>
             </div>
             {canSeedDemo && (
@@ -154,7 +156,7 @@ export function ContentBridgeSection({
                 maxLength={400}
                 value={bridgeInput}
                 onChange={(e) => onBridgeInputChange(e.target.value)}
-                placeholder="VD: Lý do mình bỏ 3 app ghi chú để chỉ giữ 3 MITs mỗi sáng, hoặc bài học chống ẩm cho máy móc mùa mưa Đà Nẵng…"
+                placeholder="VD: Lý do mình bỏ 3 app ghi chú để chỉ giữ 3 việc trọng tâm mỗi sáng, hoặc bài học chống ẩm cho máy móc mùa mưa…"
                 className="bg-surface-2/50"
               />
             </div>
@@ -190,12 +192,12 @@ export function ContentBridgeSection({
                 {generateMutation.isPending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    <span>Đang rút Hook &amp; dàn ý…</span>
+                    <span>Đang rút câu mở bài &amp; dàn ý…</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="size-4" aria-hidden="true" />
-                    <span>Sinh 3 Hook &amp; Dàn ý</span>
+                    <span>Sinh 3 câu mở bài &amp; Dàn ý</span>
                   </>
                 )}
               </Button>
@@ -245,6 +247,14 @@ export function ContentBridgeSection({
                           <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/20">
                             {idea.pillar}
                           </Badge>
+                          {aiLive === false && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] text-status-warning-fg bg-status-warning-soft border-status-warning/30"
+                            >
+                              Mẫu · chưa có AI
+                            </Badge>
+                          )}
                           <span className="text-xs font-mono tabular-nums text-ink-muted">
                             {idea.dateVn}
                           </span>
@@ -275,10 +285,10 @@ export function ContentBridgeSection({
                       </Button>
                     </div>
 
-                    {/* 3 Opening Hooks (3s) */}
+                    {/* 3 Opening Lines (3s) */}
                     <div className="space-y-1.5">
                       <p className="text-xs font-medium text-ink-secondary">
-                        3 phương án mở bài 3 giây đầu (Hook)
+                        3 phương án mở bài 3 giây đầu
                       </p>
                       <ol className="space-y-1.5">
                         {idea.hooks3s.map((hook, idx) => (
@@ -342,7 +352,7 @@ export function ContentBridgeSection({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label="Đánh giá Hook phù hợp giọng điệu"
+                          aria-label="Đánh giá câu mở bài phù hợp giọng điệu"
                           disabled={feedbackMutation.isPending}
                           onClick={() =>
                             feedbackMutation.mutate({
@@ -359,7 +369,7 @@ export function ContentBridgeSection({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label="Đánh giá Hook chưa hợp giọng điệu"
+                          aria-label="Đánh giá câu mở bài chưa hợp giọng điệu"
                           disabled={feedbackMutation.isPending}
                           onClick={() =>
                             feedbackMutation.mutate({

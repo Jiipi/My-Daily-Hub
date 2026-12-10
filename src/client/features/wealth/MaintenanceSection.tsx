@@ -3,10 +3,12 @@ import {
   CheckCircle2,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
   Wrench
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,8 +16,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatDdMmYyyyVn, formatSmartDateVn } from '../../../shared/date-vn';
 import type { MaintenanceAsset, MaintenanceCategory } from '../../../shared/types';
 import {
+  useCreateContentFromWealthItem,
   useCreateMaintenanceAsset,
   useDeleteMaintenanceAsset,
   useMarkMaintenanceServiced
@@ -44,13 +48,16 @@ export function MaintenanceSection({
   prefillName,
   onConsumePrefill
 }: MaintenanceSectionProps) {
+  const todayVn = useTodayVn();
   const createMutation = useCreateMaintenanceAsset();
   const servicedMutation = useMarkMaintenanceServiced();
   const deleteMutation = useDeleteMaintenanceAsset();
+  const contentMutation = useCreateContentFromWealthItem();
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState<MaintenanceCategory>('hvac_air');
   const [intervalDays, setIntervalDays] = useState('90');
+  const [lastServicedDateVn, setLastServicedDateVn] = useState(todayVn);
   const [warrantyUntilDateVn, setWarrantyUntilDateVn] = useState('');
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -86,11 +93,13 @@ export function MaintenanceSection({
         name: trimmed,
         category,
         intervalDays: parsedDays,
+        lastServicedDateVn: lastServicedDateVn || todayVn,
         warrantyUntilDateVn: warrantyUntilDateVn || null
       },
       {
         onSuccess: () => {
           setName('');
+          setLastServicedDateVn(todayVn);
           setWarrantyUntilDateVn('');
         }
       }
@@ -110,7 +119,7 @@ export function MaintenanceSection({
                 </h2>
               </CardTitle>
               <CardDescription className="text-ink-secondary">
-                Bảo vệ điều hòa, máy hút ẩm, xe máy và đồ công nghệ trước khí hậu nắng ẩm Đà Nẵng (giới hạn cứng ≤ 25 tài sản).
+                Nhắc lịch bảo dưỡng điều hòa, máy hút ẩm, xe máy và đồ công nghệ đúng chu kỳ (giới hạn ≤ 25 tài sản cốt lõi).
               </CardDescription>
             </div>
             <Badge variant="outline" className="font-mono tabular-nums">
@@ -172,16 +181,29 @@ export function MaintenanceSection({
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div className="space-y-1.5 sm:w-52 min-w-0">
-                <Label htmlFor="maint-warranty-date">Hạn bảo hành (tùy chọn)</Label>
-                <Input
-                  id="maint-warranty-date"
-                  type="date"
-                  disabled={atLimit}
-                  value={warrantyUntilDateVn}
-                  onChange={(e) => setWarrantyUntilDateVn(e.target.value)}
-                  className="bg-surface font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-md">
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="maint-last-serviced">Lần làm gần nhất</Label>
+                  <Input
+                    id="maint-last-serviced"
+                    type="date"
+                    disabled={atLimit}
+                    value={lastServicedDateVn}
+                    onChange={(e) => setLastServicedDateVn(e.target.value)}
+                    className="bg-surface font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="maint-warranty-date">Hạn bảo hành (tuỳ chọn)</Label>
+                  <Input
+                    id="maint-warranty-date"
+                    type="date"
+                    disabled={atLimit}
+                    value={warrantyUntilDateVn}
+                    onChange={(e) => setWarrantyUntilDateVn(e.target.value)}
+                    className="bg-surface font-mono"
+                  />
+                </div>
               </div>
 
               <Button
@@ -259,20 +281,27 @@ export function MaintenanceSection({
                         </span>
                         <span className="text-ink-muted">·</span>
                         <span className="font-mono tabular-nums">
-                          Hạn kế tiếp: <strong className="text-ink">{asset.nextDueDateVn}</strong>
+                          Lần gần nhất: {formatSmartDateVn(asset.lastServicedDateVn, todayVn)}
+                        </span>
+                        <span className="text-ink-muted">·</span>
+                        <span className="font-mono tabular-nums">
+                          Hạn kế tiếp:{' '}
+                          <strong className="text-ink">
+                            {formatSmartDateVn(asset.nextDueDateVn, todayVn)}
+                          </strong>
                         </span>
                         {asset.warrantyUntilDateVn && (
                           <>
                             <span className="text-ink-muted">·</span>
                             <span className="font-mono tabular-nums text-ink-muted">
-                              BH đến {asset.warrantyUntilDateVn}
+                              BH đến {formatDdMmYyyyVn(asset.warrantyUntilDateVn)}
                             </span>
                           </>
                         )}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <Button
                         type="button"
                         size="sm"
@@ -290,8 +319,26 @@ export function MaintenanceSection({
                       <Button
                         type="button"
                         variant="ghost"
+                        size="xs"
+                        disabled={contentMutation.isPending}
+                        onClick={() =>
+                          contentMutation.mutate({
+                            sourceType: 'maintenance',
+                            sourceRefId: asset.id,
+                            sourceSummary: `Kinh nghiệm bảo dưỡng ${asset.name} định kỳ ${asset.intervalDays} ngày`
+                          })
+                        }
+                        className="text-ink-secondary hover:text-ink min-h-9"
+                      >
+                        <Sparkles className="size-3" aria-hidden="true" />
+                        <span>Tạo góc video</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
                         size="icon-sm"
-                        aria-label={`Xóa thiết bị ${asset.name}`}
+                        aria-label={`Xoá thiết bị ${asset.name}`}
                         disabled={deleteMutation.isPending}
                         onClick={() => deleteMutation.mutate(asset.id)}
                         className="text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"

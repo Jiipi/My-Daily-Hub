@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import type { ContentBridgeIdea } from '../../../shared/types';
@@ -14,6 +16,14 @@ export function ContentPage() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const todayVn = useTodayVn();
+  const briefingQuery = useQuery({
+    queryKey: ['briefing', 'today', todayVn],
+    queryFn: () => api.getTodayBriefing(),
+    staleTime: 60_000
+  });
+  const aiLive = briefingQuery.data?.runtimeMode.aiLive;
+  const cityName = briefingQuery.data?.cityName ?? 'Đà Nẵng';
   const { channels, signals, ideas, isLoading, isError, error, refetch } = useContentOverview();
   const seedMutation = useSeedContentDemo();
 
@@ -69,11 +79,8 @@ export function ContentPage() {
       {/* Page Header */}
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
         <div className="min-w-0 space-y-1.5">
-          <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
-            Document, Don’t Create · Gemini Notebook &amp; Flow
-          </p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-            Nội dung &amp; Hook
+            Nội dung &amp; Mở bài
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
             <span className="font-mono tabular-nums text-ink font-medium">
@@ -153,6 +160,7 @@ export function ContentPage() {
               <ContentBridgeSection
                 ideas={ideas}
                 isLoading={isLoading}
+                aiLive={aiLive}
                 bridgeInput={bridgeInput}
                 onBridgeInputChange={setBridgeInput}
                 bridgeInputRef={bridgeInputRef}
@@ -168,6 +176,8 @@ export function ContentPage() {
                 channels={channels}
                 signals={signals}
                 isLoading={isLoading}
+                aiLive={aiLive}
+                cityName={cityName}
                 onPrefillBridge={handlePrefillBridge}
               />
             </div>
@@ -176,6 +186,7 @@ export function ContentPage() {
           {/* Phase 3: Google Trends VN Niche Radar (<= 2) & 48h Post-Publish Retro Log */}
           <div ref={retroSectionRef} id="retro" className="scroll-mt-20">
             <TrendsAndRetroSection
+              cityName={cityName}
               onPrefillBridge={handlePrefillBridge}
               retroPrefill={retroPrefill}
               onConsumeRetroPrefill={() => setRetroPrefill(null)}

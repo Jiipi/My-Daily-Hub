@@ -7,6 +7,7 @@ let demoCheckedDbs = new WeakSet<HubDatabase>();
 
 export const DEFAULT_PROFILE_DNA: Omit<ProfileDna, 'updatedAt'> = {
   climatePrefs: {
+    city: 'danang',
     commuteMode: 'motorbike',
     heatSensitivity: 'high_sweat',
     preferWaterproofOuter: true
@@ -210,6 +211,7 @@ const SCHEMA_STATEMENTS: string[] = [
     status TEXT NOT NULL DEFAULT 'cooling' CHECK (status IN ('cooling', 'ready_to_decide', 'dropped_saved', 'purchased')),
     notes TEXT,
     resolved_at TEXT,
+    credited_to_fund_at TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_cooling_status_unlock ON cooling_vault_items(status, unlock_at)`,
@@ -468,6 +470,14 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
     await db
       .prepare(`CREATE INDEX IF NOT EXISTS idx_retro_logs_undistilled ON content_retro_logs(distilled_at)`)
       .run();
+
+    const coolingColumns = await db
+      .prepare(`PRAGMA table_info(cooling_vault_items)`)
+      .all<{ name: string }>();
+    const hasCoolingCreditedAt = coolingColumns.results.some((col) => col.name === 'credited_to_fund_at');
+    if (!hasCoolingCreditedAt) {
+      await db.prepare(`ALTER TABLE cooling_vault_items ADD COLUMN credited_to_fund_at TEXT`).run();
+    }
 
     await db
       .prepare(

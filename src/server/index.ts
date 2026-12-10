@@ -26,11 +26,13 @@ import {
   ResolveCoolingItemSchema,
   ToggleMitSchema,
   UpdateProjectStatusSchema,
+  UpdateWardrobeItemSchema,
   UpsertMitSchema,
   WearOutfitSchema,
   WeatherOverrideSchema,
   WeeklyReviewSchema
 } from '../shared/schemas';
+import { getCityConfig, normalizeCity } from '../shared/city';
 import { addDaysVn, getVnDateParts } from '../shared/date-vn';
 import { extractCanonicalYoutubeChannelId } from '../shared/url-safety';
 import {
@@ -45,6 +47,7 @@ import { classifyDaNangClimate, DANANG_STARTER_CLOSET, renderStarterSvgGarment }
 import {
   createCoolingItem,
   createMaintenanceAsset,
+  creditCoolingItemToFund,
   loadCoolingVaultSummary,
   loadMaintenanceAssets,
   markAssetServicedToday,
@@ -110,17 +113,27 @@ app.use('/api/*', async (c, next) => {
 
 app.get('/api/health', (c) => c.json({ ok: true, service: 'my-daily-hub' }));
 
-// Public read-only Da Nang weather snapshot (zero PII) for the unified Lộ trình 90 ngày Hôm nay card
+// Public read-only weather snapshot (zero PII) for the unified Lộ trình 90 ngày Hôm nay card
 app.get('/api/weather/public', async (c) => {
   const { dateVn, month } = getVnDateParts();
+  const dna = await loadProfileDna(c.env.DB);
+  const activeCity = normalizeCity(dna.climatePrefs.city);
+  const cityCfg = getCityConfig(activeCity);
   const now = Date.now();
-  if (publicWeatherCache && publicWeatherCache.expiresAt > now && publicWeatherCache.data.dateVn === dateVn) {
+  if (
+    publicWeatherCache &&
+    publicWeatherCache.expiresAt > now &&
+    publicWeatherCache.data.dateVn === dateVn &&
+    (publicWeatherCache.data as { city?: string }).city === activeCity
+  ) {
     return c.json(publicWeatherCache.data);
   }
-  const weather = await fetchDaNangWeather('live');
-  const climate = classifyDaNangClimate(weather, month);
+  const weather = await fetchDaNangWeather('live', activeCity);
+  const climate = classifyDaNangClimate(weather, month, activeCity);
   const data = {
     dateVn,
+    city: activeCity,
+    cityName: cityCfg.name,
     climateMode: climate.mode,
     climateLabel: climate.label,
     summary: climate.summary,
@@ -496,9 +509,9 @@ app.post('/api/mits', async (c) => {
     }
   }
 
-  // Tự động tạo Task đồng bộ khi người dùng chốt MIT mới đứng độc lập (để có thể kéo vào Lịch & hiện Quá hạn hôm sau)
+  // Tự động tạo Task đồng bộ khi người dùng chốt MIT mới đứng độc lập (để có thể kéo vào Lịch)
   if (!normalizedTaskId && autoCreateTask) {
-    const newTaskId = `task-${crypto.randomUUID().slice(0, 10)}`;
+    const newTaskId = `task-mit-${crypto.randomUUID().slice(0, 8)}`;
     const maxRow = await c.env.DB.prepare(
       `SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM tasks`
     ).first<{ max_order: number }>();
@@ -607,16 +620,82 @@ app.patch('/api/mits/:id', async (c) => {
 app.delete('/api/mits/:id', async (c) => {
   const { dateVn } = getVnDateParts();
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare(`SELECT date_vn FROM daily_mits WHERE id = ?`)
+  const existing = await c.env.DB.prepare(
+    `SELECT id, date_vn, slot, project_id, task_id, title, status, completed_at
+     FROM daily_mits WHERE id = ?`
+  )
     .bind(id)
-    .first<{ date_vn: string }>();
-  await c.env.DB.batch([
+    .first<{
+      id: string;
+      date_vn: string;
+      slot: 1 | 2 | 3;
+      project_id: string | null;
+      task_id: string | null;
+      title: string;
+      status: 'todo' | 'done' | 'skipped';
+      completed_at: string | null;
+    }>();
+
+  let deletedTask = false;
+  const stmts = [
     c.env.DB.prepare(`DELETE FROM daily_mits WHERE id = ?`).bind(id),
     c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(
       existing?.date_vn ?? dateVn
     )
-  ]);
-  return c.json({ ok: true });
+  ];
+
+  // Chỉ xoá việc tự tạo bởi MIT (`task-mit-*`) khi việc đó chưa hoàn thành, chưa được người dùng xếp lịch/sửa ghi chú/đổi hạn, và không gắn MIT nào khác
+  if (existing?.task_id && existing.task_id.startsWith('task-mit-')) {
+    const [linkedTask, otherMitRef] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT id, title, notes, due_date_vn, scheduled_start, scheduled_end, status FROM tasks WHERE id = ?`
+      )
+        .bind(existing.task_id)
+        .first<{
+          id: string;
+          title: string;
+          notes: string | null;
+          due_date_vn: string | null;
+          scheduled_start: string | null;
+          scheduled_end: string | null;
+          status: string;
+        }>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM daily_mits WHERE task_id = ? AND id != ?`)
+        .bind(existing.task_id, id)
+        .first<{ cnt: number }>()
+    ]);
+
+    const isUnmodifiedAutoTask =
+      Boolean(linkedTask) &&
+      (otherMitRef?.cnt ?? 0) === 0 &&
+      linkedTask!.status !== 'done' &&
+      !linkedTask!.scheduled_start &&
+      !linkedTask!.scheduled_end &&
+      !(linkedTask!.notes ?? '').trim() &&
+      linkedTask!.due_date_vn === existing.date_vn;
+
+    if (isUnmodifiedAutoTask) {
+      deletedTask = true;
+      stmts.push(c.env.DB.prepare(`DELETE FROM tasks WHERE id = ?`).bind(existing.task_id));
+    }
+  }
+
+  await c.env.DB.batch(stmts);
+  return c.json({
+    ok: true,
+    deletedTask,
+    deletedMit: existing
+      ? {
+          id: existing.id,
+          dateVn: existing.date_vn,
+          slot: existing.slot,
+          projectId: existing.project_id,
+          taskId: deletedTask ? null : existing.task_id,
+          title: existing.title,
+          status: existing.status
+        }
+      : null
+  });
 });
 
 app.post('/api/projects', async (c) => {
@@ -732,7 +811,11 @@ app.post('/api/wardrobe/seed-demo', async (c) => {
     .bind(dateVn)
     .run();
 
-  return c.json({ ok: true, count: DANANG_STARTER_CLOSET.length });
+  return c.json({
+    ok: true,
+    count: DANANG_STARTER_CLOSET.length,
+    seeded: DANANG_STARTER_CLOSET.length
+  });
 });
 
 app.post('/api/wardrobe/items', async (c) => {
@@ -757,7 +840,7 @@ app.post('/api/wardrobe/items', async (c) => {
   const bytes = new Uint8Array(await imageEntry.arrayBuffer());
   if (bytes.byteLength > MAX_WARDROBE_IMAGE_BYTES) {
     return c.json(
-      { error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh WebP vượt ngưỡng 250KB. Vui lòng thử lại.' },
+      { error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh tải lên vượt quá 250KB. Vui lòng thử lại.' },
       413
     );
   }
@@ -781,7 +864,7 @@ app.post('/api/wardrobe/items', async (c) => {
     uploadedImageUrl = stored.imageUrl;
 
     const dna = await loadProfileDna(c.env.DB);
-    const tagPrompt = buildSanitizedWardrobeTagPrompt(hintName);
+    const tagPrompt = buildSanitizedWardrobeTagPrompt(hintName, dna.climatePrefs.city);
     const tagged = await autoTagWardrobeImage(
       c.env,
       tagPrompt,
@@ -860,7 +943,7 @@ app.post('/api/wardrobe/items', async (c) => {
       return c.json({ error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh vượt ngưỡng 250KB.' }, 413);
     }
     if (msg === 'INVALID_WEBP_FORMAT') {
-      return c.json({ error: 'INVALID_WEBP', message: 'Định dạng ảnh cần là WebP hợp lệ.' }, 400);
+      return c.json({ error: 'INVALID_WEBP', message: 'Định dạng ảnh chưa hợp lệ, vui lòng chọn ảnh khác.' }, 400);
     }
     return c.json({ error: 'UPLOAD_ERROR', message: 'Không thể lưu món đồ mới.' }, 500);
   }
@@ -873,9 +956,11 @@ app.post('/api/wardrobe/wear', async (c) => {
     return c.json({ error: 'INVALID_WEAR_INPUT' }, 400);
   }
 
+  const uniqueItemIds = Array.from(new Set(parsed.output.itemIds));
   const { dateVn } = getVnDateParts();
   const washUntil = addDaysVn(dateVn, 3);
   const nowIso = new Date().toISOString();
+  const wearLogId = `wear-${crypto.randomUUID().slice(0, 8)}`;
 
   const briefingRow = await c.env.DB.prepare(
     `SELECT climate_mode FROM daily_briefings WHERE date_vn = ?`
@@ -883,12 +968,27 @@ app.post('/api/wardrobe/wear', async (c) => {
     .bind(dateVn)
     .first<{ climate_mode: string }>();
 
-  const updateStmts = parsed.output.itemIds.map((itemId) =>
+  // Đếm món có khoá giặt (không khoá giặt giày và phụ kiện)
+  const placeholders = uniqueItemIds.map(() => '?').join(',');
+  const matchedRows = await c.env.DB.prepare(
+    `SELECT id, category FROM wardrobe_items WHERE id IN (${placeholders})`
+  )
+    .bind(...uniqueItemIds)
+    .all<{ id: string; category: WardrobeCategory }>();
+
+  const washableCount = matchedRows.results.filter(
+    (r) => r.category !== 'shoes' && r.category !== 'accessory'
+  ).length;
+
+  const updateStmts = uniqueItemIds.map((itemId) =>
     c.env.DB.prepare(
       `UPDATE wardrobe_items
        SET wear_count = wear_count + 1,
            last_worn_date_vn = ?,
-           wash_until_date_vn = ?
+           wash_until_date_vn = CASE
+             WHEN category IN ('shoes', 'accessory') THEN wash_until_date_vn
+             ELSE ?
+           END
        WHERE id = ?`
     ).bind(dateVn, washUntil, itemId)
   );
@@ -897,17 +997,219 @@ app.post('/api/wardrobe/wear', async (c) => {
     `INSERT INTO outfit_wear_logs (id, date_vn, climate_mode, item_ids_json, source, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`
   ).bind(
-    `wear-${crypto.randomUUID().slice(0, 8)}`,
+    wearLogId,
     dateVn,
     briefingRow?.climate_mode ?? 'dry_warm',
-    JSON.stringify(parsed.output.itemIds),
+    JSON.stringify(uniqueItemIds),
     parsed.output.source,
     nowIso
   );
 
-  await c.env.DB.batch([...updateStmts, logStmt]);
+  const staleStmt = c.env.DB.prepare(
+    `UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`
+  ).bind(dateVn);
 
-  return c.json({ ok: true, washUntilDateVn: washUntil });
+  await c.env.DB.batch([...updateStmts, logStmt, staleStmt]);
+
+  return c.json({
+    ok: true,
+    wearLogId,
+    washUntilDateVn: washUntil,
+    washedCount: washableCount
+  });
+});
+
+app.delete('/api/wardrobe/wear/:id', async (c) => {
+  const wearLogId = c.req.param('id');
+  const existing = await c.env.DB.prepare(
+    `SELECT id, date_vn, item_ids_json FROM outfit_wear_logs WHERE id = ?`
+  )
+    .bind(wearLogId)
+    .first<{ id: string; date_vn: string; item_ids_json: string }>();
+
+  if (!existing) {
+    return c.json({ error: 'WEAR_LOG_NOT_FOUND' }, 404);
+  }
+
+  let itemIds: string[] = [];
+  try {
+    const parsed = JSON.parse(existing.item_ids_json);
+    if (Array.isArray(parsed)) {
+      itemIds = Array.from(new Set(parsed.filter((x): x is string => typeof x === 'string')));
+    }
+  } catch {
+    itemIds = [];
+  }
+
+  const { dateVn: todayVn } = getVnDateParts();
+  const expectedWashUntil = addDaysVn(existing.date_vn, 3);
+
+  // Tính lại chính xác ngày mặc gần nhất & chu kỳ giặt còn hiệu lực từ các log mặc còn lại
+  const remainingLogs = await c.env.DB.prepare(
+    `SELECT date_vn, item_ids_json FROM outfit_wear_logs WHERE id != ? ORDER BY date_vn DESC`
+  )
+    .bind(wearLogId)
+    .all<{ date_vn: string; item_ids_json: string }>();
+
+  const latestRemainingDateByItem = new Map<string, string>();
+  for (const log of remainingLogs.results) {
+    try {
+      const ids = JSON.parse(log.item_ids_json);
+      if (!Array.isArray(ids)) continue;
+      for (const id of ids) {
+        if (typeof id === 'string' && !latestRemainingDateByItem.has(id)) {
+          latestRemainingDateByItem.set(id, log.date_vn);
+        }
+      }
+    } catch {
+      // ignore malformed log
+    }
+  }
+
+  const revertStmts = [];
+  if (itemIds.length > 0) {
+    const placeholders = itemIds.map(() => '?').join(',');
+    const itemRows = await c.env.DB.prepare(
+      `SELECT id, category, wash_until_date_vn, last_worn_date_vn
+       FROM wardrobe_items WHERE id IN (${placeholders})`
+    )
+      .bind(...itemIds)
+      .all<{
+        id: string;
+        category: WardrobeCategory;
+        wash_until_date_vn: string | null;
+        last_worn_date_vn: string | null;
+      }>();
+
+    for (const row of itemRows.results) {
+      const prevWornDate = latestRemainingDateByItem.get(row.id) ?? null;
+      const nextLastWorn =
+        row.last_worn_date_vn === existing.date_vn ? prevWornDate : row.last_worn_date_vn;
+
+      let nextWashUntil = row.wash_until_date_vn;
+      if (row.category !== 'shoes' && row.category !== 'accessory') {
+        if (row.wash_until_date_vn === expectedWashUntil) {
+          const prevWashUntil = prevWornDate ? addDaysVn(prevWornDate, 3) : null;
+          nextWashUntil = prevWashUntil && prevWashUntil > todayVn ? prevWashUntil : null;
+        }
+      }
+
+      revertStmts.push(
+        c.env.DB.prepare(
+          `UPDATE wardrobe_items
+           SET wear_count = MAX(0, wear_count - 1),
+               last_worn_date_vn = ?,
+               wash_until_date_vn = ?
+           WHERE id = ?`
+        ).bind(nextLastWorn, nextWashUntil, row.id)
+      );
+    }
+  }
+
+  await c.env.DB.batch([
+    ...revertStmts,
+    c.env.DB.prepare(`DELETE FROM outfit_wear_logs WHERE id = ?`).bind(wearLogId),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(
+      existing.date_vn
+    )
+  ]);
+
+  return c.json({ ok: true, revertedCount: itemIds.length });
+});
+
+app.patch('/api/wardrobe/items/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpdateWardrobeItemSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_WARDROBE_UPDATE', message: 'Thông tin món đồ chưa hợp lệ.' }, 400);
+  }
+
+  const existing = await c.env.DB.prepare(
+    `SELECT id, name, category, color_primary, material, warmth_level, water_safe,
+            hem_clearance, formality, climate_modes_json
+     FROM wardrobe_items WHERE id = ?`
+  )
+    .bind(id)
+    .first<{
+      id: string;
+      name: string;
+      category: WardrobeCategory;
+      color_primary: string;
+      material: string;
+      warmth_level: number;
+      water_safe: number;
+      hem_clearance: 'high' | 'normal' | 'floor_drag';
+      formality: number;
+      climate_modes_json: string;
+    }>();
+
+  if (!existing) {
+    return c.json({ error: 'ITEM_NOT_FOUND' }, 404);
+  }
+
+  const p = parsed.output;
+  const nextName = p.name ?? existing.name;
+  const nextCategory = p.category ?? existing.category;
+  const nextColor = p.colorPrimary ?? existing.color_primary;
+  const nextMaterial = p.material ?? existing.material;
+  const nextWarmth = p.warmthLevel ?? existing.warmth_level;
+  const nextWaterSafe = p.waterSafe !== undefined ? (p.waterSafe ? 1 : 0) : existing.water_safe;
+  const nextHem = p.hemClearance ?? existing.hem_clearance;
+  const nextFormality = p.formality ?? existing.formality;
+  const nextClimateModesJson = p.climateModes
+    ? JSON.stringify(Array.from(new Set(p.climateModes)))
+    : existing.climate_modes_json;
+
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE wardrobe_items
+       SET name = ?,
+           category = ?,
+           color_primary = ?,
+           material = ?,
+           warmth_level = ?,
+           water_safe = ?,
+           hem_clearance = ?,
+           formality = ?,
+           climate_modes_json = ?,
+           wash_until_date_vn = CASE
+             WHEN ? IN ('shoes', 'accessory') THEN NULL
+             ELSE wash_until_date_vn
+           END
+       WHERE id = ?`
+    ).bind(
+      nextName,
+      nextCategory,
+      nextColor,
+      nextMaterial,
+      nextWarmth,
+      nextWaterSafe,
+      nextHem,
+      nextFormality,
+      nextClimateModesJson,
+      nextCategory,
+      id
+    ),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+
+  return c.json({
+    ok: true,
+    item: {
+      id,
+      name: nextName,
+      category: nextCategory,
+      colorPrimary: nextColor,
+      material: nextMaterial,
+      warmthLevel: nextWarmth,
+      waterSafe: nextWaterSafe === 1,
+      hemClearance: nextHem,
+      formality: nextFormality,
+      climateModes: JSON.parse(nextClimateModesJson) as DaNangClimateMode[]
+    }
+  });
 });
 
 app.patch('/api/wardrobe/items/:id/clean', async (c) => {
@@ -983,6 +1285,16 @@ app.post('/api/cooling/:id/resolve', async (c) => {
     return c.json({ error: res.code, message: res.message }, res.status);
   }
   return c.json({ ok: true });
+});
+
+app.post('/api/cooling/:id/credit-fund', async (c) => {
+  const id = c.req.param('id');
+  const { dateVn } = getVnDateParts();
+  const res = await creditCoolingItemToFund(c.env.DB, id, dateVn);
+  if (!res.ok) {
+    return c.json({ error: res.code, message: res.message }, res.status);
+  }
+  return c.json(res);
 });
 
 app.delete('/api/cooling/:id', async (c) => {
@@ -1247,25 +1559,27 @@ app.post('/api/reviews/weekly', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'INVALID_REVIEW' }, 400);
   }
-  const { isoWeekVn } = getVnDateParts();
+  const { dateVn, isoWeekVn } = getVnDateParts();
   const r = parsed.output;
+  const targetWeekVn = r.weekVn ?? isoWeekVn;
 
-  await c.env.DB.prepare(
-    `INSERT OR REPLACE INTO weekly_reviews
-     (week_vn, worked_well, blocked_by, change_one_thing, energy_level, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
-      isoWeekVn,
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT OR REPLACE INTO weekly_reviews
+       (week_vn, worked_well, blocked_by, change_one_thing, energy_level, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(
+      targetWeekVn,
       r.workedWell,
       r.blockedBy,
       r.changeOneThing,
       r.energyLevel,
       new Date().toISOString()
-    )
-    .run();
+    ),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
 
-  return c.json({ ok: true, weekVn: isoWeekVn });
+  return c.json({ ok: true, weekVn: targetWeekVn });
 });
 
 app.get('/api/profile-dna', async (c) => {
@@ -1297,6 +1611,7 @@ app.put('/api/profile-dna', async (c) => {
     )
     .run();
 
+  publicWeatherCache = null;
   const { dateVn } = getVnDateParts();
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn),

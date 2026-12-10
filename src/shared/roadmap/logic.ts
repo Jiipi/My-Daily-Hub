@@ -87,6 +87,21 @@ export function isInPlan(dateVn: string): boolean {
   return idx >= 0 && idx < ROADMAP_DAYS;
 }
 
+export function isAfterPlan(dateVn: string): boolean {
+  return idxOfPlanDay(dateVn) >= ROADMAP_DAYS;
+}
+
+export function isBeforePlan(dateVn: string): boolean {
+  return idxOfPlanDay(dateVn) < 0;
+}
+
+export function planStatus(dateVn: string): 'before' | 'active' | 'completed' {
+  const idx = idxOfPlanDay(dateVn);
+  if (idx < 0) return 'before';
+  if (idx >= ROADMAP_DAYS) return 'completed';
+  return 'active';
+}
+
 export function roadWeekFor(planWeek: number): number {
   return Math.min(12, Math.max(1, planWeek));
 }

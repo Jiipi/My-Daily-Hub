@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import type {
   ContentSourceType,
   CoolingCategory,
@@ -59,7 +60,7 @@ export function useSeedProtectionDemo() {
   return useMutation({
     mutationFn: () => api.seedProtectionDemo(),
     onSuccess: () => {
-      toast.success('Đã nạp mẫu Kho Làm Nguội và 4 thiết bị cốt lõi Đà Nẵng.');
+      toast.success('Đã nạp mẫu Kho làm nguội và 4 thiết bị cốt lõi.');
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
@@ -173,13 +174,13 @@ export function useDeleteCoolingItem() {
   return useMutation({
     mutationFn: (id: string) => api.deleteCoolingItem(id),
     onSuccess: () => {
-      toast.success('Đã xóa mục khỏi Kho Làm Nguội.');
+      toast.success('Đã xoá mục khỏi Kho làm nguội.');
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa mục làm nguội.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá mục làm nguội.');
       }
     }
   });
@@ -198,7 +199,7 @@ export function useCreateMaintenanceAsset() {
       notes?: string;
     }) => api.createMaintenanceAsset(payload),
     onSuccess: (res) => {
-      toast.success(`Đã thêm thiết bị · Hạn bảo dưỡng kế tiếp ${res.nextDueDateVn}.`);
+      toast.success(`Đã thêm thiết bị · Hạn bảo dưỡng kế tiếp ${formatDdMmVn(res.nextDueDateVn)}.`);
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
@@ -216,7 +217,7 @@ export function useMarkMaintenanceServiced() {
   return useMutation({
     mutationFn: (payload: { id: string; name: string }) => api.markMaintenanceServiced(payload.id),
     onSuccess: (res, vars) => {
-      toast.success(`Đã bảo dưỡng "${vars.name}" hôm nay · Hạn kế tiếp ${res.nextDueDateVn}.`);
+      toast.success(`Đã bảo dưỡng "${vars.name}" hôm nay · Hạn kế tiếp ${formatDdMmVn(res.nextDueDateVn)}.`);
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
@@ -234,13 +235,13 @@ export function useDeleteMaintenanceAsset() {
   return useMutation({
     mutationFn: (id: string) => api.deleteMaintenanceAsset(id),
     onSuccess: () => {
-      toast.success('Đã xóa thiết bị khỏi lịch bảo dưỡng.');
+      toast.success('Đã xoá thiết bị khỏi lịch bảo dưỡng.');
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa thiết bị.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá thiết bị.');
       }
     }
   });
@@ -296,13 +297,13 @@ export function useDeleteGameWatch() {
   return useMutation({
     mutationFn: (id: string) => api.deleteGameWatch(id),
     onSuccess: () => {
-      toast.success('Đã xóa game khỏi Radar săn đáy giá.');
+      toast.success('Đã xoá game khỏi Radar săn đáy giá.');
       void queryClient.invalidateQueries({ queryKey: GAMES_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa game.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá game.');
       }
     }
   });
@@ -321,7 +322,7 @@ export function useCreateContentFromWealthItem() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['content'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
-      toast.success('Đã tạo 3 Hook & dàn ý mới trong trang Nội dung.', {
+      toast.success('Đã tạo 3 câu mở bài & dàn ý mới trong trang Nội dung.', {
         action: {
           label: 'Mở Nội dung',
           onClick: () => {

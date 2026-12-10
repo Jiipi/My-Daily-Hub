@@ -7,6 +7,7 @@ import type {
   GoogleTrendsVnDigest,
   ProfileDna
 } from '../../shared/types';
+import { getCityConfig } from '../../shared/city';
 import { getVnDateParts } from '../../shared/date-vn';
 import { sanitizeHttpUrl } from '../../shared/url-safety';
 import { scrubSensitiveText } from '../privacy/airlock';
@@ -137,9 +138,13 @@ const PILLAR_SYNONYM_CLUSTERS: Array<{ trigger: RegExp; keywords: string[] }> = 
     ]
   },
   {
-    trigger: /da nang|doi song|cong viec|toi gian|tai chinh|thoi tiet/,
+    trigger: /da nang|tp\.?\s*hcm|sai gon|ho chi minh|doi song|cong viec|toi gian|tai chinh|thoi tiet/,
     keywords: [
       'da nang',
+      'tp hcm',
+      'tphcm',
+      'sai gon',
+      'ho chi minh',
       'mien trung',
       'con bao',
       'mua bao',
@@ -228,6 +233,7 @@ export function filterTrendsByContentPillars(
 
   scored.sort((a, b) => b.score - a.score);
 
+  const cityName = getCityConfig(dna.climatePrefs.city).name;
   return scored.slice(0, MAX_NICHE_TRENDS).map((s, idx) => ({
     id: `gtrend-${idx + 1}-${normalizeSearchable(s.entry.title).replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`,
     title: s.entry.title,
@@ -235,7 +241,7 @@ export function filterTrendsByContentPillars(
     matchedPillar: s.matchedPillar,
     newsTitle: s.entry.newsTitle,
     newsUrl: s.entry.newsUrl,
-    suggestedAngle: `Lấy góc nhìn thực tế cá nhân tại Đà Nẵng về "${s.entry.title}" gắn với trụ cột "${s.matchedPillar}" — tránh đưa tin lại kiểu báo chí.`,
+    suggestedAngle: `Lấy góc nhìn thực tế cá nhân tại ${cityName} về "${s.entry.title}" gắn với trụ cột "${s.matchedPillar}" — tránh đưa tin lại kiểu báo chí.`,
     publishedAt: s.entry.publishedAt
   }));
 }
@@ -243,23 +249,23 @@ export function filterTrendsByContentPillars(
 function buildLocalVnTrendsFallback(nowIso: string): RawGoogleTrendEntry[] {
   return [
     {
-      title: 'Thời tiết Đà Nẵng & Mưa nắng miền Trung',
-      approxTraffic: '20K+ lượt tìm',
-      newsTitle: 'Diễn biến nhiệt độ và độ ẩm miền Trung những ngày tới',
+      title: 'Thời tiết & nhịp sống hằng ngày',
+      approxTraffic: '',
+      newsTitle: 'Gợi ý mẫu khi chưa kết nối được nguồn Google Trends VN',
       newsUrl: null,
       publishedAt: nowIso
     },
     {
       title: 'Công cụ AI Gemini cho công việc cá nhân',
-      approxTraffic: '50K+ lượt tìm',
-      newsTitle: 'Xu hướng dùng AI miễn phí để tối ưu quy trình làm việc và sáng tạo nội dung',
+      approxTraffic: '',
+      newsTitle: 'Gợi ý mẫu về cách ứng dụng AI vào quy trình làm việc và sáng tạo nội dung',
       newsUrl: null,
       publishedAt: nowIso
     },
     {
       title: 'Steam Sale & Top Game Indie đáng chơi',
-      approxTraffic: '10K+ lượt tìm',
-      newsTitle: 'Các đợt giảm giá game VND nổi bật trên Steam tuần này',
+      approxTraffic: '',
+      newsTitle: 'Gợi ý mẫu về các tựa game đáng chú ý tuần này',
       newsUrl: null,
       publishedAt: nowIso
     },

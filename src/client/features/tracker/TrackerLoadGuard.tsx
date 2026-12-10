@@ -19,7 +19,7 @@ export function TrackerLoadGuard({
   const message =
     error instanceof Error
       ? error.message
-      : 'Không thể kết nối tới máy chủ SQLite để tải dữ liệu Lộ trình.';
+      : 'Không thể kết nối tới máy chủ để tải dữ liệu Lộ trình.';
 
   return (
     <div

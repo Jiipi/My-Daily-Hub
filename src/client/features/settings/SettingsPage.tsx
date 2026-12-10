@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -30,7 +30,7 @@ import {
   usePutTrackerDoc,
   useTrackerDocs
 } from '@/features/tracker/queries';
-import { useTodayVn } from '@/lib/use-today-vn';
+import { useDirtyFormGuard, useTodayVn } from '@/lib/use-today-vn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -47,6 +47,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/cn';
+import { getCityConfig, normalizeCity, SUPPORTED_CITY_LIST } from '../../../shared/city';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import { grabSetOn, parseDeepWorkWindow } from '../../../shared/roadmap/logic';
 import {
   MONDAY_FIRST_ORDER,
@@ -57,6 +59,7 @@ import {
 import type {
   CalendarViewMode,
   ProfileDna,
+  SupportedCity,
   TrackerExportV2,
   WeatherOverridePreset
 } from '../../../shared/types';
@@ -100,15 +103,88 @@ export function SettingsPage() {
   const [dnaDraft, setDnaDraft] = useState<Omit<ProfileDna, 'updatedAt'> | null>(null);
   const [favColorsInput, setFavColorsInput] = useState('');
   const [neverWearInput, setNeverWearInput] = useState('');
+  const hasInitializedDnaRef = useRef(false);
+  const dnaDirtyRef = useRef(false);
+
+  const dnaDirty = useMemo(() => {
+    if (!dnaDraft || !dnaQuery.data) return false;
+    const saved = dnaQuery.data;
+    const normalizedFav = favColorsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 10)
+      .join('|');
+    const savedFav = saved.styleDna.favoriteColors.join('|');
+    const normalizedNever = neverWearInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 15)
+      .join('|');
+    const savedNever = saved.styleDna.neverWear.join('|');
+    return (
+      normalizeCity(dnaDraft.climatePrefs.city) !== normalizeCity(saved.climatePrefs.city) ||
+      dnaDraft.climatePrefs.commuteMode !== saved.climatePrefs.commuteMode ||
+      dnaDraft.climatePrefs.heatSensitivity !== saved.climatePrefs.heatSensitivity ||
+      dnaDraft.climatePrefs.preferWaterproofOuter !== saved.climatePrefs.preferWaterproofOuter ||
+      dnaDraft.styleDna.archetype !== saved.styleDna.archetype ||
+      normalizedFav !== savedFav ||
+      normalizedNever !== savedNever ||
+      dnaDraft.contentDna.mainPlatform !== saved.contentDna.mainPlatform ||
+      dnaDraft.contentDna.tone !== saved.contentDna.tone ||
+      dnaDraft.contentDna.pillars.join('|') !== saved.contentDna.pillars.join('|') ||
+      dnaDraft.boundaries.deepWorkWindow !== saved.boundaries.deepWorkWindow ||
+      dnaDraft.boundaries.coolingTiersVnd.hours48Max !== saved.boundaries.coolingTiersVnd.hours48Max ||
+      dnaDraft.boundaries.coolingTiersVnd.days7Max !== saved.boundaries.coolingTiersVnd.days7Max ||
+      dnaDraft.boundaries.coolingTiersVnd.days30Max !== saved.boundaries.coolingTiersVnd.days30Max
+    );
+  }, [dnaDraft, dnaQuery.data, favColorsInput, neverWearInput]);
+
+  dnaDirtyRef.current = dnaDirty;
 
   useEffect(() => {
-    if (dnaQuery.data) {
-      const { updatedAt: _u, ...rest } = dnaQuery.data;
-      setDnaDraft(rest);
-      setFavColorsInput(rest.styleDna.favoriteColors.join(', '));
-      setNeverWearInput(rest.styleDna.neverWear.join(', '));
-    }
+    if (!dnaQuery.data) return;
+    // Không ghi đè bản nháp người dùng đang sửa khi trình duyệt focus/refetch ngầm
+    if (hasInitializedDnaRef.current && dnaDirtyRef.current) return;
+    const { updatedAt: _u, ...rest } = dnaQuery.data;
+    setDnaDraft({
+      ...rest,
+      climatePrefs: {
+        ...rest.climatePrefs,
+        city: normalizeCity(rest.climatePrefs.city)
+      }
+    });
+    setFavColorsInput(rest.styleDna.favoriteColors.join(', '));
+    setNeverWearInput(rest.styleDna.neverWear.join(', '));
+    hasInitializedDnaRef.current = true;
   }, [dnaQuery.data]);
+
+  useDirtyFormGuard(dnaDirty);
+
+  useEffect(() => {
+    if (!dnaDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dnaDirty]);
+
+  const resetDnaDraft = () => {
+    if (!dnaQuery.data) return;
+    const { updatedAt: _u, ...rest } = dnaQuery.data;
+    setDnaDraft({
+      ...rest,
+      climatePrefs: {
+        ...rest.climatePrefs,
+        city: normalizeCity(rest.climatePrefs.city)
+      }
+    });
+    setFavColorsInput(rest.styleDna.favoriteColors.join(', '));
+    setNeverWearInput(rest.styleDna.neverWear.join(', '));
+  };
 
   const showSettingsError = (fallback: string) => (err: unknown) => {
     if ((err as { status?: number })?.status !== 401) {
@@ -118,10 +194,16 @@ export function SettingsPage() {
 
   const saveDnaMutation = useMutation({
     mutationFn: api.updateProfileDna,
-    onSuccess: () => {
-      toast.success('Đã lưu Hồ sơ DNA — Lịch, Tủ đồ, Kho làm nguội & Google Trends đã đồng bộ');
+    onSuccess: (res, savedPayload) => {
+      dnaDirtyRef.current = false;
+      queryClient.setQueryData<ProfileDna>(['profile-dna'], {
+        ...savedPayload,
+        updatedAt: res.updatedAt
+      });
+      toast.success('Đã lưu Hồ sơ DNA — Thời tiết, Tủ đồ, Kho làm nguội & Xu hướng đã đồng bộ');
       void queryClient.invalidateQueries({ queryKey: ['profile-dna'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
       void queryClient.invalidateQueries({ queryKey: ['content', 'trends-vn'] });
       void queryClient.invalidateQueries({ queryKey: ['protection'] });
     },
@@ -135,7 +217,7 @@ export function SettingsPage() {
     const parsedDw = parseDeepWorkWindow(rawDw);
     if (!parsedDw) {
       toast.error(
-        'Khung Deep Work sáng phải theo dạng HH:mm - HH:mm nằm trong 07:35–12:55 (VD: 08:30 - 11:30).'
+        'Khung tập trung sâu buổi sáng phải theo dạng HH:mm - HH:mm nằm trong 07:35–12:55 (VD: 08:30 - 11:30).'
       );
       return;
     }
@@ -187,15 +269,15 @@ export function SettingsPage() {
     });
   };
 
-  // Dev tools (Weather override & cron trigger)
+  // Dev tools (Weather override & refresh briefing) + Connection status
   const briefingQuery = useQuery({
-    queryKey: ['briefing', 'today'],
+    queryKey: ['briefing', 'today', todayVn],
     queryFn: () => api.getTodayBriefing()
   });
   const weatherOverrideMutation = useMutation({
     mutationFn: (preset: WeatherOverridePreset) => api.setWeatherPreset(preset),
     onSuccess: () => {
-      toast.success('Đã chuyển kịch bản thời tiết Đà Nẵng');
+      toast.success('Đã chuyển kịch bản thời tiết thử nghiệm');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: showSettingsError('Không thể đổi kịch bản thời tiết')
@@ -203,10 +285,10 @@ export function SettingsPage() {
   const runCronMutation = useMutation({
     mutationFn: () => api.regenerateBriefing(),
     onSuccess: () => {
-      toast.success('Đã chạy Cron 05:50 sáng (Thời tiết + Lịch + Game Radar)');
+      toast.success('Đã làm mới bản tin sáng (Thời tiết + Lịch + Giá game)');
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
-    onError: showSettingsError('Không thể chạy Cron 05:50')
+    onError: showSettingsError('Không thể làm mới bản tin sáng')
   });
 
   // 3-source Import preview dialog
@@ -242,23 +324,23 @@ export function SettingsPage() {
   const handleLoadFromLocalStorage = () => {
     const snap = readClassicLocalStorageSnapshot();
     if (!snap) {
-      toast.error('Không thấy dữ liệu lt90:* trong localStorage của trình duyệt này.');
+      toast.error('Không tìm thấy dữ liệu bản cũ trên trình duyệt này.');
       return;
     }
-    openImportPreview('localStorage trình duyệt (lt90:*)', snap.payload);
+    openImportPreview('Dữ liệu đã lưu trên trình duyệt', snap.payload);
   };
 
   const handleLoadFromVpsBackup = async () => {
     try {
       const data = await api.getTrackerBackup();
       if (!data.exists || !data.payload) {
-        toast.error('Chưa có bản sao lưu nào trong bảng tracker_backups trên VPS.');
+        toast.error('Chưa có bản sao lưu nào trên máy chủ.');
         return;
       }
-      openImportPreview('Bản sao lưu VPS SQLite (/api/tracker/backup)', data.payload);
+      openImportPreview('Bản sao lưu trên máy chủ', data.payload);
     } catch (err) {
       if ((err as { status?: number })?.status !== 401) {
-        toast.error(err instanceof Error ? err.message : 'Không tải được bản sao lưu VPS');
+        toast.error(err instanceof Error ? err.message : 'Không tải được bản sao lưu máy chủ');
       }
     }
   };
@@ -302,7 +384,7 @@ export function SettingsPage() {
       const res = await api.importTrackerV2(preview.payload);
       await queryClient.invalidateQueries({ queryKey: TRACKER_DOCS_KEY });
       toast.success(
-        `Đã nhập ${res.importedDays} ngày (${res.overwrittenDays} ngày ghi đè) và ${res.appCount} CV vào SQLite!`
+        `Đã nhập ${res.importedDays} ngày (${res.overwrittenDays} ngày ghi đè) và ${res.appCount} hồ sơ CV!`
       );
       setPreview(null);
     } catch (err) {
@@ -377,7 +459,7 @@ export function SettingsPage() {
           Cài đặt &amp; Dữ liệu
         </h1>
         <p className="text-sm text-ink-secondary">
-          Tùy biến giao diện Paper &amp; Ink, lịch Grab, Hồ sơ DNA và nhập/xuất toàn bộ dữ liệu Lộ trình 90 ngày sang SQLite.
+          Tuỳ biến giao diện, lịch Grab, Hồ sơ DNA, nhập/xuất dữ liệu và kiểm tra kết nối dịch vụ.
         </p>
       </section>
 
@@ -389,14 +471,14 @@ export function SettingsPage() {
       />
 
       <div className="grid gap-4 lg:grid-cols-2 items-start">
-        {/* 1. Appearance & Preferences */}
+        {/* 1. Giao diện */}
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <SlidersHorizontal className="size-4 text-accent" />
-              <span>Giao diện &amp; Lịch</span>
+              <span>Giao diện</span>
             </CardTitle>
-            <CardDescription>Đồng bộ tự động vào SQLite trên VPS</CardDescription>
+            <CardDescription>Chế độ sáng/tối, màu điểm nhấn và tuỳ chọn hiển thị lịch</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="space-y-2">
@@ -428,7 +510,7 @@ export function SettingsPage() {
             </div>
 
             <div className="space-y-2">
-              <span className="text-xs font-medium text-ink">Màu điểm nhấn (5 preset)</span>
+              <span className="text-xs font-medium text-ink">Màu điểm nhấn</span>
               <div className="flex flex-wrap gap-2">
                 {ACCENT_PRESETS.map((p) => {
                   const active = accent === p.key;
@@ -532,15 +614,15 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* 2. 3-Source Data Migration & JSON Export */}
+        {/* 2. Dữ liệu */}
         <Card id="import" className="min-w-0">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Upload className="size-4 text-accent" />
-              <span>Nhập &amp; Xuất dữ liệu Lộ trình 90 ngày</span>
+              <span>Dữ liệu &amp; Sao lưu</span>
             </CardTitle>
             <CardDescription>
-              Dữ liệu Lộ trình lưu trực tiếp trên SQLite VPS (định dạng 1:1 với lo-trinh-90-ngay v2).
+              Nhập hoặc xuất toàn bộ nhật ký Lộ trình 90 ngày, hồ sơ CV và quỹ tiết kiệm.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -556,7 +638,7 @@ export function SettingsPage() {
                   onClick={handleLoadFromLocalStorage}
                 >
                   <Upload className="size-4 text-accent" />
-                  <span>1. Nhập từ localStorage trình duyệt (lt90:*)</span>
+                  <span>1. Nhập từ dữ liệu đã lưu trên trình duyệt</span>
                 </Button>
 
                 <Button
@@ -566,12 +648,12 @@ export function SettingsPage() {
                   onClick={() => void handleLoadFromVpsBackup()}
                 >
                   <Upload className="size-4 text-accent" />
-                  <span>2. Nhập từ bản sao lưu VPS (/api/tracker/backup)</span>
+                  <span>2. Nhập từ bản sao lưu trên máy chủ</span>
                 </Button>
 
                 <label className="inline-flex items-center gap-2 h-10 px-3 rounded-md border border-border bg-background hover:bg-muted text-sm font-medium cursor-pointer transition-colors">
                   <Upload className="size-4 text-accent" />
-                  <span>3. Nhập từ tệp JSON sao lưu (.json)</span>
+                  <span>3. Nhập từ tệp sao lưu (.json)</span>
                   <input
                     type="file"
                     accept="application/json,.json"
@@ -584,36 +666,36 @@ export function SettingsPage() {
 
             <div className="rounded-lg border border-border bg-surface-2/60 p-3 text-xs text-ink-secondary space-y-1.5">
               <p>
-                Nếu dữ liệu cũ của bạn vẫn đang nằm trên <strong>Supabase</strong>, mở{' '}
+                Nếu dữ liệu cũ của bạn vẫn nằm trên bản cũ, hãy mở{' '}
                 <a href="/classic" className="font-semibold text-accent underline">
-                  /classic
+                  bản Lộ trình cũ
                 </a>{' '}
-                để đăng nhập Supabase và đồng bộ về trình duyệt (hoặc tải file JSON), rồi quay lại đây nhập 1 chạm.
+                để đồng bộ về trình duyệt hoặc tải tệp sao lưu, rồi quay lại đây nhập 1 chạm.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
               <Button type="button" onClick={() => void handleExportV2()}>
                 <Download className="size-4" />
-                <span>Xuất JSON v2</span>
+                <span>Xuất tệp sao lưu</span>
               </Button>
               <a
                 href="/classic"
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-border text-xs font-medium text-ink-secondary hover:bg-surface-2"
               >
                 <Archive className="size-3.5" />
-                <span>Mở Tracker cũ (/classic)</span>
+                <span>Mở bản Lộ trình cũ</span>
               </a>
             </div>
           </CardContent>
         </Card>
 
-        {/* 3. Grab Days & Template Week */}
+        {/* 3. Lịch & Grab */}
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>Ngày chạy Grab &amp; Tuần mẫu</CardTitle>
+            <CardTitle>Lịch &amp; Ngày chạy Grab</CardTitle>
             <CardDescription>
-              Áp dụng từ hôm nay ({todayVn}), giữ nguyên toàn bộ lịch sử những ngày đã qua.
+              Áp dụng từ hôm nay ({formatDdMmVn(todayVn)}), giữ nguyên toàn bộ lịch sử những ngày đã qua.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -686,19 +768,49 @@ export function SettingsPage() {
           {dnaDraft && (
             <Card className="min-w-0">
               <CardHeader>
-                <CardTitle>Hồ sơ DNA cá nhân</CardTitle>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <CardTitle>Hồ sơ DNA cá nhân</CardTitle>
+                  {dnaDirty && (
+                    <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                      Chưa lưu thay đổi
+                    </Badge>
+                  )}
+                </div>
                 <CardDescription>
-                  Điều khiển bộ lọc khí hậu &amp; tủ đồ Đà Nẵng, 3 trụ cột Nội dung / Google Trends, khung Deep Work và ngưỡng Kho làm nguội.
+                  Điều khiển thành phố &amp; thời tiết ({getCityConfig(dnaDraft.climatePrefs.city).name}), bộ lọc tủ đồ, 3 trụ cột nội dung, khung làm việc sâu và ngưỡng Kho làm nguội.
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSaveDna} className="space-y-4">
-                  {/* Khí hậu & Trang phục */}
+                  {/* Thành phố, Khí hậu & Trang phục */}
                   <div className="space-y-2.5">
                     <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                      Khí hậu &amp; Phong cách Đà Nẵng
+                      Thành phố, Khí hậu &amp; Phong cách
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <Label htmlFor="dna-city" className="text-xs">Thành phố</Label>
+                        <select
+                          id="dna-city"
+                          value={normalizeCity(dnaDraft.climatePrefs.city)}
+                          onChange={(e) =>
+                            setDnaDraft({
+                              ...dnaDraft,
+                              climatePrefs: {
+                                ...dnaDraft.climatePrefs,
+                                city: e.target.value as SupportedCity
+                              }
+                            })
+                          }
+                          className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          {SUPPORTED_CITY_LIST.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.rainySeasonLabel})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <div className="space-y-1">
                         <Label htmlFor="dna-commute" className="text-xs">Di chuyển</Label>
                         <select
@@ -758,10 +870,10 @@ export function SettingsPage() {
                           }
                           className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                         >
-                          <option value="minimalist">Minimalist</option>
-                          <option value="smart_casual">Smart Casual</option>
-                          <option value="streetwear">Streetwear</option>
-                          <option value="sporty">Sporty</option>
+                          <option value="minimalist">Tối giản</option>
+                          <option value="smart_casual">Gọn lịch sự</option>
+                          <option value="streetwear">Năng động đường phố</option>
+                          <option value="sporty">Thể thao</option>
                         </select>
                       </div>
                     </div>
@@ -813,7 +925,7 @@ export function SettingsPage() {
                   {/* Nội dung & 3 trụ cột */}
                   <div className="space-y-2.5 pt-3 border-t border-border">
                     <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                      DNA Sáng tạo (lọc Cầu nối Hook &amp; Google Trends VN)
+                      Định hướng nội dung (gợi ý mở bài &amp; xu hướng)
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div className="space-y-1">
@@ -892,11 +1004,11 @@ export function SettingsPage() {
                   {/* Nhịp tập trung & Ngưỡng Kho làm nguội */}
                   <div className="space-y-2.5 pt-3 border-t border-border">
                     <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                      Khung Deep Work &amp; Ngưỡng Kho Làm Nguội (VND)
+                      Khung tập trung sâu &amp; Ngưỡng Kho Làm Nguội (VND)
                     </p>
                     <div className="space-y-1">
                       <Label htmlFor="dna-dw" className="text-xs">
-                        Khung Deep Work sáng (đồng bộ Khung ngày mẫu, VD: 08:30 - 11:30)
+                        Khung tập trung sâu buổi sáng (đồng bộ Khung ngày mẫu, VD: 08:30 - 11:30)
                       </Label>
                       <Input
                         id="dna-dw"
@@ -954,6 +1066,21 @@ export function SettingsPage() {
                     </div>
                   </div>
 
+                  {dnaDirty && (
+                    <div className="rounded-lg border border-status-warning/40 bg-status-warning-soft/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-status-warning-fg">
+                      <span>Bạn có thay đổi Hồ sơ DNA chưa lưu. Hãy lưu trước khi rời trang.</span>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={resetDnaDraft}
+                        className="bg-surface text-ink"
+                      >
+                        Huỷ thay đổi
+                      </Button>
+                    </div>
+                  )}
+
                   <Button type="submit" size="sm" disabled={saveDnaMutation.isPending}>
                     Lưu Hồ sơ DNA
                   </Button>
@@ -962,58 +1089,133 @@ export function SettingsPage() {
             </Card>
           )}
 
+          {/* Kết nối dịch vụ */}
+          <Card className="min-w-0">
+            <CardHeader className="flex flex-row items-start justify-between gap-2">
+              <div className="min-w-0">
+                <CardTitle className="flex items-center gap-2">
+                  <SlidersHorizontal className="size-4 text-accent" aria-hidden="true" />
+                  <span>Kết nối dịch vụ</span>
+                </CardTitle>
+                <CardDescription>
+                  Các tính năng chưa cấu hình khoá sẽ tự chạy chế độ mẫu và hiện nhãn rõ trên giao diện.
+                </CardDescription>
+              </div>
+              {briefingQuery.isError && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void briefingQuery.refetch()}
+                  className="shrink-0"
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  <span>Thử lại</span>
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {(
+                [
+                  ['Gemini AI', briefingQuery.data?.runtimeMode.aiLive, 'Tóm tắt sáng, phân tích video, gợi ý phối đồ & mở bài'],
+                  ['YouTube Data', briefingQuery.data?.runtimeMode.youtubeApiLive, 'Đọc câu hỏi thật từ bình luận kênh theo dõi'],
+                  ['ITAD (Giá game)', briefingQuery.data?.runtimeMode.itadLive, 'Đối chiếu đáy giá lịch sử game Steam VND'],
+                  ['TMDB (Phim & chương trình)', briefingQuery.data?.runtimeMode.tmdbLive, 'Tra cứu nhanh áp phích & thông tin phim']
+                ] as const
+              ).map(([label, live, hint]) => (
+                <div
+                  key={label}
+                  className="rounded-lg border border-border bg-bg px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink">{label}</p>
+                    <p className="text-[11px] text-ink-muted truncate">{hint}</p>
+                  </div>
+                  <Badge
+                    className={
+                      briefingQuery.isError
+                        ? 'bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px] shrink-0'
+                        : live
+                          ? 'bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px] shrink-0'
+                          : 'bg-surface-2 text-ink-muted border border-border text-[10px] shrink-0'
+                    }
+                  >
+                    {briefingQuery.isLoading
+                      ? 'Đang kiểm tra…'
+                      : briefingQuery.isError
+                        ? 'Không kiểm tra được'
+                        : live
+                          ? 'Đang chạy'
+                          : 'Chưa cấu hình'}
+                  </Badge>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          {/* Bảo mật & Công cụ nhà phát triển (thu gọn) */}
           <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Wrench className="size-4 text-accent" />
-                <span>Khóa PIN &amp; Công cụ kiểm thử</span>
+                <Lock className="size-4 text-accent" aria-hidden="true" />
+                <span>Khoá phiên truy cập</span>
               </CardTitle>
               <CardDescription>
-                Giả lập thời tiết Đà Nẵng, chạy Cron 05:50 hoặc khóa phiên truy cập.
+                Khoá màn hình bằng mã PIN khi dùng chung máy tính hoặc rời khỏi bàn làm việc.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="space-y-1">
-                <Label htmlFor="dev-weather" className="text-xs">Chế độ thời tiết Đà Nẵng</Label>
-                <select
-                  id="dev-weather"
-                  value={briefingQuery.data?.runtimeMode.weatherOverride ?? 'live'}
-                  onChange={(e) =>
-                    weatherOverrideMutation.mutate(e.target.value as WeatherOverridePreset)
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
-                >
-                  <option value="live">Thời tiết Đà Nẵng thật (Open-Meteo Live)</option>
-                  <option value="heavy_rain_oct">Giả lập: Mưa Bão Tháng 10 (88% mưa)</option>
-                  <option value="extreme_heat_jun">Giả lập: Nắng Gắt 37°C Tháng 6</option>
-                  <option value="cool_humid_dec">Giả lập: Se Lạnh 18°C Tháng 12</option>
-                  <option value="dry_warm_mar">Giả lập: Khô Vàng Đẹp Trời Tháng 3</option>
-                </select>
-              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                onClick={() => void logout()}
+              >
+                <LogOut className="size-3.5" aria-hidden="true" />
+                <span>Khoá phiên PIN</span>
+              </Button>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={runCronMutation.isPending}
-                  onClick={() => runCronMutation.mutate()}
-                >
-                  <RefreshCw className="size-3.5" />
-                  <span>Chạy Cron 05:50 ngay</span>
-                </Button>
+              <details className="rounded-lg border border-border bg-bg px-3 py-2">
+                <summary className="flex items-center gap-2 text-xs font-semibold text-ink-secondary cursor-pointer py-1">
+                  <Wrench className="size-3.5 text-accent" aria-hidden="true" />
+                  <span>Công cụ nhà phát triển</span>
+                  {briefingQuery.data && briefingQuery.data.runtimeMode.weatherOverride !== 'live' && (
+                    <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]">
+                      Đang giả lập thời tiết
+                    </Badge>
+                  )}
+                </summary>
+                <div className="space-y-3 pt-3 mt-2 border-t border-border">
+                  <div className="space-y-1">
+                    <Label htmlFor="dev-weather" className="text-xs">Kịch bản thời tiết thử nghiệm</Label>
+                    <select
+                      id="dev-weather"
+                      value={briefingQuery.data?.runtimeMode.weatherOverride ?? 'live'}
+                      onChange={(e) =>
+                        weatherOverrideMutation.mutate(e.target.value as WeatherOverridePreset)
+                      }
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
+                    >
+                      <option value="live">Thời tiết thực tế (Mặc định)</option>
+                      <option value="heavy_rain_oct">Giả lập: Mưa lớn (88% mưa)</option>
+                      <option value="extreme_heat_jun">Giả lập: Nắng gắt 37°C</option>
+                      <option value="cool_humid_dec">Giả lập: Se lạnh 18°C</option>
+                      <option value="dry_warm_mar">Giả lập: Nắng nhẹ đẹp trời</option>
+                    </select>
+                  </div>
 
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => void logout()}
-                >
-                  <Lock className="size-3.5" />
-                  <LogOut className="size-3.5" />
-                  <span>Khóa phiên PIN</span>
-                </Button>
-              </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={runCronMutation.isPending}
+                    onClick={() => runCronMutation.mutate()}
+                  >
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                    <span>Làm mới bản tin sáng ngay</span>
+                  </Button>
+                </div>
+              </details>
             </CardContent>
           </Card>
         </div>
@@ -1064,7 +1266,7 @@ export function SettingsPage() {
 
           <DialogFooter>
             <Button type="button" variant="outline" size="sm" onClick={() => setPreview(null)}>
-              Hủy
+              Huỷ
             </Button>
             <Button
               type="button"
@@ -1072,7 +1274,7 @@ export function SettingsPage() {
               disabled={importing}
               onClick={() => void handleConfirmImport()}
             >
-              {importing ? 'Đang nhập vào SQLite…' : 'Xác nhận nhập dữ liệu'}
+              {importing ? 'Đang nhập dữ liệu…' : 'Xác nhận nhập dữ liệu'}
             </Button>
           </DialogFooter>
         </DialogContent>

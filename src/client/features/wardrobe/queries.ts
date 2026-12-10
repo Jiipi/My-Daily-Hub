@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import type { WardrobeItem } from '../../../shared/types';
+import type { DaNangClimateMode, WardrobeCategory, WardrobeItem } from '../../../shared/types';
 
 export const WARDROBE_KEYS = {
   all: ['wardrobe'] as const,
@@ -30,7 +30,7 @@ export function useSeedStarterWardrobe() {
   return useMutation({
     mutationFn: () => api.seedStarterWardrobe(),
     onSuccess: (res) => {
-      toast.success(`Đã nạp ${res.count} món mẫu Đà Nẵng vào tủ đồ.`);
+      toast.success(`Đã nạp ${res.count} món mẫu vào tủ đồ.`);
       void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
@@ -97,6 +97,40 @@ export function useMarkItemCleanEarly() {
   });
 }
 
+export function useUpdateWardrobeItem() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload
+    }: {
+      id: string;
+      payload: Partial<{
+        name: string;
+        category: WardrobeCategory;
+        colorPrimary: string;
+        material: string;
+        waterSafe: boolean;
+        hemClearance: 'high' | 'normal' | 'floor_drag';
+        warmthLevel: number;
+        formality: number;
+        climateModes: DaNangClimateMode[];
+      }>;
+    }) => api.updateWardrobeItem(id, payload),
+    onSuccess: () => {
+      toast.success('Đã cập nhật thông tin món đồ.');
+      void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật món đồ.');
+      }
+    }
+  });
+}
+
 export function useDeleteWardrobeItem() {
   const queryClient = useQueryClient();
 
@@ -113,14 +147,14 @@ export function useDeleteWardrobeItem() {
       return { prev };
     },
     onSuccess: () => {
-      toast.success('Đã xóa món đồ khỏi tủ.');
+      toast.success('Đã xoá món đồ khỏi tủ.');
     },
     onError: (err, _id, ctx) => {
       if (ctx?.prev) {
         queryClient.setQueryData(WARDROBE_KEYS.items(), ctx.prev);
       }
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xóa món đồ.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá món đồ.');
       }
     },
     onSettled: () => {

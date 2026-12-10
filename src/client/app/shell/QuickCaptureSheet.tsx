@@ -1,10 +1,11 @@
-import React, { startTransition, useEffect, useState } from 'react';
+import React, { startTransition, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CalendarPlus, CheckSquare, PiggyBank, Shirt, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { processWardrobePhoto } from '@/lib/image-pipeline';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,7 +20,13 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useTodayVn } from '@/lib/use-today-vn';
-import { addDaysVn } from '../../../shared/date-vn';
+import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
+import { shiftEndTimePreservingDuration } from '../../../shared/event-layout';
+import {
+  formatTaskPriorityLabel,
+  parseVietnameseQuickAdd,
+  reanchorScheduleToDate
+} from '../../../shared/nl-parse';
 import type {
   CalendarCategory,
   CoolingCategory,
@@ -62,10 +69,16 @@ export function QuickCaptureSheet({
 
   const todayVn = useTodayVn();
 
-  // Task fields
+  // Task fields — mặc định không gán hạn (vào Hộp thư để tránh tạo nghĩa địa quá hạn)
   const [taskTitle, setTaskTitle] = useState('');
-  const [taskDue, setTaskDue] = useState(todayVn);
+  const [taskDue, setTaskDue] = useState('');
+  const [forceInbox, setForceInbox] = useState(false);
   const [taskNotes, setTaskNotes] = useState('');
+  const parsedTaskPreview = useMemo(
+    () => (taskTitle.trim() ? parseVietnameseQuickAdd(taskTitle, todayVn) : null),
+    [taskTitle, todayVn]
+  );
+  const effectiveTaskDue = forceInbox ? '' : taskDue || parsedTaskPreview?.dueDateVn || '';
 
   // Event fields
   const [evTitle, setEvTitle] = useState('');
@@ -93,7 +106,8 @@ export function QuickCaptureSheet({
       setTab(defaultTab);
       // Luôn khởi tạo sạch theo prefill hiện tại (hoặc mặc định) để tránh rò rỉ dữ liệu từ lần mở trước
       setTaskTitle(defaultTab === 'task' ? (sharePrefill?.title ?? '') : '');
-      setTaskDue(todayVn);
+      setTaskDue('');
+      setForceInbox(false);
       setTaskNotes('');
 
       setEvTitle(defaultTab === 'event' ? (sharePrefill?.title ?? '') : '');
@@ -122,15 +136,32 @@ export function QuickCaptureSheet({
     if (!taskTitle.trim()) return;
     setSaving(true);
     try {
+      const parsed = parseVietnameseQuickAdd(taskTitle, todayVn);
+      const effectiveDue = forceInbox ? null : taskDue || parsed.dueDateVn || null;
+      const anchored = forceInbox
+        ? { scheduledStart: null, scheduledEnd: null }
+        : taskDue && parsed.scheduledStart
+          ? reanchorScheduleToDate(parsed.scheduledStart, parsed.scheduledEnd, taskDue)
+          : { scheduledStart: parsed.scheduledStart, scheduledEnd: parsed.scheduledEnd };
       await api.createTask({
-        title: taskTitle.trim(),
-        dueDateVn: taskDue || null,
+        title: parsed.title,
+        dueDateVn: effectiveDue,
+        scheduledStart: anchored.scheduledStart,
+        scheduledEnd: anchored.scheduledEnd,
+        priority: parsed.priority,
         notes: taskNotes.trim()
       });
-      toast.success('Đã thêm việc mới');
+      toast.success(
+        effectiveDue
+          ? `Đã thêm việc (hạn ${formatDdMmVn(effectiveDue)})`
+          : 'Đã thêm việc vào Hộp thư'
+      );
       setTaskTitle('');
+      setTaskDue('');
+      setForceInbox(false);
       setTaskNotes('');
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      await queryClient.invalidateQueries({ queryKey: ['calendar'] });
       await queryClient.invalidateQueries({ queryKey: ['briefing'] });
       onOpenChange(false);
     } catch (err) {
@@ -140,12 +171,16 @@ export function QuickCaptureSheet({
     }
   };
 
+  const evValidDate = /^\d{4}-\d{2}-\d{2}$/.test(evDate);
+  const evZeroDuration = Boolean(evStart && evEnd && evStart === evEnd);
+  const evCrossesMidnight = Boolean(evStart && evEnd && evEnd < evStart);
+
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!evTitle.trim()) return;
+    if (!evTitle.trim() || !evValidDate || evZeroDuration) return;
     setSaving(true);
     try {
-      const endDate = evEnd <= evStart ? addDaysVn(evDate, 1) : evDate;
+      const endDate = evCrossesMidnight ? addDaysVn(evDate, 1) : evDate;
       await api.createEvent({
         title: evTitle.trim(),
         startAt: `${evDate}T${evStart}`,
@@ -227,7 +262,7 @@ export function QuickCaptureSheet({
       } finally {
         URL.revokeObjectURL(processed.previewUrl);
       }
-      toast.success('Đã thêm món đồ mới vào Tủ đồ Đà Nẵng');
+      toast.success('Đã thêm món đồ mới vào Tủ đồ');
       setWardrobeName('');
       setWardrobeFile(null);
       await queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
@@ -278,18 +313,82 @@ export function QuickCaptureSheet({
                   <Input
                     id="qc-task-title"
                     value={taskTitle}
-                    onChange={(e) => setTaskTitle(e.target.value)}
-                    placeholder="Ví dụ: Viết README dự án + gửi 2 CV"
+                    onChange={(e) => {
+                      setTaskTitle(e.target.value);
+                      if (forceInbox) setForceInbox(false);
+                    }}
+                    placeholder="VD: mai 9h họp, 15/12 nộp CV, gấp sửa slide…"
                     autoFocus
                   />
+                  {parsedTaskPreview &&
+                    (effectiveTaskDue ||
+                      (!forceInbox && parsedTaskPreview.hasExplicitTime) ||
+                      parsedTaskPreview.priority > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                        <span className="text-ink-muted">Tự hiểu:</span>
+                        {effectiveTaskDue && (
+                          <Badge variant="outline" className="text-[10px] font-mono">
+                            Hạn {formatDdMmVn(effectiveTaskDue)}
+                          </Badge>
+                        )}
+                        {!forceInbox &&
+                          parsedTaskPreview.scheduledStart &&
+                          parsedTaskPreview.scheduledEnd && (
+                            <Badge variant="outline" className="text-[10px] font-mono text-accent">
+                              {parsedTaskPreview.scheduledStart.slice(11, 16)}–
+                              {parsedTaskPreview.scheduledEnd.slice(11, 16)}
+                            </Badge>
+                          )}
+                        {parsedTaskPreview.priority > 0 && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            {formatTaskPriorityLabel(parsedTaskPreview.priority)}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="qc-task-due">Ngày dự kiến</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="qc-task-due">Ngày dự kiến (để trống = Hộp thư)</Label>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['', 'Hộp thư'],
+                        [todayVn, 'Hôm nay'],
+                        [addDaysVn(todayVn, 1), 'Mai']
+                      ] as const
+                    ).map(([val, lbl]) => {
+                      const active = effectiveTaskDue === val;
+                      return (
+                        <button
+                          key={lbl}
+                          type="button"
+                          onClick={() => {
+                            setTaskDue(val);
+                            setForceInbox(val === '');
+                          }}
+                          aria-pressed={active}
+                          className={`rounded-md border px-2.5 h-8 text-xs font-medium cursor-pointer transition-colors ${
+                            active
+                              ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
+                              : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <Input
                     id="qc-task-due"
                     type="date"
-                    value={taskDue}
-                    onChange={(e) => setTaskDue(e.target.value)}
+                    value={effectiveTaskDue}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setTaskDue(nextVal);
+                      setForceInbox(nextVal === '');
+                    }}
                     className="font-mono"
                   />
                 </div>
@@ -330,27 +429,43 @@ export function QuickCaptureSheet({
                     className="font-mono"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="qc-ev-start">Bắt đầu</Label>
-                    <Input
-                      id="qc-ev-start"
-                      type="time"
-                      value={evStart}
-                      onChange={(e) => setEvStart(e.target.value)}
-                      className="font-mono"
-                    />
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="qc-ev-start">Bắt đầu</Label>
+                      <Input
+                        id="qc-ev-start"
+                        type="time"
+                        value={evStart}
+                        onChange={(e) => {
+                          const nextS = e.target.value;
+                          setEvEnd(shiftEndTimePreservingDuration(evStart, evEnd, nextS));
+                          setEvStart(nextS);
+                        }}
+                        className="font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="qc-ev-end">Kết thúc</Label>
+                      <Input
+                        id="qc-ev-end"
+                        type="time"
+                        value={evEnd}
+                        onChange={(e) => setEvEnd(e.target.value)}
+                        className="font-mono"
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="qc-ev-end">Kết thúc</Label>
-                    <Input
-                      id="qc-ev-end"
-                      type="time"
-                      value={evEnd}
-                      onChange={(e) => setEvEnd(e.target.value)}
-                      className="font-mono"
-                    />
-                  </div>
+                  {evCrossesMidnight && evValidDate && (
+                    <p className="text-xs font-medium text-accent">
+                      Kết thúc ngày hôm sau ({formatDdMmVn(addDaysVn(evDate, 1))})
+                    </p>
+                  )}
+                  {evZeroDuration && (
+                    <p role="alert" className="text-xs font-medium text-status-danger-fg">
+                      Giờ kết thúc phải khác giờ bắt đầu.
+                    </p>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
@@ -381,7 +496,11 @@ export function QuickCaptureSheet({
                     </select>
                   </div>
                 </div>
-                <Button type="submit" disabled={saving || !evTitle.trim()} className="w-full h-10">
+                <Button
+                  type="submit"
+                  disabled={saving || !evTitle.trim() || !evValidDate || evZeroDuration}
+                  className="w-full h-10"
+                >
                   {saving ? 'Đang lưu…' : 'Lưu sự kiện'}
                 </Button>
               </form>
@@ -467,7 +586,7 @@ export function QuickCaptureSheet({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="qc-wardrobe-file">Chụp hoặc chọn ảnh (nén WebP 768px · xóa EXIF)</Label>
+                  <Label htmlFor="qc-wardrobe-file">Chụp hoặc chọn ảnh (tự tối ưu &amp; xoá vị trí)</Label>
                   <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-surface-2/60 px-3 py-5 text-xs font-medium text-ink-secondary cursor-pointer hover:bg-surface-2 transition-colors">
                     <Upload className="size-4 text-accent" />
                     <span>{wardrobeFile ? wardrobeFile.name : 'Chọn ảnh từ máy hoặc camera'}</span>

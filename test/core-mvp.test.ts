@@ -399,7 +399,11 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
       }
     }
 
-    const firstOutfitIds = briefing.outfitPicks[0].items.map((i) => i.id);
+    const firstOutfitItems = briefing.outfitPicks[0].items;
+    const firstOutfitIds = firstOutfitItems.map((i) => i.id);
+    const washableFirstIds = firstOutfitItems
+      .filter((i) => i.category !== 'shoes' && i.category !== 'accessory')
+      .map((i) => i.id);
     const wearRes = await app.request(
       'http://localhost/api/wardrobe/wear',
       {
@@ -421,7 +425,7 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
     const nextBriefing = (await refreshed.json()) as TodayBriefingResponse;
     for (const outfit of nextBriefing.outfitPicks) {
       for (const item of outfit.items) {
-        expect(firstOutfitIds).not.toContain(item.id);
+        expect(washableFirstIds).not.toContain(item.id);
       }
     }
   });

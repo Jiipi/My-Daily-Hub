@@ -122,7 +122,7 @@ export function WardrobeGapsAndPreBuySection({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Layers className="size-4 text-accent" aria-hidden="true" />
-              <span>Độ phủ 4 chế độ khí hậu Đà Nẵng</span>
+              <span>Độ phủ 4 chế độ khí hậu</span>
             </CardTitle>
             <CardDescription>
               Nhìn ngay mùa nào đang thừa, mùa nào thiếu giày chống nước hoặc áo thoáng để không mua sắm cảm tính.
@@ -133,7 +133,7 @@ export function WardrobeGapsAndPreBuySection({
               <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs text-status-danger-fg">
                   <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-                  <span>Không tải được phân tích độ phủ tủ đồ Đà Nẵng.</span>
+                  <span>Không tải được phân tích độ phủ tủ đồ.</span>
                 </div>
                 <Button
                   type="button"
@@ -446,7 +446,7 @@ export function FashionWeeklyDigestSection() {
             </Badge>
           </CardTitle>
           <CardDescription>
-            Thay vì gợi ý mua thêm đồ mới theo mốt, hệ thống đối chiếu xu hướng gọn nhẹ vào đúng những món đã có trong tủ đồ Đà Nẵng của bạn.
+            Thay vì gợi ý mua thêm đồ mới theo mốt, hệ thống đối chiếu xu hướng gọn nhẹ vào đúng những món đã có trong tủ đồ của bạn.
           </CardDescription>
         </div>
         <Button

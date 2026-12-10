@@ -14,7 +14,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
-import { addDaysVn } from '../../../shared/date-vn';
+import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
+import { shiftEndTimePreservingDuration } from '../../../shared/event-layout';
 import type {
   CalendarCategory,
   EventColor,
@@ -94,11 +95,19 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const isEdit = Boolean(draft?.id);
   const busy = createEvent.isPending || updateEvent.isPending || deleteEvent.isPending;
 
-  const crossesMidnight = !allDay && Boolean(startTime && endTime && endTime <= startTime);
+  const isValidDate = /^\d{4}-\d{2}-\d{2}$/.test(dateVn);
+  const isZeroDuration = !allDay && Boolean(startTime && endTime && startTime === endTime);
+  const crossesMidnight = !allDay && Boolean(startTime && endTime && endTime < startTime);
+
+  const handleStartTimeChange = (nextStart: string) => {
+    const shiftedEnd = shiftEndTimePreservingDuration(startTime, endTime, nextStart);
+    setStartTime(nextStart);
+    setEndTime(shiftedEnd);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !dateVn) return;
+    if (!title.trim() || !isValidDate || isZeroDuration) return;
 
     const endDateVn = crossesMidnight ? addDaysVn(dateVn, 1) : dateVn;
     const payload = {
@@ -136,7 +145,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
             {isEdit ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}
           </DialogTitle>
           <DialogDescription>
-            Sự kiện lịch tự đồng bộ với Bản tin Sáng &amp; gợi ý phối đồ Đà Nẵng (tiêu đề không gửi cho AI).
+            Sự kiện lịch tự đồng bộ với Bản tin Sáng &amp; gợi ý phối đồ theo thời tiết (tiêu đề không gửi cho AI).
           </DialogDescription>
         </DialogHeader>
 
@@ -170,36 +179,41 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
           </div>
 
           {!allDay && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="ev-dlg-start">Bắt đầu</Label>
-                <Input
-                  id="ev-dlg-start"
-                  type="time"
-                  step={900}
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="font-mono"
-                />
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ev-dlg-start">Bắt đầu</Label>
+                  <Input
+                    id="ev-dlg-start"
+                    type="time"
+                    step={900}
+                    value={startTime}
+                    onChange={(e) => handleStartTimeChange(e.target.value)}
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ev-dlg-end">Kết thúc</Label>
+                  <Input
+                    id="ev-dlg-end"
+                    type="time"
+                    step={900}
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="font-mono"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ev-dlg-end" className="flex items-center justify-between gap-1">
-                  <span>Kết thúc</span>
-                  {crossesMidnight && (
-                    <span className="font-mono text-[10px] text-accent font-semibold">
-                      +1 ngày
-                    </span>
-                  )}
-                </Label>
-                <Input
-                  id="ev-dlg-end"
-                  type="time"
-                  step={900}
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="font-mono"
-                />
-              </div>
+              {crossesMidnight && isValidDate && (
+                <p className="text-xs font-medium text-accent">
+                  Kết thúc ngày hôm sau ({formatDdMmVn(addDaysVn(dateVn, 1))})
+                </p>
+              )}
+              {isZeroDuration && (
+                <p role="alert" className="text-xs font-medium text-status-danger-fg">
+                  Giờ kết thúc phải khác giờ bắt đầu.
+                </p>
+              )}
             </div>
           )}
 
@@ -240,7 +254,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                 className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
               >
                 <option value="work_meeting">Họp</option>
-                <option value="deep_work">Deep Work</option>
+                <option value="deep_work">Tập trung sâu</option>
                 <option value="outdoor_errand">Ngoài trời</option>
                 <option value="social">Gặp gỡ</option>
                 <option value="workout">Thể thao</option>
@@ -297,16 +311,20 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                 disabled={busy}
               >
                 <Trash2 className="size-3.5" />
-                <span>Xóa</span>
+                <span>Xoá</span>
               </Button>
             ) : (
               <span />
             )}
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                Hủy
+                Huỷ
               </Button>
-              <Button type="submit" size="sm" disabled={busy || !title.trim()}>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busy || !title.trim() || !isValidDate || isZeroDuration}
+              >
                 {busy ? 'Đang lưu…' : isEdit ? 'Cập nhật' : 'Tạo sự kiện'}
               </Button>
             </div>
