@@ -50,7 +50,8 @@ export const UpsertMitSchema = v.object({
   slot: v.picklist([1, 2, 3]),
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
   projectId: v.optional(v.nullable(v.string())),
-  taskId: v.optional(v.nullable(v.string()))
+  taskId: v.optional(v.nullable(v.string())),
+  preserveStatus: v.optional(v.boolean())
 });
 
 export const ToggleMitSchema = v.object({
@@ -365,7 +366,7 @@ export const PutHabitLogSchema = v.object({
   value: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100))
 });
 
-export const UserPreferencesSchema = v.strictObject({
+export const UserPreferencesSchema = v.object({
   theme: v.optional(v.picklist(['system', 'light', 'dark'])),
   accent: v.optional(v.picklist(['cobalt', 'emerald', 'amber', 'rose', 'graphite'])),
   weekStartsOn: v.optional(v.picklist([0, 1])),
@@ -375,7 +376,7 @@ export const UserPreferencesSchema = v.strictObject({
   showTemplateSchedule: v.optional(v.boolean())
 });
 
-export const TrackerDayDocSchema = v.strictObject({
+const TrackerDayDocEntries = {
   type: v.optional(v.picklist(['grab', 'free'])),
   wake: v.optional(v.boolean()),
   deep: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(24))),
@@ -392,32 +393,40 @@ export const TrackerDayDocSchema = v.strictObject({
   r1: v.optional(v.pipe(v.string(), v.maxLength(1000))),
   r2: v.optional(v.pipe(v.string(), v.maxLength(1000))),
   r3: v.optional(v.pipe(v.string(), v.maxLength(1000)))
-});
+};
 
-export const TrackerRoadDocSchema = v.strictObject({
+export const TrackerDayDocSchema = v.strictObject(TrackerDayDocEntries);
+
+const TrackerRoadDocEntries = {
   done: v.record(v.pipe(v.string(), v.minLength(1), v.maxLength(32)), v.boolean())
-});
+};
 
-export const TrackerAppItemSchema = v.strictObject({
+export const TrackerRoadDocSchema = v.strictObject(TrackerRoadDocEntries);
+
+const TrackerAppItemEntries = {
   id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
   co: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
   role: v.optional(v.pipe(v.string(), v.maxLength(160)), ''),
   track: v.picklist(['web', 'devops', 'data', 'ai']),
   date: IsoDateSchema,
   status: v.picklist(['sent', 'reply', 'interview', 'offer', 'reject'])
-});
+};
+
+export const TrackerAppItemSchema = v.strictObject(TrackerAppItemEntries);
 
 export const TrackerAppsDocSchema = v.strictObject({
   list: v.pipe(v.array(TrackerAppItemSchema), v.maxLength(2000))
 });
 
-export const TrackerGrabRuleSchema = v.strictObject({
+const TrackerGrabRuleEntries = {
   from: IsoDateSchema,
   days: v.pipe(
     v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(6))),
     v.maxLength(7)
   )
-});
+};
+
+export const TrackerGrabRuleSchema = v.strictObject(TrackerGrabRuleEntries);
 
 export const TrackerPrefsDocSchema = v.strictObject({
   grab: v.pipe(v.array(TrackerGrabRuleSchema), v.minLength(1), v.maxLength(365)),
@@ -429,12 +438,112 @@ export const TrackerPrefsDocSchema = v.strictObject({
   })
 });
 
+// Import schema uses lenient v.object() at every nesting level so unknown extra fields in backup JSON files are safely stripped
 export const TrackerImportSchema = v.object({
   app: v.literal('lo-trinh-90-ngay'),
   version: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10))),
   exportedAt: v.optional(v.string()),
-  days: v.record(IsoDateSchema, TrackerDayDocSchema),
-  road: v.optional(TrackerRoadDocSchema),
-  apps: v.optional(TrackerAppsDocSchema),
-  prefs: v.optional(TrackerPrefsDocSchema)
+  days: v.record(IsoDateSchema, v.object(TrackerDayDocEntries)),
+  road: v.optional(v.object(TrackerRoadDocEntries)),
+  apps: v.optional(
+    v.object({
+      list: v.pipe(v.array(v.object(TrackerAppItemEntries)), v.maxLength(2000))
+    })
+  ),
+  prefs: v.optional(
+    v.object({
+      grab: v.pipe(v.array(v.object(TrackerGrabRuleEntries)), v.minLength(1), v.maxLength(365)),
+      start: v.optional(
+        v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)),
+        0
+      ),
+      targets: v.object({
+        sg: v.optional(
+          v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)),
+          0
+        ),
+        pc: v.optional(
+          v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)),
+          0
+        ),
+        moto: v.optional(
+          v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)),
+          0
+        )
+      })
+    })
+  )
+});
+
+// --- Phase 3 Schemas ---
+
+export const LearnedRuleDomainSchema = v.picklist([
+  'outfit',
+  'content',
+  'entertainment',
+  'general'
+]);
+
+export const CreateLearnedRuleSchema = v.object({
+  domain: LearnedRuleDomainSchema,
+  ruleText: v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(240)),
+  pinnedByUser: v.optional(v.boolean(), true)
+});
+
+export const UpdateLearnedRuleSchema = v.object({
+  ruleText: v.optional(v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(240))),
+  domain: v.optional(LearnedRuleDomainSchema),
+  pinnedByUser: v.optional(v.boolean()),
+  active: v.optional(v.boolean()),
+  confirmNow: v.optional(v.boolean())
+});
+
+export const EntertainmentMediaTypeSchema = v.picklist(['movie', 'anime', 'game']);
+export const EntertainmentDurationBucketSchema = v.picklist(['30m', '60m', '2h_plus']);
+export const EntertainmentMoodTagSchema = v.picklist(['chill', 'engaging']);
+
+export const CreateBacklogItemSchema = v.object({
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
+  mediaType: EntertainmentMediaTypeSchema,
+  durationBucket: EntertainmentDurationBucketSchema,
+  moodTag: EntertainmentMoodTagSchema,
+  posterUrl: SafeOptionalHttpUrlSchema,
+  externalSource: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(40)))),
+  externalId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
+  notes: v.optional(v.pipe(v.string(), v.maxLength(300)), '')
+});
+
+export const UpdateBacklogStatusSchema = v.object({
+  status: v.picklist(['queued', 'completed', 'dropped'])
+});
+
+export const PickBacklogSchema = v.object({
+  durationBucket: EntertainmentDurationBucketSchema,
+  moodTag: EntertainmentMoodTagSchema,
+  excludeIds: v.optional(v.pipe(v.array(v.string()), v.maxLength(25)), [])
+});
+
+export const PurchaseCheckSchema = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  category: v.picklist(['top', 'bottom', 'outerwear', 'shoes', 'onepiece', 'accessory']),
+  colorPrimary: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)),
+  material: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(30)), 'cotton'),
+  warmthLevel: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(5)), 2),
+  waterSafe: v.optional(v.boolean(), false),
+  hemClearance: v.optional(v.picklist(['high', 'normal', 'floor_drag']), 'normal'),
+  formality: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(5)), 3),
+  climateModes: v.optional(
+    v.array(v.picklist(['cool_humid', 'dry_warm', 'extreme_heat', 'heavy_rain'])),
+    ['dry_warm']
+  )
+});
+
+export const CreateContentRetroSchema = v.object({
+  ideaId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
+  title: v.pipe(v.string(), v.trim(), v.minLength(2), v.maxLength(180)),
+  platform: v.picklist(['youtube', 'tiktok', 'reels']),
+  ctrPct: v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100)),
+  retention30sPct: v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100)),
+  lessonLearned: v.pipe(v.string(), v.trim(), v.minLength(3), v.maxLength(360)),
+  publishedDateVn: v.optional(IsoDateSchema)
 });

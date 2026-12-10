@@ -18,8 +18,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
+import { useTodayVn } from '@/lib/use-today-vn';
+import { TrackerLoadGuard } from '@/features/tracker/TrackerLoadGuard';
 import { usePutTrackerDoc, useTrackerDocs } from '@/features/tracker/queries';
-import { getVnDateParts } from '../../../shared/date-vn';
 import {
   TRACKER_APP_STATUSES,
   TRACKER_GOOD_STATUSES,
@@ -68,7 +69,7 @@ function statusSelectClass(status: TrackerAppStatus): string {
 }
 
 export function CvPage() {
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
 
@@ -138,6 +139,10 @@ export function CvPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!tracker.isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — đã khóa lưu CV để bảo vệ danh sách cũ.');
+      return;
+    }
     const trimmedCo = company.trim();
     if (!trimmedCo) {
       setFormError('Nhập tên công ty để lưu CV này.');
@@ -161,16 +166,19 @@ export function CvPage() {
       {
         onSuccess: () => {
           toast.success(`Đã lưu CV ${nextItem.co}`);
+          setCompany('');
+          setRole('');
+          setFormError('');
         }
       }
     );
-
-    setCompany('');
-    setRole('');
-    setFormError('');
   };
 
   const handleStatusChange = (id: string, nextStatus: TrackerAppStatus) => {
+    if (!tracker.isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể đổi trạng thái CV.');
+      return;
+    }
     const nextList = allApps.map((item) =>
       item.id === id ? { ...item, status: nextStatus } : item
     );
@@ -178,6 +186,10 @@ export function CvPage() {
   };
 
   const handleDeleteClick = (item: TrackerAppItem) => {
+    if (!tracker.isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể xóa CV.');
+      return;
+    }
     if (armedDeleteId === item.id) {
       if (deleteTimerRef.current !== null) {
         window.clearTimeout(deleteTimerRef.current);
@@ -208,6 +220,13 @@ export function CvPage() {
 
   return (
     <div className="space-y-8">
+      <TrackerLoadGuard
+        isError={tracker.isError}
+        error={tracker.error}
+        isFetching={tracker.isFetching}
+        onRetry={() => void tracker.refetch()}
+      />
+
       {/* Page Masthead */}
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0 max-w-2xl">

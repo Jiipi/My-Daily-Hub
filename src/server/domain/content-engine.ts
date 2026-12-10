@@ -15,6 +15,7 @@ import {
   scrubSensitiveText
 } from '../privacy/airlock';
 import { analyzeYoutubeVideoHooks, generateContentBridgeOutput } from '../ai/client';
+import { loadActiveLearnedRulesByDomain } from './memory-engine';
 
 function decodeXmlEntities(str: string): string {
   const withoutCdata = str.replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1');
@@ -292,12 +293,14 @@ export async function createLifeToContentIdea(
 
   // Lưu và xuất bản tóm tắt đã qua bộ lọc ẩn danh để an toàn tuyệt đối khi chép sang Gemini Notebook
   const cleanSummary = scrubSensitiveText(input.sourceSummary).slice(0, 240);
+  const contentRules = await loadActiveLearnedRulesByDomain(env.DB, ['content', 'general'], 6);
 
   const prompt = buildSanitizedContentBridgePrompt({
     sourceType: input.sourceType,
     sourceSummary: cleanSummary,
     dna,
-    selectedPillar
+    selectedPillar,
+    learnedRules: contentRules.map((r) => r.ruleText)
   });
 
   const generated = await generateContentBridgeOutput(

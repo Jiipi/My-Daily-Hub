@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  CALENDAR_DND_PLUGINS,
   DragDropProvider,
   useDraggable,
   type DragPayload,
@@ -24,8 +25,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/cn';
-import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
-import { minutesToHHmm, parseLocalTimeMinutes } from '../../../shared/event-layout';
+import { useTodayVn } from '@/lib/use-today-vn';
+import { addDaysVn } from '../../../shared/date-vn';
+import {
+  addMinutesVnDateTime,
+  minutesToHHmm,
+  parseLocalTimeMinutes
+} from '../../../shared/event-layout';
 import { dayOfWeekVn } from '../../../shared/roadmap/logic';
 import { WD_FULL } from '../../../shared/roadmap/plan';
 import type { CalendarViewMode, PlannerTask, UnifiedCalendarItem } from '../../../shared/types';
@@ -79,7 +85,7 @@ export function CalendarPage() {
   const updatePrefs = useUpdatePreferences();
   const { state: trackerState } = useTrackerDocs();
 
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
   const [selectedDate, setSelectedDate] = useState(todayVn);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
 
@@ -139,12 +145,14 @@ export function CalendarPage() {
   const [draft, setDraft] = useState<EventDialogDraft | null>(null);
 
   const openNewEvent = (dateVn = selectedDate, startMin = 9 * 60) => {
+    const startHHmm = minutesToHHmm(startMin);
+    const endIso = addMinutesVnDateTime(`${dateVn}T${startHHmm}`, 60);
     setDraft({
       title: '',
       notes: '',
       dateVn,
-      startTime: minutesToHHmm(startMin),
-      endTime: minutesToHHmm(Math.min(23 * 60 + 45, startMin + 60)),
+      startTime: startHHmm,
+      endTime: endIso.slice(11, 16),
       allDay: false,
       color: 'cobalt',
       category: 'general',
@@ -190,9 +198,8 @@ export function CalendarPage() {
 
     const duration = Math.max(15, src.durationMin ?? 60);
     const startMin = tgt.startMin;
-    const endMin = Math.min(23 * 60 + 45, startMin + duration);
     const nextStart = `${tgt.dateVn}T${minutesToHHmm(startMin)}`;
-    const nextEnd = `${tgt.dateVn}T${minutesToHHmm(endMin)}`;
+    const nextEnd = addMinutesVnDateTime(nextStart, duration);
 
     if (src.kind === 'task-item') {
       updateTask.mutate(
@@ -246,9 +253,9 @@ export function CalendarPage() {
     }
   };
 
-  const handleResizeEnd = (item: UnifiedCalendarItem, nextEndMin: number) => {
-    const dateVn = item.startAt.slice(0, 10);
-    const nextEnd = `${dateVn}T${minutesToHHmm(nextEndMin)}`;
+  const handleResizeDuration = (item: UnifiedCalendarItem, nextDurationMin: number) => {
+    const nextEnd = addMinutesVnDateTime(item.startAt, nextDurationMin);
+    const endHHmm = nextEnd.slice(11, 16);
     if (item.source === 'task' && item.taskId) {
       updateTask.mutate(
         {
@@ -257,7 +264,7 @@ export function CalendarPage() {
         },
         {
           onSuccess: () => {
-            toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
+            toast.success(`Đã đổi thời lượng đến ${endHHmm}`);
           }
         }
       );
@@ -269,7 +276,7 @@ export function CalendarPage() {
         },
         {
           onSuccess: () => {
-            toast.success(`Đã đổi thời lượng đến ${minutesToHHmm(nextEndMin)}`);
+            toast.success(`Đã đổi thời lượng đến ${endHHmm}`);
           }
         }
       );
@@ -292,7 +299,7 @@ export function CalendarPage() {
       : ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
   return (
-    <DragDropProvider onDragEnd={handleDragEnd}>
+    <DragDropProvider plugins={CALENDAR_DND_PLUGINS} onDragEnd={handleDragEnd}>
       <div className="space-y-5">
         {/* Calendar Toolbar */}
         <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -450,7 +457,7 @@ export function CalendarPage() {
                         payload: { scheduledStart: null, scheduledEnd: null }
                       })
                     }
-                    onResizeEnd={handleResizeEnd}
+                    onResizeDuration={handleResizeDuration}
                   />
                 )}
 

@@ -19,6 +19,7 @@ import type { TrackerPrefsDoc } from '../../../shared/types';
 
 interface FundsSectionProps {
   state: TrackerState;
+  isReady?: boolean;
 }
 
 function vndToMillionsStr(vnd: number): string {
@@ -33,7 +34,7 @@ function parseMillionsToVnd(raw: string): number {
   return Math.min(100_000_000_000, Math.round(num * 1e6));
 }
 
-export function FundsSection({ state }: FundsSectionProps) {
+export function FundsSection({ state, isReady = true }: FundsSectionProps) {
   const putTrackerDoc = usePutTrackerDoc();
   const { funds, current, leftover, total } = computeFundsState(state);
 
@@ -80,6 +81,10 @@ export function FundsSection({ state }: FundsSectionProps) {
 
   const handleSavePrefs = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — đã chặn lưu để bảo vệ cài đặt quỹ cũ.');
+      return;
+    }
     const nextPrefs: TrackerPrefsDoc = {
       grab: state.prefs.grab,
       start: parseMillionsToVnd(draftStart),

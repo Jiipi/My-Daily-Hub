@@ -931,4 +931,93 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
       showTemplateSchedule: false
     });
   });
+
+  it('preserves completed MIT status when editing MIT title and syncs with already-completed linked task', async () => {
+    const { dateVn } = getVnDateParts();
+    const mitId = `mit-${dateVn}-2`;
+
+    // 1. Create an unlinked MIT in slot 2 and mark it done
+    const createMit = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ slot: 2, title: 'Viết bài tổng kết tuần' })
+      },
+      env
+    );
+    expect(createMit.status).toBe(200);
+
+    const markDone = await app.request(
+      `http://localhost/api/mits/${mitId}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ status: 'done' })
+      },
+      env
+    );
+    expect(markDone.status).toBe(200);
+
+    // 2. Edit the text of the completed MIT (with preserveStatus=true as MitBlock does) -> must remain 'done'
+    const editMitTitle = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 2,
+          title: 'Viết bài tổng kết tuần (đã bổ sung ảnh)',
+          preserveStatus: true
+        })
+      },
+      env
+    );
+    expect(editMitTitle.status).toBe(200);
+
+    const rowAfterEdit = await env.DB.prepare(
+      `SELECT title, status, completed_at FROM daily_mits WHERE id = ?`
+    )
+      .bind(mitId)
+      .first<{ title: string; status: string; completed_at: string | null }>();
+    expect(rowAfterEdit?.title).toBe('Viết bài tổng kết tuần (đã bổ sung ảnh)');
+    expect(rowAfterEdit?.status).toBe('done');
+    expect(rowAfterEdit?.completed_at).toBeTruthy();
+
+    // 3. Create a task that is ALREADY 'done', link MIT slot 3 to it -> MIT slot 3 must inherit 'done'
+    const doneTaskRes = await app.request(
+      'http://localhost/api/tasks',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ title: 'Task đã hoàn thành trước', status: 'done' })
+      },
+      env
+    );
+    expect(doneTaskRes.status).toBe(201);
+    const { id: doneTaskId } = (await doneTaskRes.json()) as { id: string };
+
+    const linkDoneTaskRes = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 3,
+          title: 'Task đã hoàn thành trước (đổi tiêu đề MIT)',
+          taskId: doneTaskId
+        })
+      },
+      env
+    );
+    expect(linkDoneTaskRes.status).toBe(200);
+
+    const slot3Row = await env.DB.prepare(
+      `SELECT status, task_id FROM daily_mits WHERE id = ?`
+    )
+      .bind(`mit-${dateVn}-3`)
+      .first<{ status: string; task_id: string | null }>();
+    expect(slot3Row?.task_id).toBe(doneTaskId);
+    expect(slot3Row?.status).toBe('done');
+  });
 });

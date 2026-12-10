@@ -10,6 +10,8 @@ export interface ParsedQuickAdd {
   hasExplicitTime: boolean;
 }
 
+type PeriodHint = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night';
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
@@ -32,6 +34,12 @@ function isValidYmd(y: number, m: number, d: number): boolean {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
+function diffCalendarDays(laterVn: string, earlierVn: string): number {
+  const [ly, lm, ld] = laterVn.split('-').map(Number);
+  const [ey, em, ed] = earlierVn.split('-').map(Number);
+  return Math.round((Date.UTC(ly, lm - 1, ld) - Date.UTC(ey, em - 1, ed)) / 86_400_000);
+}
+
 function addMinutesToLocalDateTime(dateVn: string, hour: number, minute: number, addMin: number): string {
   const total = hour * 60 + minute + addMin;
   const dayShift = Math.floor(total / 1440);
@@ -40,31 +48,83 @@ function addMinutesToLocalDateTime(dateVn: string, hour: number, minute: number,
   return `${targetDate}T${pad2(Math.floor(rem / 60))}:${pad2(rem % 60)}`;
 }
 
+function mapPeriodWord(word: string): PeriodHint {
+  const w = word.toLowerCase();
+  if (w === 'sáng') return 'morning';
+  if (w === 'trưa') return 'noon';
+  if (w === 'chiều') return 'afternoon';
+  if (w === 'đêm' || w === 'khuya') return 'night';
+  return 'evening';
+}
+
+function normalizeHourWithPeriod(
+  rawHour: number,
+  period: PeriodHint | null
+): { hour: number; dayOffset: number } {
+  let h = rawHour;
+  let dayOffset = 0;
+
+  if (period === 'morning') {
+    if (h === 12) h = 0;
+  } else if (period === 'noon') {
+    if (h >= 1 && h <= 4) h += 12;
+  } else if (period === 'afternoon') {
+    if (h >= 1 && h <= 11) h += 12;
+  } else if (period === 'evening') {
+    if (h === 12) {
+      h = 0;
+      dayOffset = 1;
+    } else if (h >= 1 && h <= 11) {
+      h += 12;
+    }
+  } else if (period === 'night') {
+    if (h === 12) {
+      h = 0;
+      dayOffset = 1;
+    } else if (h >= 6 && h <= 11) {
+      h += 12;
+    }
+  }
+
+  return { hour: h, dayOffset };
+}
+
+const PERSON_HONORIFIC_BEFORE_NAME_RE =
+  /(?:^|\s)(?:chị|anh|em|cô|dì|chú|bác|ông|bà|bạn|bé|thầy|cậu|mợ|sếp)\s*$/iu;
+
 /**
  * Bộ đọc ngôn ngữ tự nhiên tiếng Việt cho ô thêm nhanh.
  * Hỗ trợ:
  * - "mai 9h họp", "hôm nay 19h30 stream", "ngày kia 14:00 review"
+ * - "Gọi chị Mai 9h" -> không nhầm tên riêng "Mai" với ngày mai
  * - "thứ 6 14h30 tập gym", "t6 8h", "cn 10h"
- * - "15/12 nộp báo cáo", "15/12/2026 9h30"
- * - "sáng nay", "chiều nay 3h gọi khách", "tối nay 8h30"
+ * - "15/12 nộp báo cáo", "5/12 đối soát" (ngày gần đây giữ nguyên năm hiện tại)
+ * - "sáng nay", "chiều nay 7h", "tối nay 12h" (00:00 nửa đêm)
  * - Độ ưu tiên: "!1", "!2", "!3", "p1", "p2", "p3", "gấp"
  */
 export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): ParsedQuickAdd {
   let working = rawInput.trim();
   let dueDateVn: string | null = null;
-  let periodHint: 'morning' | 'afternoon' | 'evening' | null = null;
+  let periodHint: PeriodHint | null = null;
   let startHour: number | null = null;
   let startMin = 0;
+  let midnightDayOffset = 0;
   let durationMin = 60;
   let priority: TaskPriority = 0;
 
   const consume = (re: RegExp, fn: (m: RegExpMatchArray) => boolean | void) => {
-    const m = working.match(re);
-    if (!m) return false;
-    const accepted = fn(m);
-    if (accepted === false) return false;
-    working = `${working.slice(0, m.index ?? 0)} ${working.slice((m.index ?? 0) + m[0].length)}`.replace(/\s+/g, ' ').trim();
-    return true;
+    const flags = re.flags.includes('g') ? re.flags : `${re.flags}g`;
+    const globalRe = new RegExp(re.source, flags);
+    for (const m of working.matchAll(globalRe)) {
+      const accepted = fn(m);
+      if (accepted === false) continue;
+      const idx = m.index ?? 0;
+      working = `${working.slice(0, idx)} ${working.slice(idx + m[0].length)}`
+        .replace(/\s+/g, ' ')
+        .trim();
+      return true;
+    }
+    return false;
   };
 
   // 1. Priority tokens (!1..3 / p1..3 / gấp)
@@ -83,11 +143,10 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
     });
   }
 
-  // 2. Period + relative day combos ("sáng mai", "chiều nay", "tối nay", "sáng nay")
-  consume(/(?:^|\s)(sáng|chiều|tối)\s+(nay|mai|mốt)(?=\s|$)/i, (m) => {
-    const period = m[1].toLowerCase();
+  // 2. Period + relative day combos ("sáng mai", "chiều nay", "tối nay", "trưa nay", "đêm nay")
+  consume(/(?:^|\s)(sáng|trưa|chiều|tối|đêm|khuya)\s+(nay|mai|mốt)(?=\s|$)/i, (m) => {
+    periodHint = mapPeriodWord(m[1]);
     const dayWord = m[2].toLowerCase();
-    periodHint = period === 'sáng' ? 'morning' : period === 'chiều' ? 'afternoon' : 'evening';
     dueDateVn =
       dayWord === 'nay' ? todayVn : dayWord === 'mai' ? addDaysVn(todayVn, 1) : addDaysVn(todayVn, 2);
     return true;
@@ -103,9 +162,13 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
       if (!isValidYmd(y, mo, d)) return false;
       let candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
       if (!m[3] && candidate < todayVn) {
-        y = todayYear + 1;
-        if (isValidYmd(y, mo, d)) {
-          candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
+        // Chỉ đẩy sang năm sau khi ngày đó đã qua hơn 90 ngày (ví dụ cuối năm gõ lịch tháng 1-2 năm tới)
+        const elapsedDays = diffCalendarDays(todayVn, candidate);
+        if (elapsedDays > 90) {
+          y = todayYear + 1;
+          if (isValidYmd(y, mo, d)) {
+            candidate = `${y}-${pad2(mo)}-${pad2(d)}`;
+          }
         }
       }
       dueDateVn = candidate;
@@ -116,7 +179,19 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
   // 4. Relative Vietnamese day keywords
   if (!dueDateVn) {
     consume(/(?:^|\s)(hôm nay|ngày mai|ngày kia|ngày mốt|mai|mốt)(?=\s|$)/i, (m) => {
-      const w = m[1].toLowerCase();
+      const rawToken = m[1];
+      const w = rawToken.toLowerCase();
+      if (w === 'mai' || w === 'mốt') {
+        const matchIdx = m.index ?? 0;
+        const tokenStart = matchIdx + (m[0].length - rawToken.length);
+        const prefix = working.slice(0, tokenStart);
+        const isCapitalizedMidSentence =
+          tokenStart > 0 && rawToken[0] !== rawToken[0].toLowerCase();
+        if (isCapitalizedMidSentence || PERSON_HONORIFIC_BEFORE_NAME_RE.test(prefix)) {
+          return false;
+        }
+      }
+
       if (w === 'hôm nay') dueDateVn = todayVn;
       else if (w === 'mai' || w === 'ngày mai') dueDateVn = addDaysVn(todayVn, 1);
       else dueDateVn = addDaysVn(todayVn, 2);
@@ -134,32 +209,36 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
     });
   }
 
-  // 6. Standalone period hint ("sáng", "chiều", "tối") if followed by time
+  // 6. Standalone period hint ("sáng", "trưa", "chiều", "tối", "đêm", "khuya") before time
   if (!periodHint) {
-    consume(/(?:^|\s)(sáng|chiều|tối)(?=\s+\d{1,2}(?:h|:))/i, (m) => {
-      const p = m[1].toLowerCase();
-      periodHint = p === 'sáng' ? 'morning' : p === 'chiều' ? 'afternoon' : 'evening';
+    consume(/(?:^|\s)(sáng|trưa|chiều|tối|đêm|khuya)(?=\s+\d{1,2}(?:h|:))/i, (m) => {
+      periodHint = mapPeriodWord(m[1]);
       return true;
     });
   }
 
-  // 7. Time range ("9h-10h30", "14:00-15:30") or single time ("9h", "14h30", "9:30", "3h")
+  // 7. Time range ("9h-10h30", "14:00-15:30") or single time ("9h", "14h30", "9:30", "7h tối")
   const matchedRange = consume(
-    /(?:^|\s)(\d{1,2})(?:h|:)(\d{2})?\s*[-–]\s*(\d{1,2})(?:h|:)(\d{2})?(?=\s|$)/i,
+    /(?:^|\s)(\d{1,2})(?:h|:)(\d{2})?\s*[-–]\s*(\d{1,2})(?:h|:)(\d{2})?(?:\s*(sáng|trưa|chiều|tối|đêm|khuya))?(?=\s|$)/i,
     (m) => {
-      let sh = Number(m[1]);
+      const rawSh = Number(m[1]);
       const sm = m[2] ? Number(m[2]) : 0;
-      let eh = Number(m[3]);
+      const rawEh = Number(m[3]);
       const em = m[4] ? Number(m[4]) : 0;
-      if ((periodHint === 'afternoon' || periodHint === 'evening') && sh >= 1 && sh <= 11) {
-        sh += 12;
-        if (eh >= 1 && eh <= 11) eh += 12;
-      }
+      const effPeriod = m[5] ? mapPeriodWord(m[5]) : periodHint;
+
+      const normStart = normalizeHourWithPeriod(rawSh, effPeriod);
+      const normEnd = normalizeHourWithPeriod(rawEh, effPeriod);
+      const sh = normStart.hour;
+      const eh = normEnd.hour;
+
       if (sh >= 0 && sh <= 23 && sm >= 0 && sm <= 59 && eh >= 0 && eh <= 23 && em >= 0 && em <= 59) {
         startHour = sh;
         startMin = sm;
-        const diff = eh * 60 + em - (sh * 60 + sm);
-        durationMin = diff > 0 ? diff : 60;
+        midnightDayOffset = normStart.dayOffset;
+        let diff = eh * 60 + em - (sh * 60 + sm);
+        if (diff <= 0) diff += 1440;
+        durationMin = diff > 0 && diff <= 1440 ? diff : 60;
         return true;
       }
       return false;
@@ -167,18 +246,23 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
   );
 
   if (!matchedRange) {
-    consume(/(?:^|\s)(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?=\s|$)/i, (m) => {
-      let h = Number(m[1]);
-      const min = m[2] ? Number(m[2]) : m[3] ? Number(m[3]) : 0;
-      if (periodHint === 'afternoon' && h >= 1 && h <= 6) h += 12;
-      else if (periodHint === 'evening' && h >= 6 && h <= 11) h += 12;
-      if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
-        startHour = h;
-        startMin = min;
-        return true;
+    consume(
+      /(?:^|\s)(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?:\s*(sáng|trưa|chiều|tối|đêm|khuya))?(?=\s|$)/i,
+      (m) => {
+        const rawH = Number(m[1]);
+        const min = m[2] ? Number(m[2]) : m[3] ? Number(m[3]) : 0;
+        const effPeriod = m[4] ? mapPeriodWord(m[4]) : periodHint;
+        const norm = normalizeHourWithPeriod(rawH, effPeriod);
+
+        if (norm.hour >= 0 && norm.hour <= 23 && min >= 0 && min <= 59) {
+          startHour = norm.hour;
+          startMin = min;
+          midnightDayOffset = norm.dayOffset;
+          return true;
+        }
+        return false;
       }
-      return false;
-    });
+    );
   }
 
   // If period hint had no explicit time, keep dueDateVn without forcing fake time
@@ -187,7 +271,9 @@ export function parseVietnameseQuickAdd(rawInput: string, todayVn: string): Pars
   let scheduledEnd: string | null = null;
 
   if (hasExplicitTime && startHour !== null) {
-    const effectiveDate = dueDateVn ?? todayVn;
+    const baseDate = dueDateVn ?? todayVn;
+    const effectiveDate =
+      midnightDayOffset > 0 ? addDaysVn(baseDate, midnightDayOffset) : baseDate;
     dueDateVn = effectiveDate;
     scheduledStart = `${effectiveDate}T${pad2(startHour)}:${pad2(startMin)}`;
     scheduledEnd = addMinutesToLocalDateTime(effectiveDate, startHour, startMin, durationMin);

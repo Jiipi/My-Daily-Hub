@@ -10,13 +10,18 @@ import {
   dayStatusLabel,
   isGrabDay,
   langOfDay,
+  parseThousandVndInput,
   streamLengthHours,
   templatePlanOfDay,
   weekDays
 } from '../src/shared/roadmap/logic';
 import { ROADMAP_WEEK_TASKS, TRACKER_PREFS_DEFAULT } from '../src/shared/roadmap/plan';
 import { parseVietnameseQuickAdd } from '../src/shared/nl-parse';
-import { layoutOverlappingBlocks } from '../src/shared/event-layout';
+import {
+  addMinutesVnDateTime,
+  computeDurationMinutesVn,
+  layoutOverlappingBlocks
+} from '../src/shared/event-layout';
 
 describe('Shared Pure Logic — Lộ trình 90 ngày, NL Parser & Calendar Layout', () => {
   it('preserves exact 12-week roadmap task counts and stream bonus hours depending on tomorrow day type', () => {
@@ -123,6 +128,57 @@ describe('Shared Pure Logic — Lộ trình 90 ngày, NL Parser & Calendar Layou
     expect(p5.dueDateVn).toBeNull();
     expect(p5.priority).toBe(3);
     expect(p5.title).toBe('Chia tiền 50/50 với Minh');
+
+    // Regression 1: "Gọi chị Mai 9h" must NOT mistake person name "Mai" for tomorrow
+    const pMaiCap = parseVietnameseQuickAdd('Gọi chị Mai 9h', today);
+    expect(pMaiCap.title).toBe('Gọi chị Mai');
+    expect(pMaiCap.dueDateVn).toBe('2026-12-09');
+    expect(pMaiCap.scheduledStart).toBe('2026-12-09T09:00');
+
+    const pMaiLower = parseVietnameseQuickAdd('gọi chị mai 9h', today);
+    expect(pMaiLower.title).toBe('gọi chị mai');
+    expect(pMaiLower.dueDateVn).toBe('2026-12-09');
+    expect(pMaiLower.scheduledStart).toBe('2026-12-09T09:00');
+
+    // Sentence-initial "Mai 9h họp" still means tomorrow
+    const pMaiStart = parseVietnameseQuickAdd('Mai 9h họp', today);
+    expect(pMaiStart.title).toBe('họp');
+    expect(pMaiStart.dueDateVn).toBe('2026-12-10');
+    expect(pMaiStart.scheduledStart).toBe('2026-12-10T09:00');
+
+    // Regression 2: "tối nay 12h" means midnight tonight (00:00 next day), NOT 12:00 noon
+    const pMidnight = parseVietnameseQuickAdd('tối nay 12h chốt sổ', today);
+    expect(pMidnight.title).toBe('chốt sổ');
+    expect(pMidnight.scheduledStart).toBe('2026-12-10T00:00');
+    expect(pMidnight.scheduledEnd).toBe('2026-12-10T01:00');
+
+    // Regression 3: "chiều nay 7h" means 19:00, NOT 07:00 morning
+    const pChieu7 = parseVietnameseQuickAdd('chiều nay 7h ăn tối', today);
+    expect(pChieu7.title).toBe('ăn tối');
+    expect(pChieu7.scheduledStart).toBe('2026-12-09T19:00');
+
+    // Regression 4: recent past date "5/12" (4 days ago) stays in current year 2026; far year-rollover "10/1" rolls to 2027
+    const pRecentPast = parseVietnameseQuickAdd('5/12 đối soát hóa đơn', today);
+    expect(pRecentPast.dueDateVn).toBe('2026-12-05');
+    expect(pRecentPast.title).toBe('đối soát hóa đơn');
+
+    const pNextYearJan = parseVietnameseQuickAdd('10/1 vé tàu Tết', today);
+    expect(pNextYearJan.dueDateVn).toBe('2027-01-10');
+  });
+
+  it('computes overnight midnight-crossing durations & thousand-VND >= 10M savings without truncation', () => {
+    // 23:30 -> 00:30 across midnight = 60 minutes
+    expect(computeDurationMinutesVn('2026-12-09T23:30', '2026-12-10T00:30')).toBe(60);
+    expect(addMinutesVnDateTime('2026-12-09T23:30', 60)).toBe('2026-12-10T00:30');
+    expect(addMinutesVnDateTime('2026-12-09T23:30', 75)).toBe('2026-12-10T00:45');
+    expect(addMinutesVnDateTime('2026-12-09T22:00', 60)).toBe('2026-12-09T23:00');
+
+    // Savings input in nghìn đồng: 450 -> 450,000; 15000 (15 triệu) -> 15,000,000 (NEVER 15,000!)
+    expect(parseThousandVndInput('450')).toBe(450_000);
+    expect(parseThousandVndInput('15000')).toBe(15_000_000);
+    expect(parseThousandVndInput('15.000')).toBe(15_000_000);
+    expect(parseThousandVndInput('120000')).toBe(120_000_000);
+    expect(parseThousandVndInput('')).toBe(0);
   });
 
   it('lays out overlapping calendar events side-by-side and clamps early/late boundaries safely', () => {

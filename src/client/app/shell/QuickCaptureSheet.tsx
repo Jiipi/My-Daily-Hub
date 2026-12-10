@@ -18,7 +18,8 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { getVnDateParts } from '../../../shared/date-vn';
+import { useTodayVn } from '@/lib/use-today-vn';
+import { addDaysVn } from '../../../shared/date-vn';
 import type { CoolingCategory } from '../../../shared/types';
 
 export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'wardrobe';
@@ -46,7 +47,7 @@ export function QuickCaptureSheet({
   const [tab, setTab] = useState<QuickCaptureTab>(defaultTab);
   const [saving, setSaving] = useState(false);
 
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
 
   // Task fields
   const [taskTitle, setTaskTitle] = useState('');
@@ -107,10 +108,11 @@ export function QuickCaptureSheet({
     if (!evTitle.trim()) return;
     setSaving(true);
     try {
+      const endDate = evEnd <= evStart ? addDaysVn(evDate, 1) : evDate;
       await api.createEvent({
         title: evTitle.trim(),
         startAt: `${evDate}T${evStart}`,
-        endAt: `${evDate}T${evEnd}`,
+        endAt: `${endDate}T${evEnd}`,
         allDay: false,
         color: 'cobalt'
       });

@@ -27,6 +27,10 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { DaNangClimateMode, WardrobeCategory, WardrobeItem } from '../../../shared/types';
 import { AddWardrobeItemSheet } from './AddWardrobeItemSheet';
 import {
+  FashionWeeklyDigestSection,
+  WardrobeGapsAndPreBuySection
+} from './WardrobeInsightsSection';
+import {
   useDeleteWardrobeItem,
   useMarkItemCleanEarly,
   useSeedStarterWardrobe,
@@ -34,6 +38,7 @@ import {
 } from './queries';
 
 type CategoryFilter = 'all' | WardrobeCategory;
+type WardrobeView = 'closet' | 'gaps' | 'trends';
 
 const CATEGORY_TABS: Array<{ value: CategoryFilter; label: string }> = [
   { value: 'all', label: 'Tất cả' },
@@ -76,6 +81,7 @@ export function WardrobePage() {
   const markCleanMutation = useMarkItemCleanEarly();
   const deleteMutation = useDeleteWardrobeItem();
 
+  const [activeView, setActiveView] = useState<WardrobeView>('closet');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [cleanOnly, setCleanOnly] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
@@ -157,7 +163,32 @@ export function WardrobePage() {
         </div>
       </section>
 
-      {/* Filter Bar */}
+      {/* Top View Switcher: Tủ đồ / Lỗ hổng & Chống mua trùng / Xu hướng tuần */}
+      <Tabs
+        value={activeView}
+        onValueChange={(val) => setActiveView(val as WardrobeView)}
+        className="min-w-0"
+      >
+        <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
+          <TabsTrigger value="closet" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
+            Tủ đồ ({stats.total})
+          </TabsTrigger>
+          <TabsTrigger value="gaps" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
+            Lỗ hổng &amp; Chống mua trùng
+          </TabsTrigger>
+          <TabsTrigger value="trends" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
+            Xu hướng tuần (Đồ sẵn có)
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {activeView === 'gaps' ? (
+        <WardrobeGapsAndPreBuySection />
+      ) : activeView === 'trends' ? (
+        <FashionWeeklyDigestSection />
+      ) : (
+        <>
+          {/* Filter Bar */}
       <section
         aria-label="Bộ lọc tủ đồ"
         className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
@@ -412,6 +443,8 @@ export function WardrobePage() {
             );
           })}
         </section>
+      )}
+        </>
       )}
 
       {/* Add Item Sheet */}

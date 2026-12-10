@@ -10,8 +10,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/cn';
-import { getVnDateParts } from '../../../shared/date-vn';
+import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
 import {
+  addMinutesVnDateTime,
+  computeDurationMinutesVn,
   layoutOverlappingBlocks,
   minutesToHHmm,
   parseLocalTimeMinutes,
@@ -87,6 +89,10 @@ function DroppableTimeSlot({
 
 interface EventBlockProps {
   item: UnifiedCalendarItem;
+  dayVn: string;
+  isContinuation: boolean;
+  isMultiDayView: boolean;
+  segmentStartMin: number;
   topPct: number;
   heightPct: number;
   column: number;
@@ -96,7 +102,7 @@ interface EventBlockProps {
   onDeleteEvent: (id: string) => void;
   onToggleTask: (taskId: string, done: boolean) => void;
   onUnscheduleTask: (taskId: string) => void;
-  onResizeEnd: (item: UnifiedCalendarItem, nextEndMin: number) => void;
+  onResizeDuration: (item: UnifiedCalendarItem, nextDurationMin: number) => void;
 }
 
 interface EventCardInnerProps extends EventBlockProps {
@@ -107,6 +113,10 @@ interface EventCardInnerProps extends EventBlockProps {
 
 function CalendarEventCardInner({
   item,
+  dayVn,
+  isContinuation,
+  isMultiDayView,
+  segmentStartMin,
   topPct,
   heightPct,
   column,
@@ -116,20 +126,17 @@ function CalendarEventCardInner({
   onDeleteEvent,
   onToggleTask,
   onUnscheduleTask,
-  onResizeEnd,
+  onResizeDuration,
   containerRef,
   handleRef,
   isDragging = false
 }: EventCardInnerProps) {
-  const startMin = parseLocalTimeMinutes(item.startAt);
-  const crossesMidnight = item.endAt.slice(0, 10) > item.startAt.slice(0, 10);
-  const rawEndMin = crossesMidnight ? DAY_END_MIN : parseLocalTimeMinutes(item.endAt);
-  const endMin = Math.max(startMin + 15, rawEndMin);
-  const dateVn = item.startAt.slice(0, 10);
+  const baseDurationMin = computeDurationMinutesVn(item.startAt, item.endAt, 15);
+  const startDateVn = item.startAt.slice(0, 10);
 
-  const [resizingEndMin, setResizingEndMin] = useState<number | null>(null);
+  const [resizingDurationMin, setResizingDurationMin] = useState<number | null>(null);
   const startYRef = useRef(0);
-  const baseEndRef = useRef(endMin);
+  const baseDurationRef = useRef(baseDurationMin);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -140,19 +147,19 @@ function CalendarEventCardInner({
   }, []);
 
   const handleResizePointerDown = (e: React.PointerEvent) => {
-    if (item.readonly) return;
+    if (item.readonly || isContinuation) return;
     e.stopPropagation();
     e.preventDefault();
     resizeCleanupRef.current?.();
     startYRef.current = e.clientY;
-    baseEndRef.current = endMin;
-    setResizingEndMin(endMin);
+    baseDurationRef.current = baseDurationMin;
+    setResizingDurationMin(baseDurationMin);
 
     const onMove = (ev: PointerEvent) => {
       const deltaPx = ev.clientY - startYRef.current;
       const deltaMin = snapMinutes((deltaPx / HOUR_HEIGHT_PX) * 60, 15);
-      const candidate = Math.max(startMin + 15, Math.min(DAY_END_MIN - 1, baseEndRef.current + deltaMin));
-      setResizingEndMin(candidate);
+      const nextDuration = Math.max(15, Math.min(24 * 60, baseDurationRef.current + deltaMin));
+      setResizingDurationMin(nextDuration);
     };
 
     const cleanup = () => {
@@ -166,16 +173,17 @@ function CalendarEventCardInner({
       cleanup();
       const deltaPx = ev.clientY - startYRef.current;
       const deltaMin = snapMinutes((deltaPx / HOUR_HEIGHT_PX) * 60, 15);
-      const finalEnd = Math.max(startMin + 15, Math.min(DAY_END_MIN - 1, baseEndRef.current + deltaMin));
-      setResizingEndMin(null);
-      if (finalEnd !== endMin) {
-        onResizeEnd(item, finalEnd);
+      const finalDuration = Math.max(15, Math.min(24 * 60, baseDurationRef.current + deltaMin));
+      setResizingDurationMin(null);
+      // Only mutate if user actually moved at least one 15-min step
+      if (finalDuration !== baseDurationRef.current) {
+        onResizeDuration(item, finalDuration);
       }
     };
 
     const onCancel = () => {
       cleanup();
-      setResizingEndMin(null);
+      setResizingDurationMin(null);
     };
 
     resizeCleanupRef.current = cleanup;
@@ -184,32 +192,59 @@ function CalendarEventCardInner({
     window.addEventListener('pointercancel', onCancel);
   };
 
-  const effectiveEnd = resizingEndMin ?? endMin;
-  const effectiveHeightPct =
-    resizingEndMin !== null
-      ? Math.max(2.1, ((effectiveEnd - startMin) / (DAY_END_MIN - DAY_START_MIN)) * 100)
-      : heightPct;
+  const activeDurationMin = resizingDurationMin ?? baseDurationMin;
+  const previewEndAt =
+    resizingDurationMin !== null
+      ? addMinutesVnDateTime(item.startAt, resizingDurationMin)
+      : item.endAt;
+  const previewCrossesDay = previewEndAt.slice(0, 10) > dayVn;
+
+  const effectiveHeightPct = useMemo(() => {
+    if (resizingDurationMin === null) return heightPct;
+    const clampedStart = Math.max(DAY_START_MIN, segmentStartMin);
+    const previewSegEnd = previewCrossesDay
+      ? DAY_END_MIN
+      : Math.max(clampedStart + 15, parseLocalTimeMinutes(previewEndAt));
+    return Math.max(
+      2.1,
+      ((Math.min(DAY_END_MIN, previewSegEnd) - clampedStart) / (DAY_END_MIN - DAY_START_MIN)) * 100
+    );
+  }, [resizingDurationMin, heightPct, segmentStartMin, previewCrossesDay, previewEndAt]);
 
   const meta = EVENT_COLOR_META[item.color] ?? EVENT_COLOR_META.cobalt;
-  const widthPct = 100 / columnCount;
-  const leftPct = column * widthPct;
+
+  // Cascading stack in Week view so overlapping cards stay >= 58-66% wide and titles stay readable
+  const isCascadingOverlap = isMultiDayView && columnCount >= 2;
+  const widthPct = isCascadingOverlap
+    ? columnCount === 2
+      ? 68
+      : Math.max(58, Math.round(100 / columnCount))
+    : 100 / columnCount;
+  const leftPct = isCascadingOverlap
+    ? column * ((100 - widthPct) / Math.max(1, columnCount - 1))
+    : column * widthPct;
+
   const isDoneTask = item.source === 'task' && item.taskStatus === 'done';
 
-  const startStr = formatClock(minutesToHHmm(startMin), timeFormat);
-  const endStr = formatClock(minutesToHHmm(effectiveEnd), timeFormat);
+  const startStr = formatClock(item.startAt.slice(11, 16), timeFormat);
+  const endStr = formatClock(previewEndAt.slice(11, 16), timeFormat);
+  const overnightSuffix = previewEndAt.slice(0, 10) > startDateVn ? ' (+1)' : '';
+  const timeRangeLabel = `${startStr}–${endStr}${overnightSuffix}`;
 
   return (
     <div
       ref={containerRef}
-      data-testid={`cal-event-${item.id}`}
+      data-testid={isContinuation ? `cal-event-cont-${item.id}` : `cal-event-${item.id}`}
       style={{
         top: `${topPct}%`,
         height: `${effectiveHeightPct}%`,
         left: `calc(${leftPct}% + 2px)`,
-        width: `calc(${widthPct}% - 4px)`
+        width: `calc(${widthPct}% - 4px)`,
+        zIndex: 10 + column
       }}
       className={cn(
-        'absolute z-10 rounded-md border border-l-[3px] select-none transition-opacity duration-120',
+        'absolute rounded-md border border-l-[3px] select-none transition-opacity duration-120 hover:!z-30 focus-within:!z-30',
+        isCascadingOverlap && 'shadow-[var(--shadow-sm)]',
         meta.bg,
         meta.fg,
         meta.border,
@@ -222,9 +257,13 @@ function CalendarEventCardInner({
             <button
               ref={handleRef}
               type="button"
+              title={`${item.title} (${timeRangeLabel})`}
               className={cn(
-                'w-full h-full px-2 py-1 text-left flex flex-col justify-start overflow-hidden rounded-md',
-                item.readonly ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing touch-none'
+                'w-full h-full text-left flex flex-col justify-start overflow-hidden rounded-md',
+                isCascadingOverlap ? 'px-1.5 py-0.5' : 'px-2 py-1',
+                item.readonly || isContinuation
+                  ? 'cursor-pointer'
+                  : 'cursor-grab active:cursor-grabbing touch-none'
               )}
             >
               <div className="flex items-center gap-1 min-w-0 w-full">
@@ -234,7 +273,7 @@ function CalendarEventCardInner({
                 </span>
               </div>
               <span className="text-[10px] font-mono tabular-nums truncate">
-                {startStr}–{endStr}
+                {timeRangeLabel}
               </span>
             </button>
           }
@@ -251,12 +290,13 @@ function CalendarEventCardInner({
                     : 'Sự kiện lịch'}
               </Badge>
               <span className="text-xs font-mono tabular-nums text-ink-muted">
-                {dateVn}
+                {startDateVn}
               </span>
             </div>
             <h3 className="text-sm font-semibold text-ink">{item.title}</h3>
             <p className="text-xs font-mono tabular-nums text-ink-secondary">
               {startStr} – {endStr}
+              {overnightSuffix} · {activeDurationMin} phút
             </p>
             {item.notes && <p className="text-xs text-ink-muted pt-1">{item.notes}</p>}
           </div>
@@ -313,8 +353,8 @@ function CalendarEventCardInner({
         </PopoverContent>
       </Popover>
 
-      {/* Bottom resize handle (15-min steps) */}
-      {!item.readonly && (
+      {/* Bottom resize handle (15-min steps, supports crossing midnight cleanly) */}
+      {!item.readonly && !isContinuation && (
         <div
           role="separator"
           aria-orientation="horizontal"
@@ -332,9 +372,7 @@ function CalendarEventCardInner({
 
 function DraggableCalendarEventBlock(props: EventBlockProps) {
   const { item } = props;
-  const startMin = parseLocalTimeMinutes(item.startAt);
-  const endMin = Math.max(startMin + 15, parseLocalTimeMinutes(item.endAt));
-  const durationMin = endMin - startMin;
+  const durationMin = computeDurationMinutesVn(item.startAt, item.endAt, 15);
   const dateVn = item.startAt.slice(0, 10);
 
   const { ref, handleRef, isDragging } = useDraggable<DragPayload>({
@@ -361,7 +399,7 @@ function DraggableCalendarEventBlock(props: EventBlockProps) {
 }
 
 function CalendarEventBlock(props: EventBlockProps) {
-  if (props.item.readonly) {
+  if (props.item.readonly || props.isContinuation) {
     return <CalendarEventCardInner {...props} />;
   }
   return <DraggableCalendarEventBlock {...props} />;
@@ -379,7 +417,15 @@ interface TimeGridProps {
   onDeleteEvent: (id: string) => void;
   onToggleTask: (taskId: string, done: boolean) => void;
   onUnscheduleTask: (taskId: string) => void;
-  onResizeEnd: (item: UnifiedCalendarItem, nextEndMin: number) => void;
+  onResizeDuration: (item: UnifiedCalendarItem, nextDurationMin: number) => void;
+}
+
+interface DaySegmentBlock {
+  id: string;
+  item: UnifiedCalendarItem;
+  startMin: number;
+  endMin: number;
+  isContinuation: boolean;
 }
 
 export function TimeGrid({
@@ -394,7 +440,7 @@ export function TimeGrid({
   onDeleteEvent,
   onToggleTask,
   onUnscheduleTask,
-  onResizeEnd
+  onResizeDuration
 }: TimeGridProps) {
   const [nowMinutes, setNowMinutes] = useState(() => {
     const vn = getVnDateParts();
@@ -430,21 +476,36 @@ export function TimeGrid({
   );
 
   const positionedByDay = useMemo(() => {
-    const map: Record<string, ReturnType<typeof layoutOverlappingBlocks>> = {};
+    const map: Record<string, ReturnType<typeof layoutOverlappingBlocks<DaySegmentBlock>>> = {};
     for (const d of days) {
-      const dayItems = items
-        .filter((it) => !it.allDay && it.startAt.slice(0, 10) === d)
-        .map((it) => {
-          const sMin = parseLocalTimeMinutes(it.startAt);
-          const crossesNextDay = it.endAt.slice(0, 10) > d;
-          const eMin = crossesNextDay ? DAY_END_MIN : parseLocalTimeMinutes(it.endAt);
-          return {
-            id: it.id,
-            item: it,
-            startMin: sMin,
-            endMin: Math.max(sMin + 15, eMin)
-          };
+      const nextD = addDaysVn(d, 1);
+      const dayStartIso = `${d}T00:00`;
+      const nextDayStartIso = `${nextD}T00:00`;
+      const dayItems: DaySegmentBlock[] = [];
+
+      for (const it of items) {
+        if (it.allDay) continue;
+        if (it.startAt >= nextDayStartIso || it.endAt <= dayStartIso) continue;
+
+        const startsOnEarlierDay = it.startAt.slice(0, 10) < d;
+        const endsOnLaterDay = it.endAt >= nextDayStartIso;
+
+        const sMin = startsOnEarlierDay ? 0 : parseLocalTimeMinutes(it.startAt);
+        const eMin = endsOnLaterDay ? DAY_END_MIN : parseLocalTimeMinutes(it.endAt);
+
+        // If a continuation segment finishes before the visible 05:00 grid start (e.g. 23:30->00:30),
+        // it is already shown on the starting evening column with its full "23:30–00:30 (+1)" label.
+        if (startsOnEarlierDay && eMin <= DAY_START_MIN) continue;
+
+        dayItems.push({
+          id: startsOnEarlierDay ? `${it.id}::cont` : it.id,
+          item: it,
+          startMin: sMin,
+          endMin: Math.max(sMin + 15, eMin),
+          isContinuation: startsOnEarlierDay
         });
+      }
+
       map[d] = layoutOverlappingBlocks(dayItems, DAY_START_MIN, DAY_END_MIN);
     }
     return map;
@@ -469,204 +530,212 @@ export function TimeGrid({
     []
   );
 
+  const isMultiDayView = days.length > 1;
+
   return (
     <div className="rounded-[var(--radius-lg)] border border-border bg-surface overflow-hidden">
-      {/* Day column headers */}
-      <div
-        className="grid border-b border-border bg-surface-2/60"
-        style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` }}
-      >
-        <div className="h-12 border-r border-border flex items-center justify-center text-[10px] font-mono text-ink-muted">
-          GMT+7
-        </div>
-        {days.map((d) => {
-          const dow = dayOfWeekVn(d);
-          const isToday = d === todayVn;
-          return (
-            <div
-              key={d}
-              className={cn(
-                'h-12 px-2 flex flex-col items-center justify-center border-r last:border-r-0 border-border',
-                isToday && 'bg-accent-soft/45'
-              )}
-            >
-              <span className="text-[11px] font-medium text-ink-muted">{WD_SHORT[dow]}</span>
-              <span
-                className={cn(
-                  'font-mono text-sm tabular-nums leading-tight',
-                  isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
-                )}
-              >
-                {Number(d.slice(8, 10))}/{Number(d.slice(5, 7))}
-              </span>
+      <div className="overflow-x-auto w-full">
+        <div className={cn(isMultiDayView && 'min-w-[680px]')}>
+          {/* Day column headers */}
+          <div
+            className="grid border-b border-border bg-surface-2/60"
+            style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` }}
+          >
+            <div className="h-12 border-r border-border flex items-center justify-center text-[10px] font-mono text-ink-muted">
+              GMT+7
             </div>
-          );
-        })}
-      </div>
-
-      {/* All-day row */}
-      {hasAnyAllDay && (
-        <div
-          className="grid border-b border-border bg-surface"
-          style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` }}
-        >
-          <div className="px-1 py-1.5 border-r border-border text-[10px] font-mono text-ink-muted text-center">
-            Cả ngày
-          </div>
-          {days.map((d) => (
-            <div
-              key={d}
-              className="p-1 space-y-1 border-r last:border-r-0 border-border min-h-8"
-            >
-              {allDayItemsByDay[d]?.map((ev) => {
-                const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
-                return (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    onClick={() => !ev.readonly && onEditEvent(ev)}
+            {days.map((d) => {
+              const dow = dayOfWeekVn(d);
+              const isToday = d === todayVn;
+              return (
+                <div
+                  key={d}
+                  className={cn(
+                    'h-12 px-2 flex flex-col items-center justify-center border-r last:border-r-0 border-border',
+                    isToday && 'bg-accent-soft/45'
+                  )}
+                >
+                  <span className="text-[11px] font-medium text-ink-muted">{WD_SHORT[dow]}</span>
+                  <span
                     className={cn(
-                      'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer',
-                      meta.bg,
-                      meta.fg,
-                      meta.border
+                      'font-mono text-sm tabular-nums leading-tight',
+                      isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
                     )}
                   >
-                    {ev.title}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Scrollable time grid */}
-      <div className="overflow-y-auto max-h-[640px]">
-        <div
-          className="grid relative"
-          style={{
-            gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))`,
-            height: `${TOTAL_HEIGHT_PX}px`
-          }}
-        >
-          {/* Hour gutter */}
-          <div className="relative border-r border-border bg-bg/40">
-            {hours.map((h, idx) => (
-              <div
-                key={h}
-                style={{ top: `${idx * HOUR_HEIGHT_PX}px`, height: `${HOUR_HEIGHT_PX}px` }}
-                className="absolute inset-x-0 pr-2 text-right"
-              >
-                <span className="text-[11px] font-mono tabular-nums text-ink-muted -translate-y-2 inline-block">
-                  {formatClock(`${String(h).padStart(2, '0')}:00`, timeFormat)}
-                </span>
-              </div>
-            ))}
+                    {Number(d.slice(8, 10))}/{Number(d.slice(5, 7))}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
-          {/* Day columns */}
-          {days.map((d) => {
-            const templates = showTemplateSchedule ? templatePlanOfDay(trackerState, d) : [];
-            const dayPositioned = positionedByDay[d] ?? [];
-            const isToday = d === todayVn;
-
-            return (
-              <div
-                key={d}
-                className={cn(
-                  'relative border-r last:border-r-0 border-border',
-                  isToday && 'bg-accent-soft/10'
-                )}
-              >
-                {/* Droppable 30-min slots */}
-                {slotStarts.map((m) => {
-                  const topPx = ((m - DAY_START_MIN) / 60) * HOUR_HEIGHT_PX;
-                  return (
-                    <DroppableTimeSlot
-                      key={m}
-                      dateVn={d}
-                      startMin={m}
-                      topPx={topPx}
-                      heightPx={HOUR_HEIGHT_PX / 2}
-                      onClickSlot={onClickSlot}
-                    />
-                  );
-                })}
-
-                {/* Template schedule background overlay */}
-                {templates.map((blk, i) => {
-                  if (!blk.e) return null;
-                  const sMin = parseTemplateTimeMin(blk.t);
-                  const eMin = parseTemplateTimeMin(blk.e);
-                  if (eMin <= DAY_START_MIN || sMin >= DAY_END_MIN) return null;
-                  const topPct =
-                    ((Math.max(sMin, DAY_START_MIN) - DAY_START_MIN) /
-                      (DAY_END_MIN - DAY_START_MIN)) *
-                    100;
-                  const heightPct =
-                    ((Math.min(eMin, DAY_END_MIN) - Math.max(sMin, DAY_START_MIN)) /
-                      (DAY_END_MIN - DAY_START_MIN)) *
-                    100;
-                  const isShort = eMin - sMin <= 20;
-                  return (
-                    <div
-                      key={`${d}-tpl-${i}`}
-                      aria-hidden="true"
-                      style={{ top: `${topPct}%`, height: `${heightPct}%` }}
-                      className={cn(
-                        'pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-border-strong/55 bg-surface-2/45 px-1.5 overflow-hidden',
-                        isShort ? 'py-0 flex items-center' : 'py-0.5'
-                      )}
-                    >
-                      <span
+          {/* All-day row */}
+          {hasAnyAllDay && (
+            <div
+              className="grid border-b border-border bg-surface"
+              style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` }}
+            >
+              <div className="px-1 py-1.5 border-r border-border text-[10px] font-mono text-ink-muted text-center">
+                Cả ngày
+              </div>
+              {days.map((d) => (
+                <div
+                  key={d}
+                  className="p-1 space-y-1 border-r last:border-r-0 border-border min-h-8"
+                >
+                  {allDayItemsByDay[d]?.map((ev) => {
+                    const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => !ev.readonly && onEditEvent(ev)}
                         className={cn(
-                          'font-medium text-ink-muted truncate block',
-                          isShort ? 'text-[9px] leading-none' : 'text-[10px]'
+                          'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer',
+                          meta.bg,
+                          meta.fg,
+                          meta.border
                         )}
                       >
-                        {blk.l}
-                        {blk.hard ? ' · cứng' : ''}
-                      </span>
+                        {ev.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Full-height time grid (no nested max-h scroll trap so afternoon drops never runaway-scroll) */}
+          <div
+            className="grid relative"
+            style={{
+              gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))`,
+              height: `${TOTAL_HEIGHT_PX}px`
+            }}
+          >
+            {/* Hour gutter */}
+            <div className="relative border-r border-border bg-bg/40">
+              {hours.map((h, idx) => (
+                <div
+                  key={h}
+                  style={{ top: `${idx * HOUR_HEIGHT_PX}px`, height: `${HOUR_HEIGHT_PX}px` }}
+                  className="absolute inset-x-0 pr-2 text-right"
+                >
+                  <span className="text-[11px] font-mono tabular-nums text-ink-muted -translate-y-2 inline-block">
+                    {formatClock(`${String(h).padStart(2, '0')}:00`, timeFormat)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Day columns */}
+            {days.map((d) => {
+              const templates = showTemplateSchedule ? templatePlanOfDay(trackerState, d) : [];
+              const dayPositioned = positionedByDay[d] ?? [];
+              const isToday = d === todayVn;
+
+              return (
+                <div
+                  key={d}
+                  className={cn(
+                    'relative border-r last:border-r-0 border-border',
+                    isToday && 'bg-accent-soft/10'
+                  )}
+                >
+                  {/* Droppable 30-min slots */}
+                  {slotStarts.map((m) => {
+                    const topPx = ((m - DAY_START_MIN) / 60) * HOUR_HEIGHT_PX;
+                    return (
+                      <DroppableTimeSlot
+                        key={m}
+                        dateVn={d}
+                        startMin={m}
+                        topPx={topPx}
+                        heightPx={HOUR_HEIGHT_PX / 2}
+                        onClickSlot={onClickSlot}
+                      />
+                    );
+                  })}
+
+                  {/* Template schedule background overlay */}
+                  {templates.map((blk, i) => {
+                    if (!blk.e) return null;
+                    const sMin = parseTemplateTimeMin(blk.t);
+                    const eMin = parseTemplateTimeMin(blk.e);
+                    if (eMin <= DAY_START_MIN || sMin >= DAY_END_MIN) return null;
+                    const topPct =
+                      ((Math.max(sMin, DAY_START_MIN) - DAY_START_MIN) /
+                        (DAY_END_MIN - DAY_START_MIN)) *
+                      100;
+                    const heightPct =
+                      ((Math.min(eMin, DAY_END_MIN) - Math.max(sMin, DAY_START_MIN)) /
+                        (DAY_END_MIN - DAY_START_MIN)) *
+                      100;
+                    const isShort = eMin - sMin <= 20;
+                    return (
+                      <div
+                        key={`${d}-tpl-${i}`}
+                        aria-hidden="true"
+                        style={{ top: `${topPct}%`, height: `${heightPct}%` }}
+                        className={cn(
+                          'pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-border-strong/55 bg-surface-2/45 px-1.5 overflow-hidden',
+                          isShort ? 'py-0 flex items-center' : 'py-0.5'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'font-medium text-ink-muted truncate block',
+                            isShort ? 'text-[9px] leading-none' : 'text-[10px]'
+                          )}
+                        >
+                          {blk.l}
+                          {blk.hard ? ' · cứng' : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {/* Real events & scheduled tasks */}
+                  {dayPositioned.map((pos) => {
+                    const seg = pos.item;
+                    return (
+                      <CalendarEventBlock
+                        key={`${seg.item.source}-${seg.id}`}
+                        item={seg.item}
+                        dayVn={d}
+                        isContinuation={seg.isContinuation}
+                        isMultiDayView={isMultiDayView}
+                        segmentStartMin={seg.startMin}
+                        topPct={pos.topPct}
+                        heightPct={pos.heightPct}
+                        column={pos.column}
+                        columnCount={pos.columnCount}
+                        timeFormat={timeFormat}
+                        onEditEvent={onEditEvent}
+                        onDeleteEvent={onDeleteEvent}
+                        onToggleTask={onToggleTask}
+                        onUnscheduleTask={onUnscheduleTask}
+                        onResizeDuration={onResizeDuration}
+                      />
+                    );
+                  })}
+
+                  {/* Live current-time cobalt line */}
+                  {isToday && nowTopPct !== null && (
+                    <div
+                      data-testid="current-time-line"
+                      style={{ top: `${nowTopPct}%` }}
+                      className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                    >
+                      <span className="size-2 rounded-full bg-accent -ml-1 shrink-0" />
+                      <span className="h-[2px] flex-1 bg-accent" />
                     </div>
-                  );
-                })}
-
-                {/* Real events & scheduled tasks */}
-                {dayPositioned.map((pos) => {
-                  const entry = pos.item as unknown as { item: UnifiedCalendarItem };
-                  return (
-                    <CalendarEventBlock
-                      key={`${entry.item.source}-${entry.item.id}`}
-                      item={entry.item}
-                      topPct={pos.topPct}
-                      heightPct={pos.heightPct}
-                      column={pos.column}
-                      columnCount={pos.columnCount}
-                      timeFormat={timeFormat}
-                      onEditEvent={onEditEvent}
-                      onDeleteEvent={onDeleteEvent}
-                      onToggleTask={onToggleTask}
-                      onUnscheduleTask={onUnscheduleTask}
-                      onResizeEnd={onResizeEnd}
-                    />
-                  );
-                })}
-
-                {/* Live current-time cobalt line */}
-                {isToday && nowTopPct !== null && (
-                  <div
-                    data-testid="current-time-line"
-                    style={{ top: `${nowTopPct}%` }}
-                    className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
-                  >
-                    <span className="size-2 rounded-full bg-accent -ml-1 shrink-0" />
-                    <span className="h-[2px] flex-1 bg-accent" />
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

@@ -72,6 +72,7 @@ import { buildSanitizedWardrobeTagPrompt } from './privacy/airlock';
 import { autoTagWardrobeImage } from './ai/client';
 import { plannerRoutes } from './routes/planner';
 import { trackerRoutes } from './routes/tracker';
+import { phase3Routes } from './routes/phase3';
 import type { DaNangClimateMode, WardrobeCategory } from '../shared/types';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
@@ -267,6 +268,7 @@ app.use('/api/*', requireOwnerAuth);
 
 app.route('/api', plannerRoutes);
 app.route('/api/tracker', trackerRoutes);
+app.route('/api', phase3Routes);
 
 app.get('/api/media/:fileId', async (c) => {
   const fileId = c.req.param('fileId');
@@ -372,23 +374,67 @@ app.post('/api/mits', async (c) => {
   }
 
   const { dateVn } = getVnDateParts();
-  const { slot, title, projectId, taskId } = parsed.output;
+  const { slot, title, projectId, taskId, preserveStatus } = parsed.output;
   const id = `mit-${dateVn}-${slot}`;
   const normalizedProjectId = projectId ? projectId.trim() || null : null;
   const normalizedTaskId = taskId ? taskId.trim() || null : null;
+
+  const existingMit = await c.env.DB.prepare(
+    `SELECT status, completed_at, task_id FROM daily_mits WHERE date_vn = ? AND slot = ?`
+  )
+    .bind(dateVn, slot)
+    .first<{
+      status: 'todo' | 'done' | 'skipped';
+      completed_at: string | null;
+      task_id: string | null;
+    }>();
+
+  let nextStatus: 'todo' | 'done' | 'skipped' = 'todo';
+  let nextCompletedAt: string | null = null;
+
+  if (normalizedTaskId) {
+    const linkedTask = await c.env.DB.prepare(
+      `SELECT status, completed_at FROM tasks WHERE id = ?`
+    )
+      .bind(normalizedTaskId)
+      .first<{ status: string; completed_at: string | null }>();
+
+    if (!linkedTask) {
+      return c.json(
+        { error: 'INVALID_REFERENCE', message: 'Công việc liên kết không tồn tại.' },
+        400
+      );
+    }
+    if (linkedTask.status === 'done') {
+      nextStatus = 'done';
+      nextCompletedAt = linkedTask.completed_at ?? new Date().toISOString();
+    }
+  } else if (preserveStatus && existingMit) {
+    nextStatus = existingMit.status;
+    nextCompletedAt = existingMit.completed_at;
+  }
 
   try {
     await c.env.DB.batch([
       c.env.DB.prepare(
         `INSERT INTO daily_mits (id, date_vn, slot, project_id, task_id, title, status, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'todo', NULL)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(date_vn, slot) DO UPDATE SET
            title = excluded.title,
            project_id = excluded.project_id,
            task_id = excluded.task_id,
-           status = 'todo',
-           completed_at = NULL`
-      ).bind(id, dateVn, slot, normalizedProjectId, normalizedTaskId, title),
+           status = excluded.status,
+           completed_at = excluded.completed_at`
+      ).bind(
+        id,
+        dateVn,
+        slot,
+        normalizedProjectId,
+        normalizedTaskId,
+        title,
+        nextStatus,
+        nextCompletedAt
+      ),
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     ]);
   } catch (err) {
@@ -1130,9 +1176,12 @@ app.put('/api/profile-dna', async (c) => {
     .run();
 
   const { dateVn } = getVnDateParts();
-  await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
-    .bind(dateVn)
-    .run();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn),
+    c.env.DB.prepare(
+      `DELETE FROM trend_digests WHERE digest_type = 'google_trends_vn' AND period_key = ?`
+    ).bind(dateVn)
+  ]);
 
   return c.json({ ok: true, updatedAt: nowIso });
 });

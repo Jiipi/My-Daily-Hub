@@ -11,6 +11,8 @@ export interface Env {
   GAS_WEBHOOK_SECRET?: string;
   YOUTUBE_API_KEY?: string;
   ITAD_API_KEY?: string;
+  TMDB_API_KEY?: string;
+  FASHION_RSS_URLS?: string;
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
 }

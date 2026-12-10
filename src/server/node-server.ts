@@ -58,6 +58,7 @@ if (fs.existsSync(CLIENT_DIR)) {
     return c.html(html, 200, { 'Cache-Control': 'no-cache' });
   };
 
+  rootApp.get('/', serveHtmlFile(indexHtmlPath));
   rootApp.get('/classic', serveHtmlFile(classicHtmlPath));
   rootApp.get('/classic/', serveHtmlFile(classicHtmlPath));
   rootApp.get('/hub', serveHtmlFile(indexHtmlPath));

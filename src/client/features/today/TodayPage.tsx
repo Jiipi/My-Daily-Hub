@@ -1,4 +1,4 @@
-import React, { startTransition, useEffect, useMemo, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import NumberFlow from '@number-flow/react';
@@ -35,10 +35,12 @@ import { usePreferences } from '@/features/preferences/queries';
 import { MitBlock } from '@/features/tasks/MitBlock';
 import { useProjects, useTasks, useUpdateTask } from '@/features/tasks/queries';
 import {
+  getLastKnownTrackerUpdatedAt,
   readClassicLocalStorageSnapshot,
   usePutTrackerDoc,
   useTrackerDocs
 } from '@/features/tracker/queries';
+import { TrackerLoadGuard } from '@/features/tracker/TrackerLoadGuard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -48,6 +50,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
 import {
   appsOnDay,
@@ -66,6 +69,7 @@ import {
   isInPlan,
   isLateNight,
   langOfDay,
+  parseThousandVndInput,
   streamLengthHours,
   weekOfPlanDay
 } from '../../../shared/roadmap/logic';
@@ -78,8 +82,8 @@ export function TodayPage() {
   const queryClient = useQueryClient();
   const outlet = useOutletContext<{ openQuickCapture?: (tab?: QuickCaptureTab) => void } | null>();
 
+  const todayVn = useTodayVn();
   const vnNow = getVnDateParts();
-  const todayVn = vnNow.dateVn;
   const paramDate = searchParams.get('date');
   const selectedDate =
     paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate) ? paramDate : todayVn;
@@ -94,11 +98,12 @@ export function TodayPage() {
   };
 
   const { preferences } = usePreferences();
-  const { state: trackerState, hasAnySqlData, isLoading: trackerLoading } = useTrackerDocs();
+  const tracker = useTrackerDocs();
+  const { state: trackerState, hasAnySqlData, isLoading: trackerLoading } = tracker;
   const putDoc = usePutTrackerDoc();
 
   const briefingQuery = useQuery({
-    queryKey: ['briefing', 'today'],
+    queryKey: ['briefing', 'today', todayVn],
     queryFn: () => api.getTodayBriefing()
   });
   const calendarQuery = useCalendarRange(selectedDate, selectedDate);
@@ -107,28 +112,117 @@ export function TodayPage() {
   const updateTask = useUpdateTask();
 
   const localImportCandidate = useMemo(() => {
-    if (trackerLoading || hasAnySqlData) return null;
+    if (trackerLoading || !tracker.isReady || hasAnySqlData) return null;
     return readClassicLocalStorageSnapshot();
-  }, [trackerLoading, hasAnySqlData]);
+  }, [trackerLoading, tracker.isReady, hasAnySqlData]);
 
   // Quick CV state
   const [qcvOpen, setQcvOpen] = useState(false);
   const [qcvCompany, setQcvCompany] = useState('');
   const [qcvTrack, setQcvTrack] = useState<'web' | 'devops' | 'data' | 'ai'>('web');
 
-  // Review inputs (local state synced with tracker day doc)
+  // Review & Money inputs (local state synced with tracker day doc, protected against clobbering)
   const dayDoc = getDayDoc(trackerState, selectedDate);
   const [r1, setR1] = useState(dayDoc.r1);
   const [r2, setR2] = useState(dayDoc.r2);
   const [r3, setR3] = useState(dayDoc.r3);
-  const [moneyInput, setMoneyInput] = useState(dayDoc.money ? String(dayDoc.money / 1000) : '');
+  const [moneyInput, setMoneyInput] = useState(
+    dayDoc.money ? String(Math.round(dayDoc.money / 1000)) : ''
+  );
+  const [moneyDirty, setMoneyDirty] = useState(false);
+
+  const reviewDirtyRef = useRef(false);
+  const activeReviewDateRef = useRef(selectedDate);
+  const trackerStateRef = useRef(trackerState);
+  trackerStateRef.current = trackerState;
+  const trackerReadyRef = useRef(tracker.isReady);
+  trackerReadyRef.current = tracker.isReady;
+  const pendingDraftRef = useRef<{
+    date: string;
+    patch: Partial<TrackerDayDoc>;
+  } | null>(null);
+  const autoSaveTimerRef = useRef<number | null>(null);
+
+  const flushPendingDraft = useCallback(
+    (useKeepalive = false) => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      const pending = pendingDraftRef.current;
+      if (!pending || !trackerReadyRef.current) return;
+      pendingDraftRef.current = null;
+      reviewDirtyRef.current = false;
+
+      const docId = `d-${pending.date}`;
+      const merged: TrackerDayDoc = {
+        ...(trackerStateRef.current.days[pending.date] ?? {}),
+        ...pending.patch
+      };
+
+      if (useKeepalive) {
+        const baseTs = getLastKnownTrackerUpdatedAt(docId);
+        void fetch(`/api/tracker/docs/${encodeURIComponent(docId)}`, {
+          method: 'PUT',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Base-Updated-At': baseTs ?? 'NONE'
+          },
+          body: JSON.stringify({ data: merged })
+        }).catch(() => {});
+      } else {
+        putDoc.mutate({ id: docId, data: merged });
+      }
+    },
+    [putDoc]
+  );
+
+  const scheduleDraftSave = useCallback(
+    (date: string, patch: Partial<TrackerDayDoc>) => {
+      const prev = pendingDraftRef.current;
+      pendingDraftRef.current = {
+        date,
+        patch: prev && prev.date === date ? { ...prev.patch, ...patch } : patch
+      };
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+      }
+      autoSaveTimerRef.current = window.setTimeout(() => {
+        autoSaveTimerRef.current = null;
+        flushPendingDraft(false);
+      }, 650);
+    },
+    [flushPendingDraft]
+  );
+
+  // Flush unsaved review/money draft before switching dates, closing tab, or unmounting
+  useEffect(() => {
+    const onPageHide = () => flushPendingDraft(true);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      flushPendingDraft(true);
+    };
+  }, [flushPendingDraft]);
 
   useEffect(() => {
-    setR1(dayDoc.r1);
-    setR2(dayDoc.r2);
-    setR3(dayDoc.r3);
-    setMoneyInput(dayDoc.money ? String(dayDoc.money / 1000) : '');
-  }, [selectedDate, dayDoc.r1, dayDoc.r2, dayDoc.r3, dayDoc.money]);
+    if (activeReviewDateRef.current !== selectedDate) {
+      flushPendingDraft(false);
+      activeReviewDateRef.current = selectedDate;
+      reviewDirtyRef.current = false;
+      setMoneyDirty(false);
+    }
+    if (!reviewDirtyRef.current) {
+      setR1(dayDoc.r1);
+      setR2(dayDoc.r2);
+      setR3(dayDoc.r3);
+    }
+    if (!moneyDirty) {
+      setMoneyInput(dayDoc.money ? String(Math.round(dayDoc.money / 1000)) : '');
+    }
+  }, [selectedDate, dayDoc.r1, dayDoc.r2, dayDoc.r3, dayDoc.money, flushPendingDraft, moneyDirty]);
 
   // Weekly review (Sunday)
   const [workedWell, setWorkedWell] = useState('');
@@ -146,15 +240,39 @@ export function TodayPage() {
     }
   }, [briefingQuery.data?.weeklyReview]);
 
+  const guardTrackerReady = (): boolean => {
+    if (!tracker.isReady) {
+      toast.error(
+        tracker.isLoading
+          ? 'Đang tải dữ liệu Lộ trình — vui lòng chờ 1 giây trước khi ghi.'
+          : 'Dữ liệu Lộ trình chưa tải được — đã khóa ghi đè để bảo vệ dữ liệu cũ.'
+      );
+      return false;
+    }
+    return true;
+  };
+
   const saveDayPatch = (patch: Partial<TrackerDayDoc>) => {
+    if (!guardTrackerReady()) return;
+    const pendingForDate =
+      pendingDraftRef.current?.date === selectedDate ? pendingDraftRef.current.patch : {};
+    if (pendingDraftRef.current?.date === selectedDate) {
+      pendingDraftRef.current = null;
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    }
     const next: TrackerDayDoc = {
       ...(trackerState.days[selectedDate] ?? {}),
+      ...pendingForDate,
       ...patch
     };
     putDoc.mutate({ id: `d-${selectedDate}`, data: next });
   };
 
   const handleToggleDayType = (want: 'grab' | 'free') => {
+    if (!guardTrackerReady()) return;
     const isDef = (want === 'grab') === isDefaultGrabDay(trackerState, selectedDate);
     const next: TrackerDayDoc = { ...(trackerState.days[selectedDate] ?? {}) };
     if (isDef) delete next.type;
@@ -164,6 +282,7 @@ export function TodayPage() {
   };
 
   const handleStep = (field: 'deep' | 'commit' | 'content' | 'vlong' | 'vshort', delta: number, max: number) => {
+    if (!guardTrackerReady()) return;
     const curVal = Number(dayDoc[field]) || 0;
     const nextVal = Math.max(0, Math.min(max, Math.round((curVal + delta) * 2) / 2));
     saveDayPatch({ [field]: nextVal });
@@ -171,6 +290,7 @@ export function TodayPage() {
 
   const handleSaveQuickCv = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardTrackerReady()) return;
     const co = qcvCompany.trim();
     if (!co) return;
     const nextList = [
@@ -184,10 +304,16 @@ export function TodayPage() {
         status: 'sent' as const
       }
     ];
-    putDoc.mutate({ id: 'apps', data: { list: nextList } });
-    toast.success(`Đã ghi CV ${co}`);
-    setQcvCompany('');
-    setQcvOpen(false);
+    putDoc.mutate(
+      { id: 'apps', data: { list: nextList } },
+      {
+        onSuccess: () => {
+          toast.success(`Đã ghi CV ${co}`);
+          setQcvCompany('');
+          setQcvOpen(false);
+        }
+      }
+    );
   };
 
   const showApiError = (fallback: string) => (err: unknown) => {
@@ -314,8 +440,17 @@ export function TodayPage() {
       <CloudSun className="size-5 text-status-warning" />
     );
 
+  const parsedMoneyVnd = parseThousandVndInput(moneyInput);
+
   return (
     <div className="space-y-6">
+      <TrackerLoadGuard
+        isError={tracker.isError}
+        error={tracker.error}
+        isFetching={tracker.isFetching}
+        onRetry={() => void tracker.refetch()}
+      />
+
       {/* LocalStorage Auto-Import Banner */}
       {localImportCandidate && (
         <Card className="border-accent/45 bg-accent-soft/45">
@@ -483,24 +618,28 @@ export function TodayPage() {
         </section>
       )}
 
-      {/* Main Bento Grid */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
-        {/* Column 1 (7 cols): Largest Tile — Today Timeline + MITs/Tasks + End-of-day Review */}
-        <div className="min-w-0 lg:col-span-7 space-y-4">
-          <TodayTimelineCard
-            dateVn={selectedDate}
-            items={calendarQuery.data?.items ?? []}
-            loading={calendarQuery.isLoading}
-            trackerState={trackerState}
-            showTemplateSchedule={preferences.showTemplateSchedule}
-            onAddEvent={() => outlet?.openQuickCapture?.('event')}
-          />
+      {/* Main Bento Grid: mobile orders actionable cards first via display:contents; desktop uses 7:5 columns */}
+      <section className="flex flex-col gap-4 lg:grid lg:grid-cols-12 lg:items-start">
+        {/* Column 1 (7 cols on desktop): Today Timeline + MITs/Tasks + End-of-day Review */}
+        <div className="contents lg:flex lg:flex-col lg:gap-4 lg:col-span-7 min-w-0">
+          <div className="order-5 lg:order-none min-w-0">
+            <TodayTimelineCard
+              dateVn={selectedDate}
+              items={calendarQuery.data?.items ?? []}
+              loading={calendarQuery.isLoading}
+              trackerState={trackerState}
+              showTemplateSchedule={preferences.showTemplateSchedule}
+              onAddEvent={() => outlet?.openQuickCapture?.('event')}
+            />
+          </div>
 
-          <MitBlock mits={mits} tasks={allTasks} activeProjects={activeProjects} />
+          <div className="order-2 lg:order-none min-w-0">
+            <MitBlock mits={mits} tasks={allTasks} activeProjects={activeProjects} />
+          </div>
 
           {/* Today's scheduled/due tasks */}
           {todayTasks.length > 0 && (
-            <Card className="min-w-0">
+            <Card className="order-3 lg:order-none min-w-0">
               <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <div>
                   <CardTitle>Việc trong ngày ({todayTasks.length})</CardTitle>
@@ -544,12 +683,12 @@ export function TodayPage() {
             </Card>
           )}
 
-          {/* Review cuối ngày (r1-r3) */}
-          <Card className="min-w-0">
+          {/* Review cuối ngày (r1-r3) — tự lưu ngầm sau 650ms khi đang gõ & khi đóng tab */}
+          <Card className="order-7 lg:order-none min-w-0">
             <CardHeader>
               <CardTitle>Review cuối ngày</CardTitle>
               <CardDescription>
-                {g ? 'Ngày Grab: viết gọn 1 dòng trước khi ngủ.' : 'Viết 1 dòng ngắn cho mỗi ô trước khi ngủ.'}
+                {g ? 'Ngày Grab: viết gọn 1 dòng trước khi ngủ (tự động lưu).' : 'Viết 1 dòng ngắn cho mỗi ô trước khi ngủ (tự động lưu).'}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -559,9 +698,18 @@ export function TodayPage() {
                   id="today-r1"
                   rows={2}
                   value={r1}
-                  onChange={(e) => setR1(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setR1(val);
+                    reviewDirtyRef.current = true;
+                    if (tracker.isReady) {
+                      scheduleDraftSave(selectedDate, { r1: val });
+                    }
+                  }}
                   onBlur={() => {
-                    if (r1 !== dayDoc.r1) saveDayPatch({ r1 });
+                    if (reviewDirtyRef.current || r1 !== dayDoc.r1) {
+                      flushPendingDraft(false);
+                    }
                   }}
                   placeholder="Ví dụ: viết xong README, gửi 2 CV"
                 />
@@ -574,9 +722,18 @@ export function TodayPage() {
                       id="today-r2"
                       rows={2}
                       value={r2}
-                      onChange={(e) => setR2(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setR2(val);
+                        reviewDirtyRef.current = true;
+                        if (tracker.isReady) {
+                          scheduleDraftSave(selectedDate, { r2: val });
+                        }
+                      }}
                       onBlur={() => {
-                        if (r2 !== dayDoc.r2) saveDayPatch({ r2 });
+                        if (reviewDirtyRef.current || r2 !== dayDoc.r2) {
+                          flushPendingDraft(false);
+                        }
                       }}
                       placeholder="Ví dụ: chưa chốt lịch phỏng vấn"
                     />
@@ -587,9 +744,18 @@ export function TodayPage() {
                       id="today-r3"
                       rows={2}
                       value={r3}
-                      onChange={(e) => setR3(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setR3(val);
+                        reviewDirtyRef.current = true;
+                        if (tracker.isReady) {
+                          scheduleDraftSave(selectedDate, { r3: val });
+                        }
+                      }}
                       onBlur={() => {
-                        if (r3 !== dayDoc.r3) saveDayPatch({ r3 });
+                        if (reviewDirtyRef.current || r3 !== dayDoc.r3) {
+                          flushPendingDraft(false);
+                        }
                       }}
                       placeholder="Ví dụ: xử lý test API đầu tiên lúc 8:30"
                     />
@@ -601,7 +767,7 @@ export function TodayPage() {
 
           {/* Rà soát tuần (Chủ nhật) */}
           {b?.isSunday && (
-            <Card className="min-w-0 border-accent/35">
+            <Card className="order-8 lg:order-none min-w-0 border-accent/35">
               <CardHeader>
                 <CardTitle>Rà soát cuối tuần ({b.isoWeekVn})</CardTitle>
                 <CardDescription>3 câu hỏi nhanh dưới 2 phút cho tuần mới</CardDescription>
@@ -662,10 +828,10 @@ export function TodayPage() {
           )}
         </div>
 
-        {/* Column 2 (5 cols): Tick trong ngày + Weather/Outfit + Content Spotlight */}
-        <div className="min-w-0 lg:col-span-5 space-y-4">
+        {/* Column 2 (5 cols on desktop): Tick trong ngày + Weather/Outfit + Content Spotlight */}
+        <div className="contents lg:flex lg:flex-col lg:gap-4 lg:col-span-5 min-w-0">
           {/* Day Status + Tick trong ngày */}
-          <Card className="min-w-0">
+          <Card className="order-1 lg:order-none min-w-0">
             <CardHeader className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle>Tick trong ngày</CardTitle>
@@ -967,7 +1133,7 @@ export function TodayPage() {
                   </label>
                 )}
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <Label htmlFor="today-money" className="text-sm font-normal text-ink">
                       Để dành hôm nay
@@ -976,21 +1142,46 @@ export function TodayPage() {
                       {funds.current ? `Dồn vào ${funds.current.name}` : 'Cả 3 quỹ đã đủ'}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Input
-                      id="today-money"
-                      inputMode="numeric"
-                      value={moneyInput}
-                      onChange={(e) => setMoneyInput(e.target.value)}
-                      onBlur={() => {
-                        const raw = Number(moneyInput.replace(/\D/g, ''));
-                        const vnd = raw >= 10_000 ? raw : raw * 1000;
-                        if (vnd !== dayDoc.money) saveDayPatch({ money: vnd });
-                      }}
-                      placeholder="450"
-                      className="w-20 h-8 text-right font-mono text-xs"
-                    />
-                    <span className="text-xs text-ink-muted">nghìn</span>
+                  <div className="flex flex-col items-end gap-0.5 shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        id="today-money"
+                        inputMode="numeric"
+                        value={moneyInput}
+                        onChange={(e) => {
+                          const nextRaw = e.target.value.replace(/[^\d.,\s]/g, '');
+                          setMoneyInput(nextRaw);
+                          setMoneyDirty(true);
+                          if (tracker.isReady) {
+                            scheduleDraftSave(selectedDate, {
+                              money: parseThousandVndInput(nextRaw)
+                            });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (!moneyDirty) return;
+                          const vnd = parseThousandVndInput(moneyInput);
+                          setMoneyDirty(false);
+                          setMoneyInput(vnd ? String(Math.round(vnd / 1000)) : '');
+                          if (pendingDraftRef.current?.date === selectedDate) {
+                            flushPendingDraft(false);
+                          } else if (vnd !== dayDoc.money) {
+                            saveDayPatch({ money: vnd });
+                          }
+                        }}
+                        placeholder="450"
+                        className="w-24 h-8 text-right font-mono text-xs tabular-nums"
+                      />
+                      <span className="text-xs text-ink-muted">nghìn</span>
+                    </div>
+                    {parsedMoneyVnd > 0 && (
+                      <span
+                        data-testid="today-money-vnd-preview"
+                        className="text-[11px] font-mono tabular-nums text-accent"
+                      >
+                        = {parsedMoneyVnd.toLocaleString('vi-VN')} đ
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -1007,7 +1198,7 @@ export function TodayPage() {
           </Card>
 
           {/* Weather & Da Nang Outfit */}
-          <Card className="min-w-0">
+          <Card className="order-4 lg:order-none min-w-0">
             <CardHeader className="flex flex-row items-start justify-between gap-2">
               <div className="min-w-0">
                 <CardTitle className="flex items-center gap-2">
@@ -1145,7 +1336,7 @@ export function TodayPage() {
           </Card>
 
           {/* Góc nội dung hôm nay */}
-          <Card className="min-w-0">
+          <Card className="order-6 lg:order-none min-w-0">
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div className="min-w-0">
                 <CardTitle className="flex items-center gap-2">

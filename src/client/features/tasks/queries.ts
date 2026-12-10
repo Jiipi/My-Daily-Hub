@@ -97,6 +97,11 @@ export function useReorderTasks() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (items: Array<{ id: string; sortOrder: number }>) => api.reorderTasks(items),
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể lưu thứ tự sắp xếp việc');
+      }
+    },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
     }
@@ -151,6 +156,11 @@ export function useDeleteProject() {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       toast.success('Đã xóa dự án');
+    },
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể xóa dự án');
+      }
     }
   });
 }
@@ -181,6 +191,11 @@ export function useToggleMit() {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+    },
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái MIT');
+      }
     }
   });
 }
@@ -192,6 +207,11 @@ export function useDeleteMit() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    },
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể xóa MIT');
+      }
     }
   });
 }

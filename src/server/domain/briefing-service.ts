@@ -21,6 +21,9 @@ import { classifyDaNangClimate, filterAndBuildOutfits } from './danang-outfit';
 import { loadCoolingVaultSummary, loadMaintenanceAssets } from './cooling-maintenance';
 import { loadGameWatchlist, refreshGameDealsVnd } from './game-radar';
 import { syncYoutubeRssSignals } from './content-engine';
+import { loadActiveLearnedRulesByDomain, runWeeklyRuleDistillation } from './memory-engine';
+import { purgeExpiredMediaLookupCache } from './entertainment-backlog';
+import { loadOrRefreshWeeklyFashionDigest } from './wardrobe-intelligence';
 import { buildSanitizedBriefingPrompt } from '../privacy/airlock';
 import { generateSanitizedBriefingLine } from '../ai/client';
 
@@ -470,6 +473,8 @@ export async function buildTodayBriefing(
     }
   }
 
+  const learnedOutfitRules = await loadActiveLearnedRulesByDomain(db, ['outfit'], 6);
+
   const { outfitPicks, hardFilterRulesApplied } = filterAndBuildOutfits({
     allItems: wardrobeItems,
     todayVn: dateVn,
@@ -478,7 +483,8 @@ export async function buildTodayBriefing(
     dna,
     calendarEvents,
     negativeItemIds,
-    wornTodayItemIds
+    wornTodayItemIds,
+    learnedOutfitRules: learnedOutfitRules.map((r) => r.ruleText)
   });
 
   const mits: DailyMit[] = mitRows.results.map((m) => ({
@@ -560,7 +566,12 @@ export async function buildTodayBriefing(
     let aiHeadline: string | null = null;
     if (env.GEMINI_API_KEY?.trim()) {
       const learnedRows = await db
-        .prepare(`SELECT rule_text FROM learned_rules WHERE active = 1 ORDER BY weight DESC LIMIT 12`)
+        .prepare(
+          `SELECT rule_text FROM learned_rules
+           WHERE active = 1
+           ORDER BY pinned_by_user DESC, weight DESC, updated_at DESC
+           LIMIT 12`
+        )
         .all<{ rule_text: string }>();
 
       const safePrompt = buildSanitizedBriefingPrompt({
@@ -731,26 +742,57 @@ export async function runMorningCronPipeline(env: Env): Promise<TodayBriefingRes
 export async function runNightlyMaintenanceJob(env: Env): Promise<void> {
   const start = Date.now();
   const nowIso = new Date(start).toISOString();
-  try {
-    await env.DB.batch([
+  const { dayOfWeek } = getVnDateParts();
+  const errors: string[] = [];
+
+  const runIsolated = async (label: string, fn: () => Promise<unknown>): Promise<void> => {
+    try {
+      await fn();
+    } catch (err) {
+      errors.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  await runIsolated('session_cleanup', () =>
+    env.DB.batch([
       env.DB.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).bind(nowIso),
       env.DB.prepare(`DELETE FROM auth_rate_limits WHERE window_expires_at <= ?`).bind(nowIso)
-    ]);
-    await syncYoutubeRssSignals(env);
-    await env.DB.prepare(
-      `INSERT OR REPLACE INTO system_job_runs
-       (job_name, last_run_at, last_ok_at, last_status, duration_ms, error_msg)
-       VALUES ('nightly_maintenance_cron', ?, ?, 'ok', ?, NULL)`
-    )
-      .bind(nowIso, nowIso, Date.now() - start)
-      .run();
-  } catch (err) {
-    await env.DB.prepare(
-      `INSERT OR REPLACE INTO system_job_runs
-       (job_name, last_run_at, last_ok_at, last_status, duration_ms, error_msg)
-       VALUES ('nightly_maintenance_cron', ?, NULL, 'error', ?, ?)`
-    )
-      .bind(nowIso, Date.now() - start, err instanceof Error ? err.message : String(err))
-      .run();
+    ])
+  );
+
+  await runIsolated('media_cache_cleanup', () => purgeExpiredMediaLookupCache(env.DB));
+  await runIsolated('youtube_rss_sync', () => syncYoutubeRssSignals(env));
+
+  // Điểm tin thời trang cuối tuần (Thứ 7 / Chủ Nhật) ánh xạ thẳng vào đồ sẵn có
+  if (dayOfWeek === 6 || dayOfWeek === 0) {
+    await runIsolated('fashion_weekly_digest', () => loadOrRefreshWeeklyFashionDigest(env, true));
   }
+
+  // Chưng cất Tầng 3 Bộ nhớ AI + phân rã 90 ngày định kỳ Chủ Nhật
+  if (dayOfWeek === 0) {
+    await runIsolated('weekly_memory_distillation', async () => {
+      const dna = await loadProfileDna(env.DB);
+      await runWeeklyRuleDistillation(env, { fastModel: dna.aiModels.fastModel });
+    });
+  }
+
+  const lastStatus = errors.length === 0 ? 'ok' : 'partial_error';
+  const errorMsg = errors.length === 0 ? null : errors.join(' | ').slice(0, 600);
+
+  await env.DB.prepare(
+    `INSERT INTO system_job_runs
+     (job_name, last_run_at, last_ok_at, last_status, duration_ms, error_msg)
+     VALUES ('nightly_maintenance_cron', ?, ?, ?, ?, ?)
+     ON CONFLICT(job_name) DO UPDATE SET
+       last_run_at = excluded.last_run_at,
+       last_ok_at = CASE
+         WHEN excluded.last_status = 'ok' THEN excluded.last_ok_at
+         ELSE system_job_runs.last_ok_at
+       END,
+       last_status = excluded.last_status,
+       duration_ms = excluded.duration_ms,
+       error_msg = excluded.error_msg`
+  )
+    .bind(nowIso, errors.length === 0 ? nowIso : null, lastStatus, Date.now() - start, errorMsg)
+    .run();
 }

@@ -1,6 +1,7 @@
 import { lazy, useEffect, useRef } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'sonner';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { useAuth } from './providers/AuthProvider';
 import { useTheme } from './providers/ThemeProvider';
 import { AppShell } from './shell/AppShell';
@@ -112,7 +113,7 @@ export function NhipApp() {
             <Route path="/wealth" element={<WealthPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/styleguide" element={<StyleguidePage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
       )}

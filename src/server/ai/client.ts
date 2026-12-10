@@ -9,6 +9,7 @@ import type { Env } from '../env';
 import type { SanitizedPrompt } from '../privacy/airlock';
 import type {
   ContentSourceType,
+  LearnedRuleDomain,
   WardrobeCategory,
   YoutubeHookAnalysis
 } from '../../shared/types';
@@ -387,5 +388,67 @@ export async function analyzeYoutubeVideoHooks(
     personalAdaptationAngle:
       'Quay lại trải nghiệm thật của chính bạn tại Đà Nẵng (chi phí thật, điều kiện thời tiết/góc làm việc thật) rồi đẩy dàn ý này sang Gemini Notebook / Google Flow.',
     usedAgenticMode: useAgentic
+  };
+}
+
+export interface DistilledRuleCandidate {
+  domain: LearnedRuleDomain;
+  ruleText: string;
+}
+
+export async function distillLearnedRulesWithAi(
+  env: Env,
+  prompt: SanitizedPrompt,
+  fallbackCandidates: ReadonlyArray<DistilledRuleCandidate>,
+  modelId: string
+): Promise<{ rules: DistilledRuleCandidate[]; usedLiveAi: boolean }> {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  const validDomains: LearnedRuleDomain[] = ['outfit', 'content', 'entertainment', 'general'];
+
+  if (apiKey) {
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const response = await ai.models.generateContent({
+        model: modelId || 'gemini-3.5-flash-lite',
+        contents: prompt.userText,
+        config: {
+          systemInstruction: prompt.systemInstruction,
+          responseMimeType: 'application/json',
+          temperature: 0.25
+        }
+      });
+
+      const raw = response.text?.trim();
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          rules?: Array<{ domain?: string; ruleText?: string }>;
+        };
+        if (Array.isArray(parsed.rules)) {
+          const cleaned: DistilledRuleCandidate[] = [];
+          for (const entry of parsed.rules.slice(0, 4)) {
+            const domain = validDomains.includes(entry.domain as LearnedRuleDomain)
+              ? (entry.domain as LearnedRuleDomain)
+              : 'general';
+            const ruleText = String(entry.ruleText ?? '').trim().slice(0, 220);
+            if (ruleText.length >= 6) {
+              cleaned.push({ domain, ruleText });
+            }
+          }
+          if (cleaned.length > 0) {
+            return { rules: cleaned, usedLiveAi: true };
+          }
+        }
+      }
+    } catch {
+      // Lùi về bộ chưng cất quy tắc cục bộ bên dưới
+    }
+  }
+
+  return {
+    rules: fallbackCandidates.slice(0, 4).map((c) => ({
+      domain: c.domain,
+      ruleText: c.ruleText.trim().slice(0, 220)
+    })),
+    usedLiveAi: false
   };
 }

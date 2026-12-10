@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { getVnDateParts } from '../../../shared/date-vn';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { parseVietnameseQuickAdd } from '../../../shared/nl-parse';
 import { useCreateTask } from './queries';
 
@@ -21,7 +21,7 @@ export function QuickAddBar({
 }: QuickAddBarProps) {
   const [text, setText] = useState('');
   const createTask = useCreateTask();
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
 
   const parsed = useMemo(() => {
     if (!text.trim()) return null;

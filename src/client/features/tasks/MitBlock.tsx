@@ -48,7 +48,8 @@ export function MitBlock({ mits, tasks, activeProjects, compact = false }: MitBl
         slot: editingSlot,
         title: title.trim(),
         projectId: projectId || null,
-        taskId: linkedTaskId || null
+        taskId: linkedTaskId || null,
+        preserveStatus: bySlot.has(editingSlot)
       },
       {
         onSuccess: () => {

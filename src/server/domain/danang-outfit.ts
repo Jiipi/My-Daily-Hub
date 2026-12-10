@@ -69,6 +69,7 @@ export function filterAndBuildOutfits(params: {
   calendarEvents: CalendarEventItem[];
   negativeItemIds?: Set<string>;
   wornTodayItemIds?: Set<string>;
+  learnedOutfitRules?: ReadonlyArray<string>;
 }): {
   outfitPicks: OutfitCandidate[];
   hardFilterRulesApplied: string[];
@@ -81,7 +82,8 @@ export function filterAndBuildOutfits(params: {
     dna,
     calendarEvents,
     negativeItemIds = new Set(),
-    wornTodayItemIds = new Set()
+    wornTodayItemIds = new Set(),
+    learnedOutfitRules = []
   } = params;
 
   const rulesApplied: string[] = [];
@@ -152,14 +154,26 @@ export function filterAndBuildOutfits(params: {
       : archetypeFormalityBase[dna.styleDna.archetype];
 
   const favoriteColorLower = dna.styleDna.favoriteColors.map((c) => c.toLowerCase().trim());
+  const learnedJoined = learnedOutfitRules.join(' ').toLowerCase();
+  const learnedPreferLight = /linen|siêu thoáng|độ ấm <= 2|tránh.*vải dày/.test(learnedJoined);
+  const learnedPreferNeutral = /trung tính|tối giản/.test(learnedJoined);
+  if (learnedOutfitRules.length > 0) {
+    rulesApplied.push(`Đang áp dụng ${learnedOutfitRules.length} quy tắc Tầng 3 đã học`);
+  }
 
-  // Chấm điểm xoay vòng tủ đồ + khớp Hồ sơ DNA cá nhân
+  // Chấm điểm xoay vòng tủ đồ + khớp Hồ sơ DNA cá nhân + Quy tắc Tầng 3
   const scoreItem = (item: WardrobeItem): number => {
     let score = 50;
     if (item.climateModes.includes(climateMode)) score += 18;
     score -= Math.abs(item.formality - targetFormality) * 6;
     if (favoriteColorLower.some((fc) => fc && item.colorPrimary.toLowerCase().includes(fc))) {
       score += 10;
+    }
+    if (learnedPreferLight && (item.warmthLevel <= 2 || item.material === 'linen')) {
+      score += 8;
+    }
+    if (learnedPreferNeutral && /đen|navy|xám|trắng|kem/i.test(item.colorPrimary)) {
+      score += 6;
     }
     if (dna.climatePrefs.heatSensitivity === 'high_sweat' && item.warmthLevel <= 2) {
       score += 8;

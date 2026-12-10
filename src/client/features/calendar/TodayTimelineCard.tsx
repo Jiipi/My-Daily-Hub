@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { getVnDateParts } from '../../../shared/date-vn';
 import { templatePlanOfDay, type TrackerState } from '../../../shared/roadmap/logic';
 import type { UnifiedCalendarItem } from '../../../shared/types';
@@ -30,11 +31,12 @@ export function TodayTimelineCard({
   onAddEvent
 }: TodayTimelineCardProps) {
   const navigate = useNavigate();
+  const todayVn = useTodayVn();
   const [nowHHmm, setNowHHmm] = useState(() => {
     const vn = getVnDateParts();
     return `${String(vn.hour).padStart(2, '0')}:${String(vn.minute).padStart(2, '0')}`;
   });
-  const isToday = dateVn === getVnDateParts().dateVn;
+  const isToday = dateVn === todayVn;
 
   useEffect(() => {
     const id = window.setInterval(() => {

@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
+import { addDaysVn } from '../../../shared/date-vn';
 import type {
   CalendarCategory,
   EventColor,
@@ -93,15 +94,18 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const isEdit = Boolean(draft?.id);
   const busy = createEvent.isPending || updateEvent.isPending || deleteEvent.isPending;
 
+  const crossesMidnight = !allDay && Boolean(startTime && endTime && endTime <= startTime);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !dateVn) return;
 
+    const endDateVn = crossesMidnight ? addDaysVn(dateVn, 1) : dateVn;
     const payload = {
       title: title.trim(),
       notes: notes.trim(),
       startAt: allDay ? `${dateVn}T00:00` : `${dateVn}T${startTime}`,
-      endAt: allDay ? `${dateVn}T23:59` : `${dateVn}T${endTime}`,
+      endAt: allDay ? `${dateVn}T23:59` : `${endDateVn}T${endTime}`,
       allDay,
       color,
       category,
@@ -179,7 +183,14 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="ev-dlg-end">Kết thúc</Label>
+                <Label htmlFor="ev-dlg-end" className="flex items-center justify-between gap-1">
+                  <span>Kết thúc</span>
+                  {crossesMidnight && (
+                    <span className="font-mono text-[10px] text-accent font-semibold">
+                      +1 ngày
+                    </span>
+                  )}
+                </Label>
                 <Input
                   id="ev-dlg-end"
                   type="time"

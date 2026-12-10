@@ -427,4 +427,134 @@ describe('Nhịp Phase 2 — Tracker Document Store (/api/tracker/*) Tests', () 
     expect(loadJson.exists).toBe(true);
     expect(loadJson.payload.days['2026-12-09'].wake).toBe(true);
   });
+
+  it('guards against unloaded/multi-device overwrites via X-Base-Updated-At (409) and strips unknown fields on import', async () => {
+    // 1. Read current updatedAtById for 'apps'
+    const docsRes = await app.request(
+      'http://localhost/api/tracker/docs',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    const docsJson = (await docsRes.json()) as TrackerDocsResponse;
+    const currentAppsTs = docsJson.updatedAtById.apps;
+    expect(typeof currentAppsTs).toBe('string');
+
+    // 2. Unloaded client sends X-Base-Updated-At: NONE when 'apps' already exists -> 409 STALE_WRITE_REJECTED
+    const unloadedWrite = await app.request(
+      'http://localhost/api/tracker/docs/apps',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookie,
+          'X-Base-Updated-At': 'NONE'
+        },
+        body: JSON.stringify({ list: [] })
+      },
+      env
+    );
+    expect(unloadedWrite.status).toBe(409);
+    const unloadedErr = (await unloadedWrite.json()) as { error: string };
+    expect(unloadedErr.error).toBe('STALE_WRITE_REJECTED');
+
+    // 3. Stale device sends outdated timestamp -> 409 CONFLICT_MODIFIED_ELSEWHERE
+    const staleDeviceWrite = await app.request(
+      'http://localhost/api/tracker/docs/apps',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookie,
+          'X-Base-Updated-At': '1999-01-01T00:00:00.000Z'
+        },
+        body: JSON.stringify({ list: [] })
+      },
+      env
+    );
+    expect(staleDeviceWrite.status).toBe(409);
+    const staleErr = (await staleDeviceWrite.json()) as { error: string };
+    expect(staleErr.error).toBe('CONFLICT_MODIFIED_ELSEWHERE');
+
+    // Verify existing CV list was NOT wiped!
+    const verifyRes = await app.request(
+      'http://localhost/api/tracker/export',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    const verifyExport = (await verifyRes.json()) as TrackerExportV2;
+    expect(verifyExport.apps.list).toHaveLength(2);
+
+    // 4. Matching X-Base-Updated-At succeeds cleanly
+    const validCasWrite = await app.request(
+      'http://localhost/api/tracker/docs/apps',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookie,
+          'X-Base-Updated-At': currentAppsTs
+        },
+        body: JSON.stringify({ list: verifyExport.apps.list })
+      },
+      env
+    );
+    expect(validCasWrite.status).toBe(200);
+
+    // 5. Import accepts extra unknown fields without rejecting the file, and reports specific field path on real type error
+    const importWithExtraFields = await app.request(
+      'http://localhost/api/tracker/import',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          app: 'lo-trinh-90-ngay',
+          version: 2,
+          legacyNote: 'extra root field',
+          days: {
+            '2026-12-12': {
+              wake: true,
+              lang: true,
+              extraUnknownField: 'should-be-stripped'
+            }
+          },
+          apps: {
+            list: [
+              {
+                id: 'app-extra',
+                co: 'FPT Da Nang',
+                role: 'SWE',
+                track: 'web',
+                date: '2026-12-12',
+                status: 'sent',
+                customTag: 'referral'
+              }
+            ],
+            extraMeta: 123
+          }
+        })
+      },
+      env
+    );
+    expect(importWithExtraFields.status).toBe(200);
+
+    const invalidFieldImport = await app.request(
+      'http://localhost/api/tracker/import',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          app: 'lo-trinh-90-ngay',
+          days: {
+            '2026-12-12': {
+              deep: -99
+            }
+          }
+        })
+      },
+      env
+    );
+    expect(invalidFieldImport.status).toBe(400);
+    const invalidFieldJson = (await invalidFieldImport.json()) as { message: string };
+    expect(invalidFieldJson.message).toContain('days.2026-12-12.deep');
+  });
 });

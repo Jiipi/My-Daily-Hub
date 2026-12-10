@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CalendarPlus,
@@ -28,7 +28,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
-import { getVnDateParts } from '../../../shared/date-vn';
+import { useTodayVn } from '@/lib/use-today-vn';
+import { addDaysVn } from '../../../shared/date-vn';
 import type { PlannerTask, ProjectDomain, TaskPriority } from '../../../shared/types';
 import { MitBlock } from './MitBlock';
 import { QuickAddBar } from './QuickAddBar';
@@ -224,10 +225,6 @@ function TaskRowInner({
               size="sm"
               className="w-full"
               onClick={() => {
-                if (schedEnd <= schedStart) {
-                  toast.error('Giờ kết thúc phải sau giờ bắt đầu.');
-                  return;
-                }
                 onSchedule(task, schedDate, schedStart, schedEnd);
                 setSchedOpen(false);
               }}
@@ -272,14 +269,38 @@ function SortableTaskRow({ index, ...rest }: SortableTaskRowProps) {
 }
 
 export function TasksPage() {
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
   const [tab, setTab] = useState<TasksTab>('today');
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
   const [showCompleted, setShowCompleted] = useState(false);
 
-  // Delayed 5s delete with Undo
+  // Delayed 5s delete with Undo + keepalive flush on tab close/unmount
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(new Set());
   const deleteTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const flushPendingDeletes = () => {
+      if (deleteTimersRef.current.size === 0) return;
+      const ids = Array.from(deleteTimersRef.current.keys());
+      for (const timerId of deleteTimersRef.current.values()) {
+        window.clearTimeout(timerId);
+      }
+      deleteTimersRef.current.clear();
+      for (const id of ids) {
+        void fetch(`/api/tasks/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          keepalive: true
+        }).catch(() => {});
+      }
+    };
+
+    window.addEventListener('pagehide', flushPendingDeletes);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingDeletes);
+      flushPendingDeletes();
+    };
+  }, []);
 
   // New project form
   const [projTitle, setProjTitle] = useState('');
@@ -401,17 +422,14 @@ export function TasksPage() {
     startHHmm: string,
     endHHmm: string
   ) => {
-    if (endHHmm <= startHHmm) {
-      toast.error('Giờ kết thúc phải sau giờ bắt đầu.');
-      return;
-    }
+    const endDateVn = endHHmm <= startHHmm ? addDaysVn(dateVn, 1) : dateVn;
     updateTask.mutate(
       {
         id: task.id,
         payload: {
           dueDateVn: dateVn,
           scheduledStart: `${dateVn}T${startHHmm}`,
-          scheduledEnd: `${dateVn}T${endHHmm}`
+          scheduledEnd: `${endDateVn}T${endHHmm}`
         }
       },
       {

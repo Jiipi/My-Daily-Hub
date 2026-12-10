@@ -10,6 +10,7 @@ import type {
   ContentSourceType,
   DaNangClimateMode,
   FormalityLevel,
+  LearnedRuleDomain,
   LocationMode,
   ProfileDna,
   WeatherSnapshot
@@ -162,14 +163,24 @@ export function buildSanitizedContentBridgePrompt(input: {
   sourceSummary: string;
   dna: ProfileDna;
   selectedPillar: string;
+  learnedRules?: ReadonlyArray<string>;
 }): SanitizedPrompt {
   const safeSummary = scrubSensitiveText(input.sourceSummary).slice(0, 260);
   const safePillar = scrubSensitiveText(input.selectedPillar).slice(0, 100);
   const safeTone = scrubSensitiveText(input.dna.contentDna.tone).slice(0, 140);
+  const safeRules = (input.learnedRules ?? [])
+    .slice(0, 8)
+    .map((r) => scrubSensitiveText(r).slice(0, 160))
+    .filter(Boolean);
+
+  const rulesBlock =
+    safeRules.length > 0
+      ? ` Quy tắc cá nhân đã học từ lịch sử kênh (bắt buộc tôn trọng): ${safeRules.join(' ; ')}.`
+      : '';
 
   return createBrandedPrompt(
     'Bạn là cố vấn nội dung cá nhân theo triết lý "Document, Don’t Create" (ghi lại trải nghiệm thật, tuyệt đối tránh giọng văn AI sáo rỗng). Chỉ trả về JSON hợp lệ.',
-    `Từ chất liệu đời sống thật (${input.sourceType}): "${safeSummary}". Nền tảng chính: ${input.dna.contentDna.mainPlatform}. Trụ cột: "${safePillar}". Giọng điệu: "${safeTone}". Hãy trả về JSON gồm: hooks3s (mảng đúng 3 câu mở bài 3 giây đầu đánh thẳng vào sự tò mò/đồng cảm thật) và outline3Points (mảng đúng 3 ý triển khai ngắn gọn để đẩy sang Gemini Notebook / Google Flow).`
+    `Từ chất liệu đời sống thật (${input.sourceType}): "${safeSummary}". Nền tảng chính: ${input.dna.contentDna.mainPlatform}. Trụ cột: "${safePillar}". Giọng điệu: "${safeTone}".${rulesBlock} Hãy trả về JSON gồm: hooks3s (mảng đúng 3 câu mở bài 3 giây đầu đánh thẳng vào sự tò mò/đồng cảm thật) và outline3Points (mảng đúng 3 ý triển khai ngắn gọn để đẩy sang Gemini Notebook / Google Flow).`
   );
 }
 
@@ -183,5 +194,49 @@ export function buildSanitizedYoutubeHookPrompt(input: {
   return createBrandedPrompt(
     'Bạn là chuyên gia mổ xẻ cấu trúc giữ chân khán giả (Hook & Retention) trên YouTube. Chỉ trả về JSON hợp lệ bằng tiếng Việt.',
     `Phân tích video công khai "${safeTitle}" và đối chiếu với 3 trụ cột kênh cá nhân (${safePillars.join(' | ')}). Trả về JSON gồm: openingHook3s (cách video mở bài trong 3-5 giây đầu), retentionStructure (mảng 3 nhịp chuyển giữ chân người xem), audiencePainExtracted (nỗi đau/câu hỏi cốt lõi của khán giả), personalAdaptationAngle (1 góc nhìn đời thật tại Đà Nẵng để làm lại theo chất riêng).`
+  );
+}
+
+export function buildSanitizedRuleDistillationPrompt(input: {
+  feedbackSummary: ReadonlyArray<{
+    domain: string;
+    vote: number;
+    reasonTag: string | null;
+    count: number;
+    sampleNote?: string;
+  }>;
+  retroLessons: ReadonlyArray<{
+    platform: string;
+    ctrPct: number;
+    retention30sPct: number;
+    lessonLearned: string;
+  }>;
+  existingActiveRules: ReadonlyArray<{ domain: LearnedRuleDomain; ruleText: string }>;
+}): SanitizedPrompt {
+  const safeFeedback = input.feedbackSummary.slice(0, 20).map((f) => ({
+    domain: f.domain,
+    vote: f.vote,
+    reasonTag: f.reasonTag,
+    count: f.count,
+    sampleNote: f.sampleNote ? scrubSensitiveText(f.sampleNote).slice(0, 100) : undefined
+  }));
+  const safeRetros = input.retroLessons.slice(0, 8).map((r) => ({
+    platform: r.platform,
+    ctrPct: Math.round(r.ctrPct * 10) / 10,
+    retention30sPct: Math.round(r.retention30sPct * 10) / 10,
+    lesson: scrubSensitiveText(r.lessonLearned).slice(0, 140)
+  }));
+  const safeExisting = input.existingActiveRules.slice(0, 20).map((r) => ({
+    domain: r.domain,
+    rule: scrubSensitiveText(r.ruleText).slice(0, 160)
+  }));
+
+  return createBrandedPrompt(
+    'Bạn là bộ chưng cất bộ nhớ cá nhân hóa Tầng 3. Nhiệm vụ: rút ra tối đa 4 quy tắc hành vi ngắn gọn (<= 160 ký tự/quy tắc), không trùng với quy tắc hiện có, viết bằng tiếng Việt thực dụng. Chỉ trả về JSON hợp lệ.',
+    `Hãy chưng cất các tín hiệu phản hồi & bài học 48h sau đây thành JSON {"rules":[{"domain":"outfit|content|entertainment|general","ruleText":"..."}]} (tối đa 4 quy tắc mới chất lượng cao nhất):\n${JSON.stringify({
+      feedback: safeFeedback,
+      retroLessons: safeRetros,
+      existingRules: safeExisting
+    })}`
   );
 }

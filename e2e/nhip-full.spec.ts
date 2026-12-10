@@ -247,6 +247,39 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       .first();
     await expect(reloadedBlock).toBeVisible({ timeout: 8000 });
     await expect(reloadedBlock).toContainText('11:00–12:30');
+
+    // Regression: Midnight-crossing event 23:30 -> 00:30 must NOT shrink to 15m or reset to 23:59 when clicking resize handle
+    const slot2330 = page.getByTestId(`cal-slot-${todayVn}-23:30`);
+    await slot2330.scrollIntoViewIfNeeded();
+    await slot2330.click();
+    await expect(page.getByRole('heading', { name: 'Tạo sự kiện mới' })).toBeVisible();
+    await page.getByLabel('Tiêu đề').fill('Stream qua nửa đêm');
+    await page.getByRole('button', { name: 'Tạo sự kiện' }).click();
+
+    const overnightBlock = page
+      .locator('[data-testid^="cal-event-"]')
+      .filter({ hasText: 'Stream qua nửa đêm' })
+      .first();
+    await expect(overnightBlock).toBeVisible({ timeout: 8000 });
+    await expect(overnightBlock).toContainText('23:30–00:30 (+1)');
+
+    // Click resize handle WITHOUT moving -> end time must stay 00:30 (+1), NOT become 23:59!
+    const overnightTestId = await overnightBlock.getAttribute('data-testid');
+    const overnightId = overnightTestId!.replace('cal-event-', '');
+    const overnightResize = page.getByTestId(`cal-resize-${overnightId}`);
+    await overnightResize.scrollIntoViewIfNeeded();
+    const ovBox = await overnightResize.boundingBox();
+    expect(ovBox).not.toBeNull();
+    await page.mouse.move(ovBox!.x + ovBox!.width / 2, ovBox!.y + ovBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    await expect(overnightBlock).toContainText('23:30–00:30 (+1)');
+
+    // Drag-move overnight event to 22:00 -> must preserve full 60-min duration (22:00–23:00), NOT shrink to 15m!
+    const slot2200 = page.getByTestId(`cal-slot-${todayVn}-22:00`);
+    await pointerDrag(page, overnightBlock, slot2200, 10);
+    await expect(overnightBlock).toContainText('22:00–23:00', { timeout: 8000 });
   });
 
   test('3. NL quick-add, MIT <-> Task bidirectional sync, and drag unscheduled task into calendar', async ({
@@ -351,15 +384,15 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       .first();
     await expect(draggableTask).toBeVisible({ timeout: 8000 });
 
-    const slot14 = page.getByTestId(`cal-slot-${todayVn}-14:00`);
-    await pointerDrag(page, draggableTask, slot14);
+    const slot16 = page.getByTestId(`cal-slot-${todayVn}-16:00`);
+    await pointerDrag(page, draggableTask, slot16);
 
     const scheduledTaskBlock = page
       .locator('[data-testid^="cal-event-"]')
       .filter({ hasText: 'Viết tài liệu API' })
       .first();
     await expect(scheduledTaskBlock).toBeVisible({ timeout: 8000 });
-    await expect(scheduledTaskBlock).toContainText('14:00–15:00');
+    await expect(scheduledTaskBlock).toContainText('16:00–17:00');
 
     // Reload and verify scheduled task remains on grid
     await page.reload();
@@ -471,6 +504,27 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.getByLabel('Mã PIN').fill('2026');
     await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 8000 });
+
+    // Regression: Savings input >= 10M (15000 nghìn = 15.000.000 đ) survives focus + blur without dividing by 1000
+    await page.goto('/');
+    const moneyInput = page.locator('#today-money');
+    await expect(moneyInput).toBeVisible({ timeout: 8000 });
+    await moneyInput.fill('15000');
+    await expect(page.getByTestId('today-money-vnd-preview')).toContainText('15.000.000 đ');
+    await moneyInput.blur();
+    await page.waitForTimeout(300);
+    // Focus and blur again without typing -> must still be 15000 (15.000.000 đ), NOT 15!
+    await moneyInput.focus();
+    await moneyInput.blur();
+    await page.waitForTimeout(300);
+    await expect(moneyInput).toHaveValue('15000');
+    await expect(page.getByTestId('today-money-vnd-preview')).toContainText('15.000.000 đ');
+
+    // Regression: Unknown route renders dedicated 404 page
+    await page.goto('/duong-dan-khong-ton-tai-404');
+    await expect(page.getByText(/404 · Không tìm thấy trang/i)).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: /Về trang Hôm nay/i }).click();
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test('6. All 11 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({

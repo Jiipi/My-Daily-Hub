@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, ChevronDown, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { usePutTrackerDoc, useTrackerDocs } from '@/features/tracker/queries';
-import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
+import { addDaysVn } from '../../../shared/date-vn';
 import {
   ROADMAP_PHASES,
   ROADMAP_STAGE_GOALS,
@@ -44,7 +46,7 @@ function tagToneClass(tag: string): string {
 }
 
 export function GoalsPage() {
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
 
@@ -88,6 +90,10 @@ export function GoalsPage() {
   };
 
   const handleToggleRoadTask = (taskId: string, checked: boolean) => {
+    if (!tracker.isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — đã chặn tick để bảo vệ tiến độ cũ.');
+      return;
+    }
     const nextDone: Record<string, boolean> = { ...state.road.done };
     if (checked) {
       nextDone[taskId] = true;
@@ -201,7 +207,7 @@ export function GoalsPage() {
 
           {/* SECTION 2: 3 Quỹ tiết kiệm */}
           <section aria-labelledby="goals-funds-heading">
-            <FundsSection state={state} />
+            <FundsSection state={state} isReady={tracker.isReady} />
           </section>
 
           {/* SECTION 3: Mục tiêu theo giai đoạn */}

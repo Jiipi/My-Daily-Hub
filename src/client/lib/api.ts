@@ -1,23 +1,42 @@
 import type {
+  BacklogPickResult,
   CalendarCategory,
+  ClosetGapAnalysis,
   ContentBridgeIdea,
+  ContentRetroLog,
+  ContentRetroSummary,
   ContentSourceType,
   CoolingCategory,
   CoolingVaultSummary,
+  DaNangClimateMode,
+  EntertainmentBacklogItem,
+  EntertainmentBacklogOverview,
+  EntertainmentBacklogStatus,
+  EntertainmentDurationBucket,
+  EntertainmentMediaType,
+  EntertainmentMoodTag,
   EventColor,
+  FashionWeeklyDigest,
   FormalityLevel,
   GameWatchItem,
+  GoogleTrendsVnDigest,
   Habit,
   HabitLog,
+  LearnedRule,
+  LearnedRuleDomain,
   LocationMode,
   MaintenanceAsset,
   MaintenanceCategory,
+  MediaSearchResponse,
+  MemoryDistillationResult,
+  MemoryOverview,
   PlannerEvent,
   PlannerTask,
   ProfileDna,
   ProjectDomain,
   ProjectStatus,
   ProjectWip,
+  PurchaseCheckResult,
   TaskPriority,
   TaskStatus,
   TodayBriefingResponse,
@@ -272,12 +291,16 @@ export const api = {
       totalBytes: number;
     }>('/api/tracker/docs'),
 
-  putTrackerDoc: (id: string, data: unknown) =>
-    requestJson<{ ok: boolean; id: string; updatedAt: string }>(
+  putTrackerDoc: (id: string, data: unknown, baseUpdatedAt?: string | null) =>
+    requestJson<{ ok: boolean; id: string; updatedAt: string; totalBytes?: number }>(
       `/api/tracker/docs/${encodeURIComponent(id)}`,
       {
         method: 'PUT',
-        body: JSON.stringify(data)
+        body: JSON.stringify(data),
+        headers:
+          baseUpdatedAt !== undefined
+            ? { 'X-Base-Updated-At': baseUpdatedAt ?? 'NONE' }
+            : undefined
       }
     ),
 
@@ -309,6 +332,7 @@ export const api = {
     title: string;
     projectId?: string | null;
     taskId?: string | null;
+    preserveStatus?: boolean;
   }) =>
     requestJson<{ ok: boolean; id: string }>('/api/mits', {
       method: 'POST',
@@ -561,5 +585,152 @@ export const api = {
     requestJson<{ ok: boolean; updatedAt: string }>('/api/profile-dna', {
       method: 'PUT',
       body: JSON.stringify(dna)
+    }),
+
+  // --- Phase 3: Tier-3 AI Memory ---
+  getMemoryOverview: () => requestJson<MemoryOverview>('/api/memory/rules'),
+
+  createLearnedRule: (payload: {
+    domain: LearnedRuleDomain;
+    ruleText: string;
+    pinnedByUser?: boolean;
+  }) =>
+    requestJson<{ ok: true; rule: LearnedRule }>('/api/memory/rules', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateLearnedRule: (
+    id: string,
+    payload: {
+      ruleText?: string;
+      domain?: LearnedRuleDomain;
+      pinnedByUser?: boolean;
+      active?: boolean;
+      confirmNow?: boolean;
+    }
+  ) =>
+    requestJson<{ ok: true; rule: LearnedRule }>(`/api/memory/rules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteLearnedRule: (id: string) =>
+    requestJson<{ ok: true }>(`/api/memory/rules/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  distillMemoryRules: () =>
+    requestJson<MemoryDistillationResult>('/api/memory/distill', {
+      method: 'POST'
+    }),
+
+  // --- Phase 3: Entertainment Backlog (<= 20) ---
+  getEntertainmentBacklog: () =>
+    requestJson<EntertainmentBacklogOverview>('/api/entertainment/backlog'),
+
+  seedEntertainmentBacklog: () =>
+    requestJson<{ ok: true; seeded: number; overview: EntertainmentBacklogOverview }>(
+      '/api/entertainment/backlog/seed-demo',
+      { method: 'POST' }
+    ),
+
+  addEntertainmentItem: (payload: {
+    title: string;
+    mediaType: EntertainmentMediaType;
+    durationBucket: EntertainmentDurationBucket;
+    moodTag: EntertainmentMoodTag;
+    posterUrl?: string | null;
+    externalSource?: string | null;
+    externalId?: string | null;
+    notes?: string;
+  }) =>
+    requestJson<{ ok: true; item: EntertainmentBacklogItem }>('/api/entertainment/backlog', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateEntertainmentStatus: (id: string, status: EntertainmentBacklogStatus) =>
+    requestJson<{ ok: true; item: EntertainmentBacklogItem }>(
+      `/api/entertainment/backlog/${encodeURIComponent(id)}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status })
+      }
+    ),
+
+  deleteEntertainmentItem: (id: string) =>
+    requestJson<{ ok: true }>(`/api/entertainment/backlog/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  pickEntertainmentItem: (payload: {
+    durationBucket: EntertainmentDurationBucket;
+    moodTag: EntertainmentMoodTag;
+    excludeIds?: string[];
+  }) =>
+    requestJson<BacklogPickResult>('/api/entertainment/pick', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  searchExternalMedia: (q: string, type: EntertainmentMediaType) =>
+    requestJson<MediaSearchResponse>(
+      `/api/entertainment/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`
+    ),
+
+  // --- Phase 3: Wardrobe Intelligence & Weekly Fashion Digest ---
+  getWardrobeGaps: () => requestJson<ClosetGapAnalysis>('/api/wardrobe/gaps'),
+
+  checkWardrobePurchase: (payload: {
+    name: string;
+    category: WardrobeCategory;
+    colorPrimary: string;
+    material?: string;
+    warmthLevel?: number;
+    waterSafe?: boolean;
+    hemClearance?: 'high' | 'normal' | 'floor_drag';
+    formality?: number;
+    climateModes?: DaNangClimateMode[];
+  }) =>
+    requestJson<PurchaseCheckResult>('/api/wardrobe/purchase-check', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  getFashionWeeklyDigest: () => requestJson<FashionWeeklyDigest>('/api/wardrobe/fashion-digest'),
+
+  refreshFashionWeeklyDigest: () =>
+    requestJson<FashionWeeklyDigest>('/api/wardrobe/fashion-digest/refresh', {
+      method: 'POST'
+    }),
+
+  // --- Phase 3: Google Trends VN & 48h Content Retro ---
+  getGoogleTrendsVn: () => requestJson<GoogleTrendsVnDigest>('/api/content/trends-vn'),
+
+  refreshGoogleTrendsVn: () =>
+    requestJson<GoogleTrendsVnDigest>('/api/content/trends-vn/refresh', {
+      method: 'POST'
+    }),
+
+  getContentRetroSummary: () => requestJson<ContentRetroSummary>('/api/content/retro'),
+
+  createContentRetroLog: (payload: {
+    ideaId?: string | null;
+    title: string;
+    platform: 'youtube' | 'tiktok' | 'reels';
+    ctrPct: number;
+    retention30sPct: number;
+    lessonLearned: string;
+    publishedDateVn?: string;
+  }) =>
+    requestJson<{ ok: true; log: ContentRetroLog }>('/api/content/retro', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteContentRetroLog: (id: string) =>
+    requestJson<{ ok: true }>(`/api/content/retro/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
     })
 };

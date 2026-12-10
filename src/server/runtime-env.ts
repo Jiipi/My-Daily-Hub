@@ -56,6 +56,8 @@ export function createRuntimeEnv(): { env: Env; db: HubDatabase & { close(): voi
     GAS_WEBHOOK_SECRET: process.env.GAS_WEBHOOK_SECRET,
     YOUTUBE_API_KEY: process.env.YOUTUBE_API_KEY,
     ITAD_API_KEY: process.env.ITAD_API_KEY,
+    TMDB_API_KEY: process.env.TMDB_API_KEY,
+    FASHION_RSS_URLS: process.env.FASHION_RSS_URLS,
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY
   };

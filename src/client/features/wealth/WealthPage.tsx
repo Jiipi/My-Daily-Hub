@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import NumberFlow from '@number-flow/react';
 import {
   AlertCircle,
   Clock,
+  Dices,
   Gamepad2,
   Loader2,
   PiggyBank,
@@ -16,6 +18,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CoolingVaultSection } from './CoolingVaultSection';
+import { EntertainmentBacklogSection } from './EntertainmentBacklogSection';
 import { GameRadarSection } from './GameRadarSection';
 import { MaintenanceSection } from './MaintenanceSection';
 import {
@@ -24,9 +27,10 @@ import {
   useSeedAllWealthDemo
 } from './queries';
 
-type WealthTab = 'all' | 'cooling' | 'maintenance' | 'games';
+type WealthTab = 'all' | 'cooling' | 'maintenance' | 'games' | 'entertainment';
 
 export function WealthPage() {
+  const queryClient = useQueryClient();
   const protectionQuery = useProtectionOverview();
   const gamesQuery = useGamesWatchlist();
   const seedAllMutation = useSeedAllWealthDemo();
@@ -60,6 +64,7 @@ export function WealthPage() {
   const handleRefreshAll = () => {
     void protectionQuery.refetch();
     void gamesQuery.refetch();
+    void queryClient.invalidateQueries({ queryKey: ['entertainment'] });
   };
 
   return (
@@ -74,7 +79,7 @@ export function WealthPage() {
             Ví &amp; Deal
           </h1>
           <p className="text-sm text-ink-secondary max-w-2xl">
-            Khóa làm nguội chống mua sắm cảm tính, chu kỳ bảo dưỡng ≤ 25 thiết bị và radar săn đáy giá game Steam Việt Nam.
+            Khóa làm nguội chống mua sắm cảm tính, chu kỳ bảo dưỡng ≤ 25 thiết bị, radar săn đáy giá game Steam VN và bộ chọn giải trí buổi tối (≤ 20 tựa).
           </p>
         </div>
 
@@ -278,6 +283,13 @@ export function WealthPage() {
                   ({games.length})
                 </span>
               </TabsTrigger>
+              <TabsTrigger
+                value="entertainment"
+                className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm gap-1.5"
+              >
+                <Dices className="size-3.5" aria-hidden="true" />
+                <span>Giải trí (≤20)</span>
+              </TabsTrigger>
             </TabsList>
 
             <TabsContent value="all" className="mt-0">
@@ -312,6 +324,10 @@ export function WealthPage() {
 
             <TabsContent value="games" className="mt-0">
               <GameRadarSection games={games} isLoading={gamesQuery.isLoading} />
+            </TabsContent>
+
+            <TabsContent value="entertainment" className="mt-0">
+              <EntertainmentBacklogSection />
             </TabsContent>
           </Tabs>
         </>

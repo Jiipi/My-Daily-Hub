@@ -22,12 +22,15 @@ import {
   useTheme
 } from '@/app/providers/ThemeProvider';
 import { usePreferences, useUpdatePreferences } from '@/features/preferences/queries';
+import { TrackerLoadGuard } from '@/features/tracker/TrackerLoadGuard';
+import { MemoryRulesSection } from './MemoryRulesSection';
 import {
   readClassicLocalStorageSnapshot,
   TRACKER_DOCS_KEY,
   usePutTrackerDoc,
   useTrackerDocs
 } from '@/features/tracker/queries';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -44,7 +47,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/cn';
-import { getVnDateParts } from '../../../shared/date-vn';
 import { grabSetOn } from '../../../shared/roadmap/logic';
 import {
   MONDAY_FIRST_ORDER,
@@ -84,10 +86,11 @@ export function SettingsPage() {
   const { theme, setTheme, accent, setAccent, reducedMotion, setReducedMotion } = useTheme();
   const { preferences } = usePreferences();
   const updatePrefs = useUpdatePreferences();
-  const { state: trackerState, rawDocs } = useTrackerDocs();
+  const tracker = useTrackerDocs();
+  const { state: trackerState, rawDocs, hasAnySqlData } = tracker;
   const putDoc = usePutTrackerDoc();
 
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
 
   // Profile DNA
   const dnaQuery = useQuery({
@@ -208,15 +211,26 @@ export function SettingsPage() {
 
   const handleConfirmImport = async () => {
     if (!preview) return;
+    if (!tracker.isReady) {
+      toast.error(
+        'Dữ liệu hiện tại trên máy chủ chưa tải xong hoặc đang lỗi mạng — vui lòng tải lại trước khi nhập.'
+      );
+      return;
+    }
     setImporting(true);
     try {
-      // Safety net from plan: automatically export current SQLite backup before overwriting
-      if (preview.overwriteDays > 0) {
+      // Always export a full backup whenever SQLite already holds ANY tracker doc (days, CVs, funds, Grab rules)
+      if (hasAnySqlData) {
         try {
           const current = await api.exportTrackerV2();
           downloadJsonBlob(current, `lo-trinh-90-ngay-before-import-${todayVn}.json`);
-        } catch {
-          // continue even if empty
+        } catch (backupErr) {
+          toast.error(
+            backupErr instanceof Error
+              ? `Không thể tạo bản sao lưu trước khi ghi đè (${backupErr.message}) — đã dừng nhập để bảo vệ dữ liệu cũ.`
+              : 'Không thể tạo bản sao lưu trước khi ghi đè — đã dừng nhập để bảo vệ dữ liệu cũ.'
+          );
+          return;
         }
       }
       const res = await api.importTrackerV2(preview.payload);
@@ -226,7 +240,9 @@ export function SettingsPage() {
       );
       setPreview(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Nhập dữ liệu thất bại');
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Nhập dữ liệu thất bại');
+      }
     } finally {
       setImporting(false);
     }
@@ -238,13 +254,19 @@ export function SettingsPage() {
       downloadJsonBlob(data, `lo-trinh-90-ngay-${todayVn}.json`);
       toast.success('Đã xuất tệp sao lưu JSON v2');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Xuất JSON thất bại');
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Xuất JSON thất bại');
+      }
     }
   };
 
   // Grab days schedule toggle (applies from today forward, preserving past days)
   const currentGrabDays = grabSetOn(trackerState, todayVn);
   const toggleGrabWeekday = (dow: number, checked: boolean) => {
+    if (!tracker.isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — đã chặn đổi lịch Grab để bảo vệ cài đặt quỹ.');
+      return;
+    }
     const nextDays = currentGrabDays
       .filter((x) => x !== dow)
       .concat(checked ? [dow] : [])
@@ -254,11 +276,17 @@ export function SettingsPage() {
       .concat([{ from: todayVn, days: nextDays }])
       .sort((a, b) => a.from.localeCompare(b.from));
 
-    putDoc.mutate({
-      id: 'prefs',
-      data: { ...trackerState.prefs, grab: nextRules }
-    });
-    toast.success('Đã cập nhật lịch chạy Grab áp dụng từ hôm nay');
+    putDoc.mutate(
+      {
+        id: 'prefs',
+        data: { ...trackerState.prefs, grab: nextRules }
+      },
+      {
+        onSuccess: () => {
+          toast.success('Đã cập nhật lịch chạy Grab áp dụng từ hôm nay');
+        }
+      }
+    );
   };
 
   const handleThemeChange = (next: ThemeMode) => {
@@ -286,6 +314,13 @@ export function SettingsPage() {
           Tùy biến giao diện Paper &amp; Ink, lịch Grab, Hồ sơ DNA và nhập/xuất toàn bộ dữ liệu Lộ trình 90 ngày sang SQLite.
         </p>
       </section>
+
+      <TrackerLoadGuard
+        isError={tracker.isError}
+        error={tracker.error}
+        isFetching={tracker.isFetching}
+        onRetry={() => void tracker.refetch()}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2 items-start">
         {/* 1. Appearance & Preferences */}
@@ -721,6 +756,9 @@ export function SettingsPage() {
         </div>
       </div>
 
+      {/* 5. Tier-3 AI Memory Rules (<= 20 active + 90-day decay) */}
+      <MemoryRulesSection />
+
       {/* Import Preview & Confirmation Dialog */}
       <Dialog open={Boolean(preview)} onOpenChange={(o) => !o && setPreview(null)}>
         <DialogContent className="sm:max-w-md">
@@ -753,9 +791,9 @@ export function SettingsPage() {
                   <div className="text-[11px] text-ink-muted">Hồ sơ CV</div>
                 </div>
               </div>
-              {preview.overwriteDays > 0 && (
-                <p className="text-xs text-ink-secondary bg-status-warning-soft text-status-warning-fg rounded-lg p-2.5">
-                  Hệ thống sẽ tự động tải về một bản sao dự phòng JSON trước khi ghi đè các ngày trùng.
+              {hasAnySqlData && (
+                <p className="text-xs bg-status-warning-soft text-status-warning-fg rounded-lg p-2.5">
+                  Hệ thống sẽ bắt buộc tải về một bản sao dự phòng JSON của toàn bộ dữ liệu hiện tại (ngày, CV, quỹ &amp; cài đặt) trước khi ghi đè. Nếu sao lưu lỗi, quá trình nhập sẽ tự dừng.
                 </p>
               )}
             </div>

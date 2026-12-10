@@ -56,26 +56,49 @@ function classifyTrackerDocId(id: string): DocKind | null {
   return null;
 }
 
+function summarizeValibotIssue(
+  fallbackPath: string,
+  issues: ReadonlyArray<{ message: string; path?: ReadonlyArray<{ key?: unknown }> }> | undefined
+): { pathLabel: string; detail: string } {
+  const first = issues?.[0];
+  const pathLabel =
+    first?.path?.map((p) => String(p.key ?? '')).filter(Boolean).join('.') || fallbackPath;
+  return {
+    pathLabel,
+    detail: first?.message ?? 'sai kiểu dữ liệu'
+  };
+}
+
 function validateTrackerDocPayload(
   kind: DocKind,
   body: unknown
-): { success: true; output: TrackerDocPayload } | { success: false } {
+):
+  | { success: true; output: TrackerDocPayload }
+  | { success: false; pathLabel: string; detail: string } {
   switch (kind) {
     case 'day': {
       const res = v.safeParse(TrackerDayDocSchema, body);
-      return res.success ? { success: true, output: res.output } : { success: false };
+      return res.success
+        ? { success: true, output: res.output }
+        : { success: false, ...summarizeValibotIssue(kind, res.issues) };
     }
     case 'road': {
       const res = v.safeParse(TrackerRoadDocSchema, body);
-      return res.success ? { success: true, output: res.output } : { success: false };
+      return res.success
+        ? { success: true, output: res.output }
+        : { success: false, ...summarizeValibotIssue(kind, res.issues) };
     }
     case 'apps': {
       const res = v.safeParse(TrackerAppsDocSchema, body);
-      return res.success ? { success: true, output: res.output } : { success: false };
+      return res.success
+        ? { success: true, output: res.output }
+        : { success: false, ...summarizeValibotIssue(kind, res.issues) };
     }
     case 'prefs': {
       const res = v.safeParse(TrackerPrefsDocSchema, body);
-      return res.success ? { success: true, output: res.output } : { success: false };
+      return res.success
+        ? { success: true, output: res.output }
+        : { success: false, ...summarizeValibotIssue(kind, res.issues) };
     }
   }
 }
@@ -232,10 +255,44 @@ trackerRoutes.put('/docs/:id', async (c) => {
     return c.json(
       {
         error: 'INVALID_DOC_PAYLOAD',
-        message: `Dữ liệu không khớp cấu trúc tài liệu tracker (${kind}).`
+        message: `Dữ liệu tracker không hợp lệ tại "${validated.pathLabel}": ${validated.detail}.`
       },
       400
     );
+  }
+
+  // Optimistic concurrency guard: prevents unloaded/stale tabs or concurrent devices from wiping newer data
+  const baseUpdatedAtHeader = c.req.header('x-base-updated-at')?.trim();
+  if (baseUpdatedAtHeader) {
+    const existingRow = await c.env.DB.prepare(
+      `SELECT updated_at FROM tracker_docs WHERE id = ?`
+    )
+      .bind(id)
+      .first<{ updated_at: string }>();
+
+    if (baseUpdatedAtHeader === 'NONE') {
+      if (existingRow) {
+        return c.json(
+          {
+            error: 'STALE_WRITE_REJECTED',
+            message:
+              'Máy chủ đã có dữ liệu nhưng trình duyệt chưa đồng bộ bản mới nhất. Đã chặn ghi đè để bảo vệ dữ liệu cũ.',
+            currentUpdatedAt: existingRow.updated_at
+          },
+          409
+        );
+      }
+    } else if (!existingRow || existingRow.updated_at !== baseUpdatedAtHeader) {
+      return c.json(
+        {
+          error: 'CONFLICT_MODIFIED_ELSEWHERE',
+          message:
+            'Dữ liệu vừa được cập nhật từ thiết bị hoặc tab khác. Đã tải lại bản mới nhất, vui lòng thao tác lại.',
+          currentUpdatedAt: existingRow?.updated_at ?? null
+        },
+        409
+      );
+    }
   }
 
   const serialized = JSON.stringify(validated.output);
@@ -301,10 +358,13 @@ trackerRoutes.post('/import', async (c) => {
 
   const parsed = v.safeParse(TrackerImportSchema, rawJson);
   if (!parsed.success) {
+    const firstIssue = parsed.issues[0];
+    const pathLabel =
+      firstIssue?.path?.map((p) => String(p.key ?? '')).filter(Boolean).join('.') || 'root';
     return c.json(
       {
         error: 'INVALID_IMPORT_PAYLOAD',
-        message: 'Định dạng dữ liệu Lộ trình 90 ngày v2 không hợp lệ.'
+        message: `Tệp nhập không hợp lệ tại trường "${pathLabel}": ${firstIssue?.message ?? 'sai định dạng lo-trinh-90-ngay v2'}.`
       },
       400
     );

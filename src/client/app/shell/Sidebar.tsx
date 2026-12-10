@@ -46,8 +46,9 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
         onClick={() => handleNav(item.path)}
         aria-current={isActive ? 'page' : undefined}
         aria-label={iconOnly ? item.label : undefined}
+        title={item.shortcut ? `${item.label} (Phím tắt ${item.shortcut})` : item.label}
         className={cn(
-          'w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-sm font-medium transition-colors duration-120 cursor-pointer',
+          'group w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-sm font-medium transition-colors duration-120 cursor-pointer',
           iconOnly && 'justify-center px-0',
           isActive
             ? 'bg-accent-soft text-accent-soft-fg font-semibold'
@@ -59,8 +60,11 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
           <>
             <span className="truncate flex-1 text-left">{item.label}</span>
             {item.shortcut && (
-              <kbd className="font-mono text-[11px] text-ink-muted bg-surface-2 border border-border rounded px-1.5 py-0.5 leading-none">
-                {item.shortcut}
+              <kbd
+                aria-hidden="true"
+                className="font-mono text-[10px] text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-120 leading-none select-none"
+              >
+                Phím {item.shortcut}
               </kbd>
             )}
           </>

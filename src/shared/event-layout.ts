@@ -31,6 +31,45 @@ export function snapMinutes(minutes: number, step = 15): number {
 }
 
 /**
+ * Chuyển chuỗi giờ địa phương VN `YYYY-MM-DDTHH:mm` thành tổng số phút (dựa trên trục UTC thuần)
+ * để tính chính xác thời lượng và cộng/trừ phút cho sự kiện kéo qua nửa đêm (ví dụ 23:30 -> 00:30 = 60 phút).
+ */
+export function parseVnDateTimeEpochMinutes(isoLocal: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(isoLocal);
+  if (!m) return NaN;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  return Math.floor(Date.UTC(year, month - 1, day, hour, minute) / 60_000);
+}
+
+export function computeDurationMinutesVn(
+  startAt: string,
+  endAt: string,
+  minMinutes = 15
+): number {
+  const s = parseVnDateTimeEpochMinutes(startAt);
+  const e = parseVnDateTimeEpochMinutes(endAt);
+  const diff = e - s;
+  if (!Number.isFinite(diff) || diff < minMinutes) return minMinutes;
+  return diff;
+}
+
+export function addMinutesVnDateTime(startAt: string, addMinutes: number): string {
+  const baseEpochMin = parseVnDateTimeEpochMinutes(startAt);
+  if (!Number.isFinite(baseEpochMin)) return startAt;
+  const dt = new Date((baseEpochMin + Math.round(addMinutes)) * 60_000);
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  const h = String(dt.getUTCHours()).padStart(2, '0');
+  const mi = String(dt.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${mo}-${d}T${h}:${mi}`;
+}
+
+/**
  * Thuật toán xếp cột cho các sự kiện chồng giờ (tham khảo big-calendar / calendarcn).
  * Gom thành các cụm (cluster) giao nhau, phân làn trái→phải và chia đều chiều rộng trong từng cụm.
  */

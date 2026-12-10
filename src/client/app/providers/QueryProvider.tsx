@@ -30,8 +30,9 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
         }),
         defaultOptions: {
           queries: {
-            staleTime: 30_000,
-            refetchOnWindowFocus: false,
+            staleTime: 15_000,
+            refetchOnWindowFocus: true,
+            refetchOnReconnect: true,
             retry: (failureCount, error) => {
               if (isUnauthorizedError(error)) return false;
               return failureCount < 1;

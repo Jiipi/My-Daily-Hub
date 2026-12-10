@@ -499,3 +499,196 @@ export interface TrackerImportResult {
   overwrittenDays: number;
   appCount: number;
 }
+
+// --- Phase 3: Tier-3 AI Memory, Entertainment Backlog, Wardrobe Intelligence, Google Trends VN & 48h Retro ---
+
+export type LearnedRuleDomain = 'outfit' | 'content' | 'entertainment' | 'general';
+
+export interface LearnedRule {
+  id: string;
+  domain: LearnedRuleDomain;
+  ruleText: string;
+  weight: number;
+  pinnedByUser: boolean;
+  active: boolean;
+  lastConfirmedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  daysSinceConfirmed: number;
+  isDecayCandidate: boolean;
+}
+
+export interface MemoryOverview {
+  rules: LearnedRule[];
+  activeCount: number;
+  maxActiveRules: 20;
+  undistilledFeedbackCount: number;
+  decayCandidatesCount: number;
+  lastDistilledAt: string | null;
+}
+
+export interface MemoryDistillationResult {
+  ok: true;
+  distilledFeedbackCount: number;
+  addedRulesCount: number;
+  decayedRulesCount: number;
+  usedLiveAi: boolean;
+  overview: MemoryOverview;
+}
+
+export type EntertainmentMediaType = 'movie' | 'anime' | 'game';
+export type EntertainmentDurationBucket = '30m' | '60m' | '2h_plus';
+export type EntertainmentMoodTag = 'chill' | 'engaging';
+export type EntertainmentBacklogStatus = 'queued' | 'completed' | 'dropped';
+
+export interface EntertainmentBacklogItem {
+  id: string;
+  title: string;
+  mediaType: EntertainmentMediaType;
+  durationBucket: EntertainmentDurationBucket;
+  moodTag: EntertainmentMoodTag;
+  posterUrl: string | null;
+  externalSource: string | null;
+  externalId: string | null;
+  notes: string;
+  status: EntertainmentBacklogStatus;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface EntertainmentBacklogOverview {
+  items: EntertainmentBacklogItem[];
+  queuedCount: number;
+  completedCount: number;
+  maxQueued: 20;
+}
+
+export interface BacklogPickResult {
+  item: EntertainmentBacklogItem | null;
+  matchQuality: 'exact' | 'close_fallback' | 'empty';
+  reason: string;
+  remainingMatches: number;
+}
+
+export interface MediaSearchCandidate {
+  externalSource: 'anilist' | 'tmdb' | 'local_simulation';
+  externalId: string;
+  title: string;
+  mediaType: EntertainmentMediaType;
+  suggestedDuration: EntertainmentDurationBucket;
+  suggestedMood: EntertainmentMoodTag;
+  posterUrl: string | null;
+  subtitle: string;
+}
+
+export interface MediaSearchResponse {
+  results: MediaSearchCandidate[];
+  source: 'anilist' | 'tmdb' | 'cache' | 'local_simulation';
+  attribution: string | null;
+}
+
+export interface ClimateCoverageStat {
+  mode: DaNangClimateMode;
+  label: string;
+  tops: number;
+  bottoms: number;
+  outerwear: number;
+  shoes: number;
+  waterSafeCount: number;
+  estimatedOutfitCombos: number;
+  status: 'solid' | 'thin' | 'missing';
+}
+
+export interface UnwornWardrobeHint {
+  id: string;
+  name: string;
+  category: WardrobeCategory;
+  colorPrimary: string;
+  wearCount: number;
+  lastWornDateVn: string | null;
+  daysUnworn: number | null;
+}
+
+export interface ClosetGapAnalysis {
+  totalActiveItems: number;
+  coverageByClimate: ClimateCoverageStat[];
+  unwornItems: UnwornWardrobeHint[];
+  gapWarnings: string[];
+}
+
+export interface PurchaseCheckResult {
+  duplicateRisk: 'high' | 'medium' | 'low';
+  similarOwnedItems: Array<{
+    id: string;
+    name: string;
+    colorPrimary: string;
+    material: string;
+    wearCount: number;
+  }>;
+  beforeCombos: number;
+  afterCombos: number;
+  unlockedCombosDelta: number;
+  climateModesImproved: DaNangClimateMode[];
+  recommendation: 'skip_duplicate' | 'cool_down_first' | 'fills_real_gap';
+  verdict: string;
+}
+
+export interface FashionTrendFormula {
+  id: string;
+  trendTitle: string;
+  sourceLabel: string;
+  sourceUrl: string | null;
+  danangAdaptation: string;
+  matchedClosetItems: Array<{
+    id: string;
+    name: string;
+    category: WardrobeCategory;
+    colorPrimary: string;
+  }>;
+  antiShoppingTip: string;
+}
+
+export interface FashionWeeklyDigest {
+  periodKey: string;
+  source: 'rss_live' | 'curated_local';
+  generatedAt: string;
+  formulas: FashionTrendFormula[];
+}
+
+export interface GoogleTrendNicheItem {
+  id: string;
+  title: string;
+  approxTraffic: string;
+  matchedPillar: string;
+  newsTitle: string | null;
+  newsUrl: string | null;
+  suggestedAngle: string;
+  publishedAt: string;
+}
+
+export interface GoogleTrendsVnDigest {
+  dateVn: string;
+  source: 'google_trends_rss' | 'local_simulation';
+  generatedAt: string;
+  trends: GoogleTrendNicheItem[];
+}
+
+export interface ContentRetroLog {
+  id: string;
+  ideaId: string | null;
+  title: string;
+  platform: 'youtube' | 'tiktok' | 'reels';
+  ctrPct: number;
+  retention30sPct: number;
+  lessonLearned: string;
+  publishedDateVn: string;
+  createdAt: string;
+}
+
+export interface ContentRetroSummary {
+  logs: ContentRetroLog[];
+  totalLogs: number;
+  avgCtrPct: number;
+  avgRetention30sPct: number;
+  bestRetentionTitle: string | null;
+}

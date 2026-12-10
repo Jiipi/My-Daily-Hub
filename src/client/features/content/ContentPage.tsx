@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { ContentBridgeSection } from './ContentBridgeSection';
+import { TrendsAndRetroSection } from './TrendsAndRetroSection';
 import { YoutubeRadarSection } from './YoutubeRadarSection';
 import { useContentOverview, useSeedContentDemo } from './queries';
 
 export function ContentPage() {
+  const queryClient = useQueryClient();
   const { channels, signals, ideas, isLoading, isError, error, refetch } = useContentOverview();
   const seedMutation = useSeedContentDemo();
 
@@ -71,7 +74,11 @@ export function ContentPage() {
             type="button"
             variant="outline"
             size="lg"
-            onClick={() => void refetch()}
+            onClick={() => {
+              void refetch();
+              void queryClient.invalidateQueries({ queryKey: ['content', 'trends-vn'] });
+              void queryClient.invalidateQueries({ queryKey: ['content', 'retro'] });
+            }}
             className="min-h-10"
           >
             <RefreshCw className="size-4" aria-hidden="true" />
@@ -103,29 +110,34 @@ export function ContentPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="min-w-0 lg:col-span-7">
-            <ContentBridgeSection
-              ideas={ideas}
-              isLoading={isLoading}
-              bridgeInput={bridgeInput}
-              onBridgeInputChange={setBridgeInput}
-              bridgeInputRef={bridgeInputRef}
-              canSeedDemo={ideas.length === 0 && signals.length === 0}
-              seedingDemo={seedMutation.isPending}
-              onSeedDemo={() => seedMutation.mutate()}
-            />
+        <>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="min-w-0 lg:col-span-7">
+              <ContentBridgeSection
+                ideas={ideas}
+                isLoading={isLoading}
+                bridgeInput={bridgeInput}
+                onBridgeInputChange={setBridgeInput}
+                bridgeInputRef={bridgeInputRef}
+                canSeedDemo={ideas.length === 0 && signals.length === 0}
+                seedingDemo={seedMutation.isPending}
+                onSeedDemo={() => seedMutation.mutate()}
+              />
+            </div>
+
+            <div className="min-w-0 lg:col-span-5">
+              <YoutubeRadarSection
+                channels={channels}
+                signals={signals}
+                isLoading={isLoading}
+                onPrefillBridge={handlePrefillBridge}
+              />
+            </div>
           </div>
 
-          <div className="min-w-0 lg:col-span-5">
-            <YoutubeRadarSection
-              channels={channels}
-              signals={signals}
-              isLoading={isLoading}
-              onPrefillBridge={handlePrefillBridge}
-            />
-          </div>
-        </div>
+          {/* Phase 3: Google Trends VN Niche Radar (<= 2) & 48h Post-Publish Retro Log */}
+          <TrendsAndRetroSection onPrefillBridge={handlePrefillBridge} />
+        </>
       )}
     </div>
   );

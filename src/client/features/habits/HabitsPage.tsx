@@ -20,8 +20,10 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { useTrackerDocs } from '@/features/tracker/queries';
-import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
+import { TrackerLoadGuard } from '@/features/tracker/TrackerLoadGuard';
+import { addDaysVn } from '../../../shared/date-vn';
 import {
   MONDAY_FIRST_ORDER,
   ROADMAP_DAYS,
@@ -78,7 +80,7 @@ function computeCustomHabitStreak(habitId: string, logKeys: Set<string>, todayVn
 
 export function HabitsPage() {
   const navigate = useNavigate();
-  const todayVn = getVnDateParts().dateVn;
+  const todayVn = useTodayVn();
   const currentPlanWeek = weekOfPlanDay(todayVn);
 
   const [selectedWeek, setSelectedWeek] = useState<number>(currentPlanWeek);
@@ -196,6 +198,13 @@ export function HabitsPage() {
 
   return (
     <div className="space-y-8">
+      <TrackerLoadGuard
+        isError={tracker.isError}
+        error={tracker.error}
+        isFetching={tracker.isFetching}
+        onRetry={() => void tracker.refetch()}
+      />
+
       {/* Page Masthead */}
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0">

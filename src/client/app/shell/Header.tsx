@@ -3,7 +3,8 @@ import { Moon, Plus, Search, Sun } from 'lucide-react';
 import { findNavByPath } from '@/app/nav-config';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Button } from '@/components/ui/button';
-import { getVnDateParts } from '../../../shared/date-vn';
+import { useTodayVn } from '@/lib/use-today-vn';
+import { dayOfWeekVn } from '../../../shared/roadmap/logic';
 
 const WEEKDAY_VN = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
@@ -16,8 +17,8 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
   const location = useLocation();
   const { resolvedTheme, toggleTheme } = useTheme();
   const activeNav = findNavByPath(location.pathname);
-  const vn = getVnDateParts();
-  const dateLabel = `${WEEKDAY_VN[vn.dayOfWeek]}, ${String(vn.day).padStart(2, '0')}/${String(vn.month).padStart(2, '0')}`;
+  const todayVn = useTodayVn();
+  const dateLabel = `${WEEKDAY_VN[dayOfWeekVn(todayVn)]}, ${todayVn.slice(8, 10)}/${todayVn.slice(5, 7)}`;
 
   return (
     <header className="sticky top-0 z-20 h-14 border-b border-border bg-bg/92 backdrop-blur-sm">

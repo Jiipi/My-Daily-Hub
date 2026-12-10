@@ -471,3 +471,11 @@ export function templatePlanOfDay(state: TrackerState, dateVn: string): Template
     { t: bed, e: '', l: 'Lên giường', hard: true, s: late ? 'Mai là ngày tự do' : 'Mai chạy Grab từ sáng sớm' }
   ];
 }
+
+export function parseThousandVndInput(raw: string): number {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return 0;
+  const thousands = Number.parseInt(digits, 10);
+  if (!Number.isFinite(thousands) || thousands <= 0) return 0;
+  return Math.min(1_000_000_000, thousands * 1000);
+}
