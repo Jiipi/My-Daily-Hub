@@ -158,13 +158,27 @@ export function getCanvasDimensions(
 ): { baseWidth: number; baseHeight: number; outputWidth: number; outputHeight: number } {
   const isVertical = platform === 'tiktok';
   if (isVertical) {
-    return resolution === '720p'
-      ? { baseWidth: 1080, baseHeight: 1920, outputWidth: 720, outputHeight: 1280 }
-      : { baseWidth: 1080, baseHeight: 1920, outputWidth: 1080, outputHeight: 1920 };
+    if (resolution === '2160p') {
+      return { baseWidth: 2160, baseHeight: 3840, outputWidth: 2160, outputHeight: 3840 };
+    }
+    if (resolution === '1440p') {
+      return { baseWidth: 1440, baseHeight: 2560, outputWidth: 1440, outputHeight: 2560 };
+    }
+    if (resolution === '720p') {
+      return { baseWidth: 1080, baseHeight: 1920, outputWidth: 720, outputHeight: 1280 };
+    }
+    return { baseWidth: 1080, baseHeight: 1920, outputWidth: 1080, outputHeight: 1920 };
   }
-  return resolution === '720p'
-    ? { baseWidth: 1920, baseHeight: 1080, outputWidth: 1280, outputHeight: 720 }
-    : { baseWidth: 1920, baseHeight: 1080, outputWidth: 1920, outputHeight: 1080 };
+  if (resolution === '2160p') {
+    return { baseWidth: 3840, baseHeight: 2160, outputWidth: 3840, outputHeight: 2160 };
+  }
+  if (resolution === '1440p') {
+    return { baseWidth: 2560, baseHeight: 1440, outputWidth: 2560, outputHeight: 1440 };
+  }
+  if (resolution === '720p') {
+    return { baseWidth: 1920, baseHeight: 1080, outputWidth: 1280, outputHeight: 720 };
+  }
+  return { baseWidth: 1920, baseHeight: 1080, outputWidth: 1920, outputHeight: 1080 };
 }
 
 export function recommendedBitrateFor(
@@ -173,14 +187,24 @@ export function recommendedBitrateFor(
   fps: 30 | 60
 ): number {
   if (platform === 'tiktok') {
+    if (resolution === '2160p') return fps === 60 ? 12000 : 9000;
+    if (resolution === '1440p') return fps === 60 ? 8000 : 6000;
     if (resolution === '720p') return fps === 60 ? 3500 : 2800;
     return fps === 60 ? 4500 : 3800;
   }
   if (platform === 'facebook') {
+    if (resolution === '2160p') return fps === 60 ? 12000 : 9000;
+    if (resolution === '1440p') return fps === 60 ? 9000 : 6500;
     if (resolution === '720p') return fps === 60 ? 4000 : 3000;
     return fps === 60 ? 6000 : 4500;
   }
-  // YouTube
+  // YouTube (hỗ trợ đầy đủ tới 2K 1440p60 mở khoá VP9 & 4K 2160p60)
+  if (resolution === '2160p') return fps === 60 ? 28000 : 20000;
+  if (resolution === '1440p') return fps === 60 ? 14000 : 10000;
   if (resolution === '720p') return fps === 60 ? 4500 : 3200;
   return fps === 60 ? 6500 : 5000;
+}
+
+export function minUploadMbpsFor(videoBitrateKbps: number): number {
+  return Math.max(5, Math.ceil((videoBitrateKbps / 1000) * 1.55));
 }

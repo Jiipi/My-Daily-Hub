@@ -104,7 +104,9 @@ const QUALITY_LADDER: QualityStep[] = [
   { resolution: '720p', fps: 30 }, // index 0 (nhẹ nhất)
   { resolution: '720p', fps: 60 }, // index 1 (mượt cho game, nhẹ mạng)
   { resolution: '1080p', fps: 30 }, // index 2
-  { resolution: '1080p', fps: 60 } // index 3 (tối đa)
+  { resolution: '1080p', fps: 60 }, // index 3 (Full HD mượt)
+  { resolution: '1440p', fps: 60 }, // index 4 (2K — mở khoá VP9 nét trên YouTube)
+  { resolution: '2160p', fps: 60 } // index 5 (4K Ultra HD)
 ];
 
 /**
@@ -120,6 +122,9 @@ export function recommendStreamConfig(
   const cores = Math.max(1, Math.round(probe.cpuCores || 4));
   const reasons: string[] = [];
   const warnings: string[] = [];
+  const maxDim = Math.max(probe.screenWidth || 0, probe.screenHeight || 0);
+  const isHighEndRtx = Boolean(gpu.raw && /\brtx\s*(30[7-9]0|40[6-9]0|50\d{2})\b/i.test(gpu.raw));
+  const isRtx30Plus = Boolean(gpu.raw && /\brtx\s*(3\d{3}|4\d{3}|5\d{3})\b/i.test(gpu.raw));
 
   // 1. Chọn Encoder + trần phần cứng
   let encoder: StreamEncoder = 'x264';
@@ -127,8 +132,18 @@ export function recommendStreamConfig(
 
   if (gpu.tier === 'modern_nvenc') {
     encoder = 'nvenc';
-    hwMaxIndex = 3; // 1080p60
-    reasons.push(`Card ${gpu.displayName} hỗ trợ NVENC đời mới — kéo mượt 1080p60 mà không tụt FPS game.`);
+    if (platform === 'youtube' && isHighEndRtx && maxDim >= 3840) {
+      hwMaxIndex = 5; // 4K60
+      reasons.push(`Card ${gpu.displayName} + màn 4K hỗ trợ NVENC mượt tới 4K 2160p60.`);
+    } else if (platform === 'youtube' && isRtx30Plus && maxDim >= 2560) {
+      hwMaxIndex = 4; // 2K 1440p60
+      reasons.push(
+        `Card ${gpu.displayName} + màn 2K — kéo mượt 1440p60 giúp YouTube bật VP9 sắc nét hơn hẳn 1080p.`
+      );
+    } else {
+      hwMaxIndex = 3; // 1080p60
+      reasons.push(`Card ${gpu.displayName} hỗ trợ NVENC đời mới — kéo mượt 1080p60 mà không tụt FPS game.`);
+    }
   } else if (gpu.tier === 'legacy_nvenc') {
     encoder = 'nvenc';
     hwMaxIndex = 1; // 720p60 mượt hơn 1080p30 khi chơi game
@@ -161,21 +176,30 @@ export function recommendStreamConfig(
   }
 
   // Kiểm tra màn hình quá nhỏ (VD: 1366×768) cho nền tảng ngang
-  const maxDim = Math.max(probe.screenWidth || 0, probe.screenHeight || 0);
   if (platform !== 'tiktok' && maxDim > 0 && maxDim < 1600 && hwMaxIndex > 1) {
     hwMaxIndex = 1;
     reasons.push(`Màn hình máy này là ${probe.screenWidth}×${probe.screenHeight} nên xuất 720p gọn và sắc nét hơn.`);
   }
 
   // 2. Trần tốc độ mạng Upload (giữ 65% cho stream, chừa 35% cho game & Discord)
-  let netMaxIndex = 3;
-  let safeBitrateCapKbps = 20000;
+  let netMaxIndex = 5;
+  let safeBitrateCapKbps = 35000;
 
   if (typeof probe.uploadMbps === 'number' && Number.isFinite(probe.uploadMbps) && probe.uploadMbps > 0) {
     const up = probe.uploadMbps;
     safeBitrateCapKbps = Math.max(1800, Math.floor(up * 1000 * 0.65));
 
-    if (up >= 12) {
+    if (up >= 45 && platform === 'youtube') {
+      netMaxIndex = 5;
+      reasons.push(`Upload đo được ${up.toFixed(1)} Mbps — dư sức chạy tới 2K 1440p60 hoặc 4K 2160p60.`);
+    } else if (up >= 22 && platform === 'youtube') {
+      netMaxIndex = 4;
+      reasons.push(
+        hwMaxIndex >= 4
+          ? `Upload đo được ${up.toFixed(1)} Mbps — đủ kéo mượt 2K 1440p60 (14.000 kbps) không nhảy ping game.`
+          : `Upload đo được ${up.toFixed(1)} Mbps — dư sức 1080p60 (cũng có thể tự nâng lên 2K 1440p60 để YouTube bật VP9).`
+      );
+    } else if (up >= 12) {
       netMaxIndex = 3;
       reasons.push(`Upload đo được ${up.toFixed(1)} Mbps — dư sức đẩy mượt 1080p60 không nhảy ping game.`);
     } else if (up >= 8) {
@@ -197,6 +221,7 @@ export function recommendStreamConfig(
       warnings.push(`Độ trễ mạng khá cao (${Math.round(probe.pingMs)} ms) — nên kiểm tra quán có đang bị nghẽn mạng không.`);
     }
   } else {
+    netMaxIndex = 3;
     warnings.push(
       probe.uploadNote || 'Chưa đo được tốc độ mạng Upload — cấu hình đang tạm tính theo phần cứng máy.'
     );

@@ -412,5 +412,37 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
     expect(amdTikTok.resolution).toBe('1080p');
     expect(amdTikTok.fps).toBe(60);
     expect(amdTikTok.videoBitrateKbps).toBe(4500);
+
+    // 5. RTX 3060 + 2K monitor + 30 Mbps on YouTube -> 2K 1440p60 14000 kbps
+    const yt2k = recommendStreamConfig(
+      {
+        gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)',
+        cpuCores: 12,
+        ramGb: 8,
+        screenWidth: 2560,
+        screenHeight: 1440,
+        uploadMbps: 30,
+        pingMs: 16
+      },
+      'youtube'
+    );
+    expect(yt2k.encoder).toBe('nvenc');
+    expect(yt2k.resolution).toBe('1440p');
+    expect(yt2k.fps).toBe(60);
+    expect(yt2k.videoBitrateKbps).toBe(14000);
+
+    // 6. Generate 4K 2160p60 OBS config -> 3840x2160 & 28000 kbps
+    const yt4k = generateObsConfigFiles({
+      ...DEFAULT_STREAM_KIT_CONFIG,
+      activePlatform: 'youtube',
+      encoder: 'nvenc',
+      resolution: '2160p',
+      fps: 60,
+      videoBitrateKbps: 28000,
+      updatedAt: new Date().toISOString()
+    });
+    expect(yt4k.basicIni).toContain('BaseCX=3840');
+    expect(yt4k.basicIni).toContain('BaseCY=2160');
+    expect(yt4k.basicIni).toContain('VBitrate=28000');
   });
 });

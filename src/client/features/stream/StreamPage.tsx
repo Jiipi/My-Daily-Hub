@@ -37,6 +37,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { formatDdMmVn, getVnDateParts } from '../../../shared/date-vn';
 import {
   getCanvasDimensions,
+  minUploadMbpsFor,
   recommendedBitrateFor,
   STREAM_CHECKLIST_ITEMS,
   STREAM_ENCODER_META,
@@ -559,7 +560,7 @@ export function StreamPage() {
                   })}
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-3">
                   <div className="space-y-1.5">
                     <span className="text-xs font-medium text-ink-muted">Bộ mã hoá (Encoder)</span>
                     <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Chọn Encoder">
@@ -584,12 +585,14 @@ export function StreamPage() {
 
                   <div className="space-y-1.5">
                     <span className="text-xs font-medium text-ink-muted">Độ phân giải & FPS</span>
-                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Chọn độ phân giải">
+                    <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5" role="group" aria-label="Chọn độ phân giải">
                       {(
                         [
-                          { res: '1080p', fps: 60, label: '1080p60' },
+                          { res: '720p', fps: 60, label: '720p60' },
                           { res: '1080p', fps: 30, label: '1080p30' },
-                          { res: '720p', fps: 60, label: '720p60' }
+                          { res: '1080p', fps: 60, label: '1080p60' },
+                          { res: '1440p', fps: 60, label: '2K 60' },
+                          { res: '2160p', fps: 60, label: '4K 60' }
                         ] as const
                       ).map((opt) => {
                         const active = quickResolution === opt.res && quickFps === opt.fps;
@@ -622,9 +625,15 @@ export function StreamPage() {
                     <span className="text-ink-muted">·</span>
                     <span>Video {quickBitrate} kbps</span>
                     <span className="text-ink-muted">·</span>
-                    <span>Mạng cần ≥ {quickMeta.minUploadMbps} Mbps upload</span>
+                    <span>Mạng cần ≥ {minUploadMbpsFor(quickBitrate)} Mbps upload</span>
                   </div>
-                  <p>{quickMeta.note}</p>
+                  <p>
+                    {quickResolution === '1440p' || quickResolution === '2160p'
+                      ? quickPlatform === 'youtube'
+                        ? 'Xuất 2K/4K giúp YouTube mở khoá bộ mã hoá VP9 — hình game sắc nét hơn hẳn 1080p (nên dùng card RTX & mạng khoẻ).'
+                        : 'Lưu ý: Facebook và TikTok thường giới hạn luồng ở 1080p60; chọn 2K/4K có thể bị nền tảng nén xuống 1080p.'
+                      : quickMeta.note}
+                  </p>
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <Badge variant="outline" className="text-[11px]">
                       <Mic className="mr-1 size-3" aria-hidden="true" />
@@ -898,8 +907,10 @@ export function StreamPage() {
                       }}
                       className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
                     >
-                      <option value="1080p">1080p (Full HD)</option>
                       <option value="720p">720p (HD nhẹ mạng)</option>
+                      <option value="1080p">1080p (Full HD)</option>
+                      <option value="1440p">1440p (2K — mở khoá VP9 nét trên YouTube)</option>
+                      <option value="2160p">2160p (4K Ultra HD)</option>
                     </select>
                   </div>
 
@@ -929,13 +940,13 @@ export function StreamPage() {
                       id="st-vbitrate"
                       type="number"
                       min={1500}
-                      max={20000}
+                      max={35000}
                       step={100}
                       value={draft.videoBitrateKbps}
                       onChange={(e) =>
                         setDraft((prev) => ({
                           ...prev,
-                          videoBitrateKbps: Math.max(1500, Math.min(20000, Number.parseInt(e.target.value, 10) || 4500))
+                          videoBitrateKbps: Math.max(1500, Math.min(35000, Number.parseInt(e.target.value, 10) || 4500))
                         }))
                       }
                     />

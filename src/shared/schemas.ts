@@ -628,7 +628,7 @@ export const SavedLinkListNameSchema = v.object({
 export const StreamPlatformSchema = v.picklist(['youtube', 'facebook', 'tiktok']);
 export const StreamBackupPlatformSchema = v.picklist(['youtube', 'facebook', 'tiktok', 'all']);
 export const StreamEncoderSchema = v.picklist(['nvenc', 'x264']);
-export const StreamResolutionSchema = v.picklist(['1080p', '720p']);
+export const StreamResolutionSchema = v.picklist(['720p', '1080p', '1440p', '2160p']);
 export const StreamOverlayKindSchema = v.picklist(['alert', 'chat', 'donate', 'custom']);
 
 const SafeRtmpServerSchema = v.pipe(
@@ -676,7 +676,7 @@ export const StreamKitConfigSchema = v.object({
   encoder: StreamEncoderSchema,
   resolution: StreamResolutionSchema,
   fps: v.picklist([30, 60]),
-  videoBitrateKbps: v.pipe(v.number(), v.integer(), v.minValue(1500), v.maxValue(20000)),
+  videoBitrateKbps: v.pipe(v.number(), v.integer(), v.minValue(1500), v.maxValue(35000)),
   audioBitrateKbps: v.picklist([128, 160, 192]),
   customRtmpServer: v.optional(SafeRtmpServerSchema, ''),
   micFilters: v.object({

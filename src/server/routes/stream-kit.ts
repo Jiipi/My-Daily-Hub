@@ -129,7 +129,7 @@ function applyQueryOverrides(
   }
   if (query.bitrate) {
     const num = Number(query.bitrate);
-    if (Number.isInteger(num) && num >= 1500 && num <= 20000) {
+    if (Number.isInteger(num) && num >= 1500 && num <= 35000) {
       next.videoBitrateKbps = num;
     }
   } else if (p.success || res.success || query.fps) {

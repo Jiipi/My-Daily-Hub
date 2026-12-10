@@ -764,7 +764,7 @@ export interface SavedLinkList {
 export type StreamPlatform = 'youtube' | 'facebook' | 'tiktok';
 export type StreamBackupPlatform = StreamPlatform | 'all';
 export type StreamEncoder = 'nvenc' | 'x264';
-export type StreamResolution = '1080p' | '720p';
+export type StreamResolution = '720p' | '1080p' | '1440p' | '2160p';
 export type StreamOverlayKind = 'alert' | 'chat' | 'donate' | 'custom';
 
 export interface StreamOverlayItem {
