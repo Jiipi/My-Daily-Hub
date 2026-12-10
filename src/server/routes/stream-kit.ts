@@ -32,6 +32,7 @@ export const streamKitRoutes = new Hono<{ Bindings: Env }>();
 
 export const MAX_OBS_BACKUP_BYTES = 4 * 1024 * 1024; // 4 MiB (cleanly under Nginx 5m limit)
 export const MAX_OBS_BACKUPS = 10;
+export const MAX_SPEED_PROBE_BYTES = 2_500_000; // 2.5 MB hard cap for upload probe
 
 interface StreamBackupRow {
   id: string;
@@ -143,6 +144,30 @@ streamKitRoutes.get('/stream', async (c) => {
     listBackups(c.env.DB)
   ]);
   return c.json({ config, backups });
+});
+
+streamKitRoutes.get('/stream/speed-probe', (c) => {
+  return c.json(
+    { ok: true, ts: Date.now() },
+    200,
+    { 'Cache-Control': 'no-store' }
+  );
+});
+
+streamKitRoutes.post('/stream/speed-probe', async (c) => {
+  const declaredLen = Number(c.req.header('content-length') ?? '0');
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_SPEED_PROBE_BYTES) {
+    return c.json({ error: 'PROBE_TOO_LARGE' }, 413);
+  }
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength > MAX_SPEED_PROBE_BYTES) {
+    return c.json({ error: 'PROBE_TOO_LARGE' }, 413);
+  }
+  return c.json(
+    { ok: true, receivedBytes: buf.byteLength },
+    200,
+    { 'Cache-Control': 'no-store' }
+  );
 });
 
 streamKitRoutes.put('/stream/config', async (c) => {

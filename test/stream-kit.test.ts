@@ -4,6 +4,7 @@ import type { Env } from '../src/server/env';
 import { createSqliteDatabase } from '../src/server/db/sqlite-adapter';
 import { resetSchemaReadyFlagForTests } from '../src/server/db/bootstrap';
 import { DEFAULT_STREAM_KIT_CONFIG } from '../src/shared/stream-kit';
+import { parseGpuInfo, recommendStreamConfig } from '../src/shared/stream-recommend';
 import {
   buildAutoSetupBat,
   buildBackupInstallerBundleZip,
@@ -107,6 +108,7 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
     expect(setupBat).toContain('@echo off\r\n');
     expect(setupBat).toContain('###NHIP_PS1_START###');
     expect(setupBat).toContain('Find-Or-Install-Obs');
+    expect(setupBat).toContain('Win32_VideoController');
     expect(setupBat).toContain('DON-DEP-KHI-VE.bat');
 
     const cleanupBat = buildCleanupBat();
@@ -290,8 +292,112 @@ describe('Trạm Stream Tiệm Net — OBS Generator, ZIP Builder & API', () => 
     expect(delRes.status).toBe(200);
     const delJson = (await delRes.json()) as { backups: unknown[] };
     expect(delJson.backups).toHaveLength(0);
+
+    // 7. Speed probe endpoint (GET ping + POST upload + >2.5MB rejected)
+    const pingRes = await app.fetch(
+      new Request('http://localhost:8787/api/stream/speed-probe', { headers }),
+      env
+    );
+    expect(pingRes.status).toBe(200);
+    const upProbe = await app.fetch(
+      new Request('http://localhost:8787/api/stream/speed-probe', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+        body: new Uint8Array(64_000)
+      }),
+      env
+    );
+    expect(upProbe.status).toBe(200);
+    expect(((await upProbe.json()) as { receivedBytes: number }).receivedBytes).toBe(64_000);
+
+    const tooBigProbe = await app.fetch(
+      new Request('http://localhost:8787/api/stream/speed-probe', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+        body: new Uint8Array(2_600_000)
+      }),
+      env
+    );
+    expect(tooBigProbe.status).toBe(413);
     } finally {
       close();
     }
+  });
+
+  it('recommends optimal OBS config from GPU, CPU, screen and measured upload speed', () => {
+    // 1. Strong net-cafe PC (RTX 3060 + 25 Mbps) -> NVENC 1080p60 6500 kbps on YouTube
+    const rtx = recommendStreamConfig(
+      {
+        gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+        cpuCores: 12,
+        ramGb: 8,
+        screenWidth: 1920,
+        screenHeight: 1080,
+        uploadMbps: 25,
+        pingMs: 18
+      },
+      'youtube'
+    );
+    expect(rtx.gpu.displayName).toBe('NVIDIA GeForce RTX 3060');
+    expect(rtx.encoder).toBe('nvenc');
+    expect(rtx.resolution).toBe('1080p');
+    expect(rtx.fps).toBe(60);
+    expect(rtx.videoBitrateKbps).toBe(6500);
+
+    // 2. Strong PC but slow upload (6 Mbps) -> capped cleanly to 720p60 & ~3900 kbps
+    const slowNet = recommendStreamConfig(
+      {
+        gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11, D3D11)',
+        cpuCores: 16,
+        ramGb: 8,
+        screenWidth: 1920,
+        screenHeight: 1080,
+        uploadMbps: 6,
+        pingMs: 25
+      },
+      'youtube'
+    );
+    expect(slowNet.encoder).toBe('nvenc');
+    expect(slowNet.resolution).toBe('720p');
+    expect(slowNet.fps).toBe(60);
+    expect(slowNet.videoBitrateKbps).toBeLessThanOrEqual(4000);
+
+    // 3. Very old NVIDIA GTX 750 Ti -> falls back to x264 with warning
+    const oldGpu = parseGpuInfo('ANGLE (NVIDIA, NVIDIA GeForce GTX 750 Ti Direct3D11)');
+    expect(oldGpu.tier).toBe('very_old_nvidia');
+    const oldRec = recommendStreamConfig(
+      {
+        gpuRaw: 'ANGLE (NVIDIA, NVIDIA GeForce GTX 750 Ti Direct3D11)',
+        cpuCores: 4,
+        ramGb: 4,
+        screenWidth: 1920,
+        screenHeight: 1080,
+        uploadMbps: 20,
+        pingMs: 20
+      },
+      'facebook'
+    );
+    expect(oldRec.encoder).toBe('x264');
+    expect(oldRec.resolution).toBe('720p');
+    expect(oldRec.fps).toBe(30);
+    expect(oldRec.warnings.length).toBeGreaterThan(0);
+
+    // 4. AMD Radeon + 12 cores + 9 Mbps on TikTok 9:16 -> x264 1080p60 4500 kbps
+    const amdTikTok = recommendStreamConfig(
+      {
+        gpuRaw: 'ANGLE (AMD, AMD Radeon RX 6600 Direct3D11)',
+        cpuCores: 12,
+        ramGb: 8,
+        screenWidth: 1920,
+        screenHeight: 1080,
+        uploadMbps: 9,
+        pingMs: 20
+      },
+      'tiktok'
+    );
+    expect(amdTikTok.encoder).toBe('x264');
+    expect(amdTikTok.resolution).toBe('1080p');
+    expect(amdTikTok.fps).toBe(60);
+    expect(amdTikTok.videoBitrateKbps).toBe(4500);
   });
 });

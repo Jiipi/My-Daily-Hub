@@ -632,9 +632,15 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.goto('/stream');
     await expect(page.getByRole('heading', { level: 1, name: 'Stream Tiệm Net' })).toBeVisible();
 
-    // 1. Đổi nền tảng sang TikTok 9:16 → xem khung dọc 1080×1920 & kiểm tra endpoint tải script .bat
+    // 1. Tự kiểm tra cấu hình máy & mạng + đổi nền tảng sang TikTok 9:16
+    await page.getByRole('button', { name: 'Tự kiểm tra cấu hình máy' }).click();
+    await expect(page.getByText(/Đề xuất cho máy này/)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Tốc độ Upload \(đo tới máy chủ Nhịp\)/)).toBeVisible();
+    await page.getByRole('button', { name: 'Áp dụng vào Bước 1' }).click();
+
     await page.getByRole('button', { name: /TikTok 9:16/i }).click();
     await expect(page.getByText(/Khung: 1080×1920/)).toBeVisible();
+    await expect(page.getByText(/Đề xuất cho máy này \(TikTok 9:16\)/)).toBeVisible();
     const batRes = await page.request.get('/api/stream/download/setup-bat?platform=tiktok&resolution=1080p&fps=60');
     expect(batRes.status()).toBe(200);
     expect(await batRes.text()).toContain('Nhip TikTok 1080p60');
@@ -663,7 +669,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     });
     await page.getByLabel('Tên gói Backup').fill('Bộ OBS E2E Test');
     await page.getByRole('button', { name: 'Lưu gói Backup lên Nhịp' }).click();
-    await expect(page.getByText('Bộ OBS E2E Test')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole('heading', { name: 'Bộ OBS E2E Test' })).toBeVisible({ timeout: 8000 });
 
     await page.getByRole('tab', { name: 'Dựng máy nhanh' }).click();
     await expect(page.getByText('Hoặc bung gói Backup OBS cá nhân của bạn')).toBeVisible();
@@ -677,6 +683,13 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
 
     await expectNoHorizontalOverflow(page, 'stream-1440');
     await expectNoSeriousA11yIssues(page, 'stream-1440');
+
+    // Mobile 375 với bảng kết quả kiểm tra máy đang mở: không tràn ngang, Axe AA
+    await page.getByRole('tab', { name: 'Dựng máy nhanh' }).click();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByText(/Đề xuất cho máy này/)).toBeVisible();
+    await expectNoHorizontalOverflow(page, 'stream-probe-375');
+    await expectNoSeriousA11yIssues(page, 'stream-probe-375');
   });
 
   test('6. All 11 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({

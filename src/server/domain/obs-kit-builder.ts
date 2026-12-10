@@ -615,6 +615,21 @@ Write-B64 (Join-Path $profileDir 'streamEncoder.json') '${b64Encoder}'
 Write-B64 (Join-Path $profileDir 'service.json') '${b64Service}'
 Write-B64 (Join-Path $scenesDir '${files.collectionSlug}.json') '${b64Scene}'
 
+# Lop bao ve kep: neu goi chon NVENC nhung may tiem net khong co card NVIDIA -> tu lui ve x264 tranh loi NVENC
+try {
+  $basicPath = Join-Path $profileDir 'basic.ini'
+  $iniText = Get-Content -LiteralPath $basicPath -Raw -Encoding UTF8
+  if ($iniText -match 'StreamEncoder=nvenc') {
+    $gpus = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop | Select-Object -ExpandProperty Name)
+    $hasNvidia = ($gpus | Where-Object { $_ -match 'NVIDIA' }).Count -gt 0
+    if ($gpus.Count -gt 0 -and -not $hasNvidia) {
+      $iniText = $iniText -replace 'StreamEncoder=nvenc', 'StreamEncoder=x264' -replace 'Encoder=obs_nvenc_h264_tex', 'Encoder=obs_x264'
+      [IO.File]::WriteAllText($basicPath, $iniText, [Text.UTF8Encoding]::new($false))
+      Write-Host '[!] May khong co card NVIDIA -> da tu chuyen Encoder sang CPU x264 de tranh loi NVENC.' -ForegroundColor Yellow
+    }
+  }
+} catch {}
+
 Write-Host "[OK] Da ghi Profile '${files.profileDisplayName}' va Scene '${files.collectionDisplayName}'" -ForegroundColor Green
 Write-Cleanup-Script
 

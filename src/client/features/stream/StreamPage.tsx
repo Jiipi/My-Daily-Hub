@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Archive,
   Check,
   CheckCircle2,
+  Cpu,
   Download,
   ExternalLink,
   FolderArchive,
+  Gauge,
   Layers,
   Loader2,
   Mic,
@@ -40,6 +43,11 @@ import {
   STREAM_OVERLAY_KIND_LABEL,
   STREAM_PLATFORM_META
 } from '../../../shared/stream-kit';
+import {
+  recommendStreamConfig,
+  type StreamHardwareProbe,
+  type StreamRecommendation
+} from '../../../shared/stream-recommend';
 import type {
   StreamBackupPlatform,
   StreamEncoder,
@@ -49,6 +57,7 @@ import type {
   StreamPlatform,
   StreamResolution
 } from '../../../shared/types';
+import { runStreamMachineProbe, type ProbeStage } from './probe-machine';
 import {
   triggerStreamDownload,
   useDeleteStreamObsBackup,
@@ -131,6 +140,44 @@ export function StreamPage() {
 
   // Session checklist
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(readSavedChecklist);
+
+  // Auto-check hardware & upload probe
+  const [probeStage, setProbeStage] = useState<ProbeStage>('idle');
+  const [probeResult, setProbeResult] = useState<StreamHardwareProbe | null>(null);
+  const recommendation: StreamRecommendation | null = useMemo(
+    () => (probeResult ? recommendStreamConfig(probeResult, quickPlatform) : null),
+    [probeResult, quickPlatform]
+  );
+
+  const handleRunProbe = async () => {
+    if (probeStage === 'hardware' || probeStage === 'network') return;
+    const res = await runStreamMachineProbe(setProbeStage);
+    setProbeResult(res);
+  };
+
+  const applyRecommendation = (rec: StreamRecommendation, downloadNow: boolean) => {
+    setQuickEncoder(rec.encoder);
+    setQuickResolution(rec.resolution);
+    setQuickFps(rec.fps);
+    setQuickBitrate(rec.videoBitrateKbps);
+    if (downloadNow) {
+      const qs = new URLSearchParams({
+        platform: rec.platform,
+        encoder: rec.encoder,
+        resolution: rec.resolution,
+        fps: String(rec.fps),
+        bitrate: String(rec.videoBitrateKbps)
+      }).toString();
+      triggerStreamDownload(`/api/stream/download/setup-bat?${qs}`);
+      toast.success(
+        `Đã áp dụng (${rec.encoder === 'nvenc' ? 'NVENC' : 'x264'} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps) và tải file Setup OBS (.bat).`
+      );
+    } else {
+      toast.success(
+        `Đã áp dụng cấu hình đề xuất: ${rec.encoder === 'nvenc' ? 'NVIDIA NVENC' : 'CPU x264'} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps.`
+      );
+    }
+  };
 
   const savedConfigNoTs = useMemo(() => {
     const { updatedAt: _u, ...rest } = config;
@@ -359,17 +406,135 @@ export function StreamPage() {
           <div className="min-w-0 space-y-5 lg:col-span-7">
             <Card className="min-w-0">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <span className="inline-flex size-6 items-center justify-center rounded-full bg-accent-soft font-mono text-xs font-semibold text-accent-soft-fg">
-                    1
-                  </span>
-                  Chọn cấu hình buổi live hôm nay
-                </CardTitle>
-                <CardDescription>
-                  Chọn nền tảng và phần cứng máy quán net — thông số khung hình và bitrate tự cân chuẩn.
-                </CardDescription>
+                <div className="flex flex-wrap items-start justify-between gap-2.5">
+                  <div className="space-y-1">
+                    <CardTitle className="flex items-center gap-2 text-lg">
+                      <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-xs font-semibold text-accent-soft-fg">
+                        1
+                      </span>
+                      Chọn cấu hình buổi live hôm nay
+                    </CardTitle>
+                    <CardDescription>
+                      Bấm tự kiểm tra để chọn đúng cấu hình cho máy & mạng này (OBS luôn dùng bản mới nhất).
+                    </CardDescription>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={probeStage === 'hardware' || probeStage === 'network'}
+                    onClick={() => void handleRunProbe()}
+                    className="h-auto min-h-9 whitespace-normal py-1.5 text-xs font-medium"
+                  >
+                    {probeStage === 'hardware' || probeStage === 'network' ? (
+                      <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Gauge className="size-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    {probeStage === 'hardware'
+                      ? 'Đang đọc phần cứng…'
+                      : probeStage === 'network'
+                        ? 'Đang đo mạng Upload…'
+                        : probeResult
+                          ? 'Kiểm tra lại máy'
+                          : 'Tự kiểm tra cấu hình máy'}
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent className="space-y-4">
+                {probeResult && recommendation && (
+                  <div
+                    className="rounded-xl border border-accent/40 bg-accent-soft/35 p-3.5 space-y-3"
+                    aria-live="polite"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-soft-fg">
+                        <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
+                        Đề xuất cho máy này ({STREAM_PLATFORM_META[recommendation.platform].shortLabel})
+                      </p>
+                      <Badge className="bg-accent text-accent-fg text-[11px]">
+                        {recommendation.tierLabel}
+                      </Badge>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                      <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
+                        <span className="block text-[11px] text-ink-muted">Card đồ hoạ</span>
+                        <span className="block truncate font-medium text-ink" title={recommendation.gpu.raw ?? undefined}>
+                          {recommendation.gpu.displayName}
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
+                        <span className="block text-[11px] text-ink-muted">CPU · RAM · Màn hình</span>
+                        <span className="block font-mono text-[11px] font-medium tabular-nums text-ink">
+                          {probeResult.cpuCores} luồng ·{' '}
+                          {probeResult.ramGb !== null
+                            ? probeResult.ramGb >= 8
+                              ? '≥ 8 GB RAM'
+                              : `${probeResult.ramGb} GB RAM`
+                            : 'RAM ẩn'}{' '}
+                          · {probeResult.screenWidth}×{probeResult.screenHeight}
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-border bg-surface px-2.5 py-2 sm:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="text-[11px] text-ink-muted">Tốc độ Upload (đo tới máy chủ Nhịp)</span>
+                          <span className="font-mono text-xs font-semibold tabular-nums text-ink">
+                            {probeResult.uploadMbps !== null
+                              ? `${probeResult.uploadMbps.toFixed(1)} Mbps${probeResult.pingMs ? ` · Ping ${probeResult.pingMs} ms` : ''}`
+                              : 'Chưa đo được'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1.5">
+                      <p className="font-mono text-sm font-semibold tabular-nums text-ink">
+                        {recommendation.encoder === 'nvenc' ? 'NVIDIA NVENC' : 'CPU x264'} ·{' '}
+                        {recommendation.resolution} {recommendation.fps} FPS · {recommendation.videoBitrateKbps} kbps
+                      </p>
+                      {recommendation.reasons.length > 0 && (
+                        <ul className="space-y-0.5 text-xs text-ink-secondary">
+                          {recommendation.reasons.map((r) => (
+                            <li key={r}>• {r}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {recommendation.warnings.length > 0 && (
+                        <ul className="space-y-1 pt-1 text-xs text-status-warning-fg">
+                          {recommendation.warnings.map((w) => (
+                            <li key={w} className="flex items-start gap-1.5">
+                              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                              <span>{w}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-auto min-h-9 whitespace-normal py-1.5 text-xs"
+                        onClick={() => applyRecommendation(recommendation, true)}
+                      >
+                        <Download className="size-3.5 shrink-0" aria-hidden="true" />
+                        Áp dụng & Tải Setup OBS (.bat)
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-9 whitespace-normal py-1.5 text-xs"
+                        onClick={() => applyRecommendation(recommendation, false)}
+                      >
+                        <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                        Áp dụng vào Bước 1
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <div className="grid gap-2.5 sm:grid-cols-3" role="group" aria-label="Chọn nền tảng stream">
                   {PLATFORMS.map((p) => {
                     const meta = STREAM_PLATFORM_META[p];
