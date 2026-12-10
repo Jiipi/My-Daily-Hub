@@ -624,6 +624,61 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expectNoSeriousA11yIssues(page, 'saved-375');
   });
 
+  test('5c. Stream Tiệm Net: chọn nền tảng, tải script .bat, tuỳ chỉnh Overlay & tải lên Backup .zip', async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    await loginWithDevPin(page);
+    await page.goto('/stream');
+    await expect(page.getByRole('heading', { level: 1, name: 'Stream Tiệm Net' })).toBeVisible();
+
+    // 1. Đổi nền tảng sang TikTok 9:16 → xem khung dọc 1080×1920 & kiểm tra endpoint tải script .bat
+    await page.getByRole('button', { name: /TikTok 9:16/i }).click();
+    await expect(page.getByText(/Khung: 1080×1920/)).toBeVisible();
+    const batRes = await page.request.get('/api/stream/download/setup-bat?platform=tiktok&resolution=1080p&fps=60');
+    expect(batRes.status()).toBe(200);
+    expect(await batRes.text()).toContain('Nhip TikTok 1080p60');
+
+    // 2. Tab Tuỳ chỉnh OBS: thêm Overlay Alert Box + lưu cấu hình + reload vẫn giữ
+    await page.getByRole('tab', { name: 'Tuỳ chỉnh OBS' }).click();
+    await page.getByLabel('Tên Overlay').fill('Alert StreamElements');
+    await page.getByLabel('Link Browser Source (https://...)').fill('https://streamelements.com/overlay/e2e');
+    await page.getByRole('button', { name: 'Thêm Overlay' }).click();
+    await expect(page.getByText('Alert StreamElements')).toBeVisible();
+    await page.getByRole('button', { name: 'Lưu cấu hình OBS' }).click();
+    await expect(page.getByText('Đã lưu cấu hình OBS mặc định.')).toBeVisible({ timeout: 8000 });
+
+    // 3. Tab Kho Backup: tải lên file ZIP hợp lệ → hiện trong danh sách & ở tab Dựng máy nhanh → xoá sạch
+    await page.getByRole('tab', { name: /Kho Backup/i }).click();
+    // Tạo 1 file ZIP hợp lệ tối thiểu (EOCD 22 bytes: PK\x05\x06 + 18 zero bytes)
+    const emptyZip = Buffer.alloc(22, 0);
+    emptyZip[0] = 0x50;
+    emptyZip[1] = 0x4b;
+    emptyZip[2] = 0x05;
+    emptyZip[3] = 0x06;
+    await page.locator('#bk-file').setInputFiles({
+      name: 'obs-net-test.zip',
+      mimeType: 'application/zip',
+      buffer: emptyZip
+    });
+    await page.getByLabel('Tên gói Backup').fill('Bộ OBS E2E Test');
+    await page.getByRole('button', { name: 'Lưu gói Backup lên Nhịp' }).click();
+    await expect(page.getByText('Bộ OBS E2E Test')).toBeVisible({ timeout: 8000 });
+
+    await page.getByRole('tab', { name: 'Dựng máy nhanh' }).click();
+    await expect(page.getByText('Hoặc bung gói Backup OBS cá nhân của bạn')).toBeVisible();
+    await expect(page.getByText('1 Overlay đang bật')).toBeVisible();
+
+    // Dọn gói backup E2E
+    await page.getByRole('tab', { name: /Kho Backup/i }).click();
+    await page.getByRole('button', { name: 'Xoá', exact: true }).click();
+    await page.getByRole('button', { name: 'Xác nhận xoá' }).click();
+    await expect(page.getByText('Chưa có gói Backup OBS cá nhân nào')).toBeVisible({ timeout: 8000 });
+
+    await expectNoHorizontalOverflow(page, 'stream-1440');
+    await expectNoSeriousA11yIssues(page, 'stream-1440');
+  });
+
   test('6. All 11 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
     page
   }) => {
@@ -639,6 +694,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { path: '/cv', slug: 'cv' },
       { path: '/wardrobe', slug: 'wardrobe' },
       { path: '/content', slug: 'content' },
+      { path: '/stream', slug: 'stream' },
       { path: '/wealth', slug: 'wealth' },
       { path: '/saved', slug: 'saved' },
       { path: '/settings', slug: 'settings' },

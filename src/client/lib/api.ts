@@ -39,6 +39,9 @@ import type {
   PurchaseCheckResult,
   SavedLink,
   SavedLinkList,
+  StreamBackupPlatform,
+  StreamKitConfig,
+  StreamObsBackup,
   TaskPriority,
   TaskStatus,
   TodayBriefingResponse,
@@ -876,5 +879,55 @@ export const api = {
   deleteSavedLinkList: (id: string) =>
     requestJson<{ ok: true; lists: SavedLinkList[] }>(`/api/saved-link-lists/${encodeURIComponent(id)}`, {
       method: 'DELETE'
-    })
+    }),
+
+  // --- Trạm Stream Tiệm Net (OBS Portable Setup & Backup) ---
+  getStreamKit: () =>
+    requestJson<{ config: StreamKitConfig; backups: StreamObsBackup[] }>('/api/stream'),
+
+  updateStreamKitConfig: (config: Omit<StreamKitConfig, 'updatedAt'>) =>
+    requestJson<{ ok: true; config: StreamKitConfig }>('/api/stream/config', {
+      method: 'PUT',
+      body: JSON.stringify(config)
+    }),
+
+  uploadStreamObsBackup: (payload: {
+    file: File;
+    name: string;
+    platform: StreamBackupPlatform;
+    note?: string;
+    isDefault?: boolean;
+  }) => {
+    const form = new FormData();
+    form.append('file', payload.file);
+    form.append('name', payload.name);
+    form.append('platform', payload.platform);
+    if (payload.note) form.append('note', payload.note);
+    if (payload.isDefault) form.append('isDefault', 'true');
+    return requestJson<{ ok: true; backup: StreamObsBackup | null; backups: StreamObsBackup[] }>(
+      '/api/stream/backups',
+      {
+        method: 'POST',
+        body: form
+      }
+    );
+  },
+
+  updateStreamObsBackup: (
+    id: string,
+    patch: { name?: string; platform?: StreamBackupPlatform; note?: string | null; isDefault?: boolean }
+  ) =>
+    requestJson<{ ok: true; backup: StreamObsBackup | null; backups: StreamObsBackup[] }>(
+      `/api/stream/backups/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch)
+      }
+    ),
+
+  deleteStreamObsBackup: (id: string) =>
+    requestJson<{ ok: true; backups: StreamObsBackup[] }>(
+      `/api/stream/backups/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    )
 };

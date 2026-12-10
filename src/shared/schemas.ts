@@ -623,3 +623,81 @@ export const UpdateSavedLinkSchema = v.object({
 export const SavedLinkListNameSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))
 });
+
+// ─── Trạm Stream Tiệm Net (OBS Portable Setup & Backup) ─────────────────────
+export const StreamPlatformSchema = v.picklist(['youtube', 'facebook', 'tiktok']);
+export const StreamBackupPlatformSchema = v.picklist(['youtube', 'facebook', 'tiktok', 'all']);
+export const StreamEncoderSchema = v.picklist(['nvenc', 'x264']);
+export const StreamResolutionSchema = v.picklist(['1080p', '720p']);
+export const StreamOverlayKindSchema = v.picklist(['alert', 'chat', 'donate', 'custom']);
+
+const SafeRtmpServerSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.maxLength(300),
+  v.check((val) => {
+    if (!val) return true;
+    try {
+      const u = new URL(val);
+      return u.protocol === 'rtmp:' || u.protocol === 'rtmps:';
+    } catch {
+      return false;
+    }
+  }, 'Địa chỉ máy chủ RTMP phải bắt đầu bằng rtmp:// hoặc rtmps://')
+);
+
+const SafeOverlayUrlSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(8),
+  v.maxLength(1000),
+  v.check((val) => {
+    try {
+      const u = new URL(val);
+      return u.protocol === 'https:' || u.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }, 'Link overlay phải bắt đầu bằng https:// hoặc http://')
+);
+
+export const StreamOverlayItemSchema = v.object({
+  id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+  kind: StreamOverlayKindSchema,
+  url: SafeOverlayUrlSchema,
+  width: v.pipe(v.number(), v.integer(), v.minValue(100), v.maxValue(3840)),
+  height: v.pipe(v.number(), v.integer(), v.minValue(60), v.maxValue(2160)),
+  enabled: v.boolean()
+});
+
+export const StreamKitConfigSchema = v.object({
+  activePlatform: StreamPlatformSchema,
+  encoder: StreamEncoderSchema,
+  resolution: StreamResolutionSchema,
+  fps: v.picklist([30, 60]),
+  videoBitrateKbps: v.pipe(v.number(), v.integer(), v.minValue(1500), v.maxValue(20000)),
+  audioBitrateKbps: v.picklist([128, 160, 192]),
+  customRtmpServer: v.optional(SafeRtmpServerSchema, ''),
+  micFilters: v.object({
+    rnnoise: v.boolean(),
+    noiseGate: v.boolean(),
+    compressor: v.boolean(),
+    limiter: v.boolean()
+  }),
+  scenes: v.object({
+    startingSoon: v.boolean(),
+    gameplayCam: v.boolean(),
+    justChatting: v.boolean(),
+    beRightBack: v.boolean()
+  }),
+  overlays: v.pipe(v.array(StreamOverlayItemSchema), v.maxLength(12)),
+  notes: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500)), '')
+});
+
+export const UpdateStreamBackupSchema = v.object({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
+  platform: v.optional(StreamBackupPlatformSchema),
+  note: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(240)))),
+  isDefault: v.optional(v.boolean())
+});

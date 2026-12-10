@@ -6,6 +6,7 @@ import {
   Flame,
   Palette,
   PiggyBank,
+  Radio,
   Settings,
   Shirt,
   Sun,
@@ -111,6 +112,15 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'life',
     icon: Video,
     description: 'Xưởng ý tưởng YouTube và cầu nối Đời sống → Nội dung'
+  },
+  {
+    id: 'stream',
+    label: 'Stream',
+    shortLabel: 'Stream',
+    path: '/stream',
+    group: 'life',
+    icon: Radio,
+    description: 'Trạm setup OBS nhanh ở tiệm net, lọc ồn mic và kho backup OBS cá nhân'
   },
   {
     id: 'saved',

@@ -759,3 +759,57 @@ export interface SavedLinkList {
   linkCount: number;
   createdAt: string;
 }
+
+// ─── Trạm Stream Tiệm Net (OBS Portable Setup & Backup) ─────────────────────
+export type StreamPlatform = 'youtube' | 'facebook' | 'tiktok';
+export type StreamBackupPlatform = StreamPlatform | 'all';
+export type StreamEncoder = 'nvenc' | 'x264';
+export type StreamResolution = '1080p' | '720p';
+export type StreamOverlayKind = 'alert' | 'chat' | 'donate' | 'custom';
+
+export interface StreamOverlayItem {
+  id: string;
+  name: string;
+  kind: StreamOverlayKind;
+  url: string;
+  width: number;
+  height: number;
+  enabled: boolean;
+}
+
+export interface StreamKitConfig {
+  activePlatform: StreamPlatform;
+  encoder: StreamEncoder;
+  resolution: StreamResolution;
+  fps: 30 | 60;
+  videoBitrateKbps: number;
+  audioBitrateKbps: 128 | 160 | 192;
+  customRtmpServer: string;
+  micFilters: {
+    rnnoise: boolean;
+    noiseGate: boolean;
+    compressor: boolean;
+    limiter: boolean;
+  };
+  scenes: {
+    startingSoon: boolean;
+    gameplayCam: boolean;
+    justChatting: boolean;
+    beRightBack: boolean;
+  };
+  overlays: StreamOverlayItem[];
+  notes: string;
+  updatedAt: string;
+}
+
+export interface StreamObsBackup {
+  id: string;
+  name: string;
+  platform: StreamBackupPlatform;
+  note: string | null;
+  fileName: string;
+  sizeBytes: number;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
