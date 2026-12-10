@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Repeat, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -16,6 +16,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
 import { shiftEndTimePreservingDuration } from '../../../shared/event-layout';
+import {
+  formatRecurrenceSummary,
+  normalizeRecurrenceDays,
+  WEEKDAY_ORDER_MON_FIRST,
+  WEEKDAY_SHORT_VN
+} from '../../../shared/recurrence';
+import { dayOfWeekVn } from '../../../shared/roadmap/logic';
 import type {
   CalendarCategory,
   EventColor,
@@ -28,6 +35,7 @@ import { useCreateEvent, useDeleteEvent, useUpdateEvent } from './queries';
 
 export interface EventDialogDraft {
   id?: string;
+  occurrenceDateVn?: string;
   title: string;
   notes: string;
   dateVn: string;
@@ -38,6 +46,8 @@ export interface EventDialogDraft {
   category: CalendarCategory;
   locationMode: LocationMode;
   formality: FormalityLevel;
+  recurrenceDays?: number[];
+  recurrenceUntil?: string;
 }
 
 interface EventDialogProps {
@@ -48,17 +58,20 @@ interface EventDialogProps {
 
 export function calendarItemToDraft(item: UnifiedCalendarItem): EventDialogDraft {
   return {
-    id: item.id,
+    id: item.masterEventId ?? item.id,
+    occurrenceDateVn: item.isRecurring ? item.occurrenceDateVn : undefined,
     title: item.title,
     notes: item.notes ?? '',
-    dateVn: item.startAt.slice(0, 10),
+    dateVn: item.masterStartDateVn ?? item.startAt.slice(0, 10),
     startTime: item.startAt.slice(11, 16) || '09:00',
     endTime: item.endAt.slice(11, 16) || '10:00',
     allDay: item.allDay,
     color: item.color,
     category: item.category ?? 'general',
     locationMode: item.locationMode ?? 'indoor',
-    formality: item.formality ?? 'casual'
+    formality: item.formality ?? 'casual',
+    recurrenceDays: item.recurrenceDays ? [...item.recurrenceDays] : [],
+    recurrenceUntil: item.recurrenceUntil ?? ''
   };
 }
 
@@ -77,6 +90,9 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const [category, setCategory] = useState<CalendarCategory>('general');
   const [locationMode, setLocationMode] = useState<LocationMode>('indoor');
   const [formality, setFormality] = useState<FormalityLevel>('casual');
+  const [repeatWeekly, setRepeatWeekly] = useState(false);
+  const [recurrenceDays, setRecurrenceDays] = useState<number[]>([]);
+  const [recurrenceUntil, setRecurrenceUntil] = useState('');
 
   useEffect(() => {
     if (!draft) return;
@@ -90,14 +106,39 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     setCategory(draft.category);
     setLocationMode(draft.locationMode);
     setFormality(draft.formality);
+    const normalized = normalizeRecurrenceDays(draft.recurrenceDays);
+    setRepeatWeekly(normalized.length > 0);
+    setRecurrenceDays(normalized);
+    setRecurrenceUntil(draft.recurrenceUntil ?? '');
   }, [draft]);
 
   const isEdit = Boolean(draft?.id);
+  const isEditingRecurringOccurrence = Boolean(isEdit && draft?.occurrenceDateVn);
   const busy = createEvent.isPending || updateEvent.isPending || deleteEvent.isPending;
 
   const isValidDate = /^\d{4}-\d{2}-\d{2}$/.test(dateVn);
   const isZeroDuration = !allDay && Boolean(startTime && endTime && startTime === endTime);
   const crossesMidnight = !allDay && Boolean(startTime && endTime && endTime < startTime);
+  const missingRepeatDays = repeatWeekly && recurrenceDays.length === 0;
+  const invalidUntil =
+    repeatWeekly &&
+    Boolean(recurrenceUntil) &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(recurrenceUntil) || (isValidDate && recurrenceUntil < dateVn));
+
+  const handleToggleRepeat = (checked: boolean) => {
+    setRepeatWeekly(checked);
+    if (checked && recurrenceDays.length === 0 && isValidDate) {
+      setRecurrenceDays([dayOfWeekVn(dateVn)]);
+    }
+  };
+
+  const toggleRepeatDay = (dow: number) => {
+    setRecurrenceDays((prev) =>
+      prev.includes(dow)
+        ? prev.filter((d) => d !== dow)
+        : normalizeRecurrenceDays([...prev, dow])
+    );
+  };
 
   const handleStartTimeChange = (nextStart: string) => {
     const shiftedEnd = shiftEndTimePreservingDuration(startTime, endTime, nextStart);
@@ -107,9 +148,10 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !isValidDate || isZeroDuration) return;
+    if (!title.trim() || !isValidDate || isZeroDuration || missingRepeatDays || invalidUntil) return;
 
     const endDateVn = crossesMidnight ? addDaysVn(dateVn, 1) : dateVn;
+    const activeRepeatDays = repeatWeekly ? normalizeRecurrenceDays(recurrenceDays) : null;
     const payload = {
       title: title.trim(),
       notes: notes.trim(),
@@ -119,7 +161,12 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
       color,
       category,
       locationMode,
-      formality
+      formality,
+      recurrenceDays: activeRepeatDays && activeRepeatDays.length > 0 ? activeRepeatDays : null,
+      recurrenceUntil:
+        activeRepeatDays && activeRepeatDays.length > 0 && recurrenceUntil
+          ? recurrenceUntil
+          : null
     };
 
     if (isEdit && draft?.id) {
@@ -132,9 +179,17 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     }
   };
 
-  const handleDelete = () => {
+  const handleDeleteSeries = () => {
     if (!draft?.id) return;
-    deleteEvent.mutate(draft.id, { onSuccess: () => onOpenChange(false) });
+    deleteEvent.mutate({ id: draft.id }, { onSuccess: () => onOpenChange(false) });
+  };
+
+  const handleSkipOccurrence = () => {
+    if (!draft?.id || !draft?.occurrenceDateVn) return;
+    deleteEvent.mutate(
+      { id: draft.id, occurrenceDate: draft.occurrenceDateVn },
+      { onSuccess: () => onOpenChange(false) }
+    );
   };
 
   return (
@@ -150,20 +205,30 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {isEditingRecurringOccurrence && draft?.occurrenceDateVn && (
+            <div className="rounded-lg border border-accent/30 bg-accent-soft/40 px-3 py-2 text-xs text-ink flex items-center gap-2">
+              <Repeat className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+              <span>
+                Chuỗi lặp hằng tuần (đang mở buổi{' '}
+                <strong className="font-mono">{formatDdMmVn(draft.occurrenceDateVn)}</strong>). Cập nhật sẽ áp dụng cho cả chuỗi.
+              </span>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <Label htmlFor="ev-dlg-title">Tiêu đề</Label>
             <Input
               id="ev-dlg-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ví dụ: Họp đồng bộ dự án"
+              placeholder="Ví dụ: Tập gym, Stream tối, Họp dự án…"
               autoFocus
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3 items-end">
             <div className="space-y-1.5">
-              <Label htmlFor="ev-dlg-date">Ngày</Label>
+              <Label htmlFor="ev-dlg-date">{repeatWeekly ? 'Bắt đầu từ ngày' : 'Ngày'}</Label>
               <Input
                 id="ev-dlg-date"
                 type="date"
@@ -216,6 +281,80 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
               )}
             </div>
           )}
+
+          {/* Weekly Recurrence Controls */}
+          <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-2.5">
+            <label className="flex items-center justify-between gap-2 cursor-pointer">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                <Repeat className="size-3.5 text-accent" aria-hidden="true" />
+                <span>Lặp lại hằng tuần</span>
+              </span>
+              <Switch
+                checked={repeatWeekly}
+                onCheckedChange={(v) => handleToggleRepeat(Boolean(v))}
+                aria-label="Bật lặp lại hằng tuần"
+              />
+            </label>
+
+            {repeatWeekly && (
+              <div className="space-y-2.5 pt-1 border-t border-border">
+                <div
+                  role="group"
+                  aria-label="Chọn các thứ lặp lại trong tuần"
+                  className="grid grid-cols-7 gap-1"
+                >
+                  {WEEKDAY_ORDER_MON_FIRST.map((dow) => {
+                    const active = recurrenceDays.includes(dow);
+                    return (
+                      <button
+                        key={dow}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleRepeatDay(dow)}
+                        className={cn(
+                          'min-h-9 rounded-md border text-xs font-mono font-medium transition-colors cursor-pointer',
+                          active
+                            ? 'border-accent bg-accent text-accent-fg font-semibold'
+                            : 'border-border bg-surface text-ink-secondary hover:bg-surface-2'
+                        )}
+                      >
+                        {WEEKDAY_SHORT_VN[dow]}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {missingRepeatDays ? (
+                  <p role="alert" className="text-xs font-medium text-status-danger-fg">
+                    Chọn ít nhất 1 thứ trong tuần để lặp lại.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-ink-secondary">
+                    {formatRecurrenceSummary(recurrenceDays, recurrenceUntil || null)}
+                  </p>
+                )}
+
+                <div className="space-y-1">
+                  <Label htmlFor="ev-dlg-until" className="text-xs text-ink-muted">
+                    Kết thúc lặp (để trống = lặp mãi)
+                  </Label>
+                  <Input
+                    id="ev-dlg-until"
+                    type="date"
+                    min={isValidDate ? dateVn : undefined}
+                    value={recurrenceUntil}
+                    onChange={(e) => setRecurrenceUntil(e.target.value)}
+                    className="font-mono h-8 text-xs bg-surface"
+                  />
+                  {invalidUntil && (
+                    <p role="alert" className="text-xs font-medium text-status-danger-fg">
+                      Ngày kết thúc lặp phải từ ngày bắt đầu trở đi.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="space-y-1.5">
             <span className="text-xs font-medium text-ink">Màu sự kiện</span>
@@ -301,18 +440,31 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
             />
           </div>
 
-          <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between">
+          <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">
             {isEdit ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={handleDelete}
-                disabled={busy}
-              >
-                <Trash2 className="size-3.5" />
-                <span>Xoá</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isEditingRecurringOccurrence && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSkipOccurrence}
+                    disabled={busy}
+                  >
+                    <span>Bỏ buổi này</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleDeleteSeries}
+                  disabled={busy}
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{isEditingRecurringOccurrence ? 'Xoá cả chuỗi' : 'Xoá'}</span>
+                </Button>
+              </div>
             ) : (
               <span />
             )}
@@ -323,7 +475,14 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
               <Button
                 type="submit"
                 size="sm"
-                disabled={busy || !title.trim() || !isValidDate || isZeroDuration}
+                disabled={
+                  busy ||
+                  !title.trim() ||
+                  !isValidDate ||
+                  isZeroDuration ||
+                  missingRepeatDays ||
+                  invalidUntil
+                }
               >
                 {busy ? 'Đang lưu…' : isEdit ? 'Cập nhật' : 'Tạo sự kiện'}
               </Button>

@@ -1,10 +1,12 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import { ROADMAP_START_OFFSET, ROADMAP_START_VN, ROADMAP_WEEKS } from '../../../shared/roadmap/plan';
 import {
   dayStatus,
   formatVnShortDate,
+  getRoadmapStartVn,
   phaseOfWeek,
+  planWeeksCount,
+  startOffsetOf,
   weekDays,
   type TrackerState
 } from '../../../shared/roadmap/logic';
@@ -52,11 +54,15 @@ export function ActivityChart13Weeks({
     }
   }
 
-  const weeks: WeekPoint[] = Array.from({ length: ROADMAP_WEEKS }, (_, idx) => {
+  const roadmapStartVn = getRoadmapStartVn(trackerState);
+  const roadmapOffset = startOffsetOf(roadmapStartVn);
+  const totalWeeks = planWeeksCount(roadmapStartVn);
+
+  const weeks: WeekPoint[] = Array.from({ length: totalWeeks }, (_, idx) => {
     const w = idx + 1;
-    const ks = weekDays(w);
+    const ks = weekDays(w, roadmapStartVn);
     const fullWeekMonToSun = Array.from({ length: 7 }, (_, i) =>
-      addDaysVn(ROADMAP_START_VN, (w - 1) * 7 + i - ROADMAP_START_OFFSET)
+      addDaysVn(roadmapStartVn, (w - 1) * 7 + i - roadmapOffset)
     );
 
     const planCounted = ks.filter((k) => dayStatus(trackerState, k) !== 'none').length;
@@ -108,7 +114,7 @@ export function ActivityChart13Weeks({
               id="chart-13w-heading"
               className="font-display text-xl font-semibold text-ink"
             >
-              Biểu đồ 13 tuần
+              Biểu đồ {totalWeeks} tuần
             </h2>
           </CardTitle>
           <CardDescription className="text-ink-secondary">
@@ -175,15 +181,15 @@ export function ActivityChart13Weeks({
         {/* Responsive SVG bar/dot chart */}
         <div className="w-full min-w-0">
           <svg
-            viewBox={`0 0 ${ROADMAP_WEEKS * colWidth} ${topPad + chartHeight + 18}`}
+            viewBox={`0 0 ${totalWeeks * colWidth} ${topPad + chartHeight + 18}`}
             className="w-full h-auto block"
             role="img"
-            aria-label={`Biểu đồ hoạt động 13 tuần. Đang chọn tuần ${activePoint.week}: ${activePoint.planCounted} trên ${activePoint.planTotal} ngày lộ trình${totalHabitTarget > 0 ? ` và ${activePoint.habitChecks} lượt thói quen cá nhân` : ''}.`}
+            aria-label={`Biểu đồ hoạt động ${totalWeeks} tuần. Đang chọn tuần ${activePoint.week}: ${activePoint.planCounted} trên ${activePoint.planTotal} ngày lộ trình${totalHabitTarget > 0 ? ` và ${activePoint.habitChecks} lượt thói quen cá nhân` : ''}.`}
           >
             {/* Subtle horizontal reference lines at 50% and 100% */}
             <line
               x1={8}
-              x2={ROADMAP_WEEKS * colWidth - 8}
+              x2={totalWeeks * colWidth - 8}
               y1={topPad}
               y2={topPad}
               stroke="var(--border)"
@@ -192,7 +198,7 @@ export function ActivityChart13Weeks({
             />
             <line
               x1={8}
-              x2={ROADMAP_WEEKS * colWidth - 8}
+              x2={totalWeeks * colWidth - 8}
               y1={topPad + chartHeight / 2}
               y2={topPad + chartHeight / 2}
               stroke="var(--border)"
@@ -201,7 +207,7 @@ export function ActivityChart13Weeks({
             />
             <line
               x1={8}
-              x2={ROADMAP_WEEKS * colWidth - 8}
+              x2={totalWeeks * colWidth - 8}
               y1={topPad + chartHeight}
               y2={topPad + chartHeight}
               stroke="var(--border-strong)"

@@ -76,6 +76,7 @@ import { autoTagWardrobeImage } from './ai/client';
 import { plannerRoutes } from './routes/planner';
 import { trackerRoutes } from './routes/tracker';
 import { phase3Routes } from './routes/phase3';
+import { savedLinkRoutes } from './routes/saved-links';
 import type { DaNangClimateMode, WardrobeCategory } from '../shared/types';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
@@ -282,6 +283,7 @@ app.use('/api/*', requireOwnerAuth);
 app.route('/api', plannerRoutes);
 app.route('/api/tracker', trackerRoutes);
 app.route('/api', phase3Routes);
+app.route('/api', savedLinkRoutes);
 
 app.get('/api/media/:fileId', async (c) => {
   const fileId = c.req.param('fileId');

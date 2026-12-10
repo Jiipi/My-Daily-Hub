@@ -37,6 +37,8 @@ import type {
   ProjectStatus,
   ProjectWip,
   PurchaseCheckResult,
+  SavedLink,
+  SavedLinkList,
   TaskPriority,
   TaskStatus,
   TodayBriefingResponse,
@@ -118,6 +120,9 @@ export const api = {
     locationMode?: LocationMode;
     formality?: FormalityLevel;
     category?: CalendarCategory;
+    recurrenceDays?: number[] | null;
+    recurrenceUntil?: string | null;
+    recurrenceExdates?: string[];
   }) =>
     requestJson<{ ok: boolean; event: PlannerEvent }>('/api/events', {
       method: 'POST',
@@ -136,6 +141,9 @@ export const api = {
       locationMode: LocationMode;
       formality: FormalityLevel;
       category: CalendarCategory;
+      recurrenceDays: number[] | null;
+      recurrenceUntil: string | null;
+      recurrenceExdates: string[];
     }>
   ) =>
     requestJson<{ ok: boolean; event: PlannerEvent }>(`/api/events/${encodeURIComponent(id)}`, {
@@ -143,10 +151,13 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
-  deleteEvent: (id: string) =>
-    requestJson<{ ok: boolean }>(`/api/events/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
+  deleteEvent: (id: string, occurrenceDate?: string) => {
+    const qs = occurrenceDate ? `?occurrenceDate=${encodeURIComponent(occurrenceDate)}` : '';
+    return requestJson<{ ok: boolean; skippedOccurrence?: string }>(
+      `/api/events/${encodeURIComponent(id)}${qs}`,
+      { method: 'DELETE' }
+    );
+  },
 
   getTasks: (filters?: {
     status?: TaskStatus;
@@ -796,6 +807,74 @@ export const api = {
 
   deleteContentRetroLog: (id: string) =>
     requestJson<{ ok: true }>(`/api/content/retro/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  // --- Đã lưu: kho link YouTube / Facebook / TikTok ---
+  getSavedLinks: () => requestJson<{ links: SavedLink[]; lists: SavedLinkList[] }>('/api/saved-links'),
+
+  createSavedLink: (payload: { url: string; titleHint?: string; note?: string | null; listIds?: string[] }) =>
+    requestJson<{ ok: true; duplicate: boolean; restored?: boolean; link: SavedLink }>('/api/saved-links', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateSavedLink: (
+    id: string,
+    payload: { title?: string; note?: string | null; isFavorite?: boolean; listIds?: string[] }
+  ) =>
+    requestJson<{ ok: true; link: SavedLink }>(`/api/saved-links/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteSavedLink: (id: string) =>
+    requestJson<{ ok: true }>(`/api/saved-links/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  restoreSavedLink: (id: string) =>
+    requestJson<{ ok: true; link: SavedLink }>(`/api/saved-links/${encodeURIComponent(id)}/restore`, {
+      method: 'POST'
+    }),
+
+  markSavedLinkOpened: (id: string) =>
+    requestJson<{ ok: true }>(`/api/saved-links/${encodeURIComponent(id)}/opened`, {
+      method: 'POST',
+      keepalive: true
+    }),
+
+  refreshSavedLink: (id: string) =>
+    requestJson<{ ok: true; link: SavedLink }>(`/api/saved-links/${encodeURIComponent(id)}/refresh`, {
+      method: 'POST'
+    }),
+
+  uploadSavedLinkThumbnail: (id: string, image: Blob) => {
+    const form = new FormData();
+    form.append('image', image, 'cover.webp');
+    return requestJson<{ ok: true; link: SavedLink }>(`/api/saved-links/${encodeURIComponent(id)}/thumbnail`, {
+      method: 'POST',
+      body: form
+    });
+  },
+
+  removeSavedLinkThumbnail: (id: string) =>
+    requestJson<{ ok: true; link: SavedLink }>(`/api/saved-links/${encodeURIComponent(id)}/thumbnail`, {
+      method: 'DELETE'
+    }),
+
+  createSavedLinkList: (name: string) =>
+    requestJson<{ ok: true; list: SavedLinkList; lists: SavedLinkList[] }>('/api/saved-link-lists', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    }),
+
+  renameSavedLinkList: (id: string, name: string) =>
+    requestJson<{ ok: true; lists: SavedLinkList[] }>(`/api/saved-link-lists/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name })
+    }),
+
+  deleteSavedLinkList: (id: string) =>
+    requestJson<{ ok: true; lists: SavedLinkList[] }>(`/api/saved-link-lists/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     })
 };

@@ -18,10 +18,22 @@ import { addDaysVn, formatDdMmVn, getEffectiveReviewDateVn, getVnDateParts } fro
 import { shiftEndTimePreservingDuration } from '../src/shared/event-layout';
 import { formatTaskPriorityLabel, reanchorScheduleToDate } from '../src/shared/nl-parse';
 import {
+  expandPlannerEventInRange,
+  formatRecurrenceSummary
+} from '../src/shared/recurrence';
+import {
+  buildTrackerStateFromDocs,
   calWeekDays,
+  computeFundsState,
+  getRoadmapBackbone,
+  getRoadmapStartVn,
   isAfterPlan,
   isInPlan,
-  planStatus
+  planStatus,
+  planWeeksCount,
+  roadmapEndVn,
+  weekOfPlanDay,
+  weekSlots
 } from '../src/shared/roadmap/logic';
 import { normalizeVietnameseSearch } from '../src/client/lib/platform';
 import { createTodayVnStore } from '../src/shared/today-vn-store';
@@ -31,6 +43,10 @@ describe('UX Audit 5-Wave Regression Suite', () => {
   let closeDb: (() => void) | undefined;
   let env: Env;
   let cookie = '';
+  const authHeaders = (extra?: Record<string, string>): Record<string, string> => ({
+    Cookie: cookie,
+    ...(extra ?? {})
+  });
 
   beforeAll(async () => {
     resetSchemaReadyFlagForTests();
@@ -715,5 +731,320 @@ describe('UX Audit 5-Wave Regression Suite', () => {
     expect(formatTaskPriorityLabel(1)).toBe('Trung bình');
     expect(formatTaskPriorityLabel(2)).toBe('Cao');
     expect(formatTaskPriorityLabel(3)).toBe('Gấp');
+  });
+
+  it('Group 2.3: Savings fund withdrawals deduct spent cash from total and unlock next fund when goal is spent', async () => {
+    const baseState = buildTrackerStateFromDocs({
+      prefs: {
+        grab: [{ from: '2000-01-01', days: [0, 2, 3, 6] }],
+        start: 10_000_000,
+        targets: { sg: 15_000_000, pc: 25_000_000, moto: 45_000_000 },
+        withdrawals: [
+          {
+            id: 'wd-sg-1',
+            date: '2026-12-10',
+            amount: 15_000_000,
+            fundId: 'sg',
+            note: 'Đặt cọc trọ & vé vào Sài Gòn'
+          }
+        ]
+      },
+      'd-2026-12-09': { money: 10_000_000 }
+    });
+
+    const summary = computeFundsState(baseState);
+    // Gross = 20M, withdrawn = 15M -> net cash remaining MUST be 5M (spent cash never counted in total!)
+    expect(summary.gross).toBe(20_000_000);
+    expect(summary.withdrawn).toBe(15_000_000);
+    expect(summary.total).toBe(5_000_000);
+    // Saigon fund was spent in full, so remaining 5M cash flows to PC fund
+    expect(summary.funds[0]).toMatchObject({ id: 'sg', tg: 15_000_000, got: 0, spent: 15_000_000 });
+    expect(summary.funds[1]).toMatchObject({ id: 'pc', tg: 25_000_000, got: 5_000_000, spent: 0 });
+    expect(summary.current?.id).toBe('pc');
+    expect(summary.funds.reduce((s, f) => s + f.got, 0) + summary.leftover).toBe(summary.total);
+
+    // General withdrawal (no fundId) deducts directly from active fund cash
+    const generalWithdrawState = buildTrackerStateFromDocs({
+      prefs: {
+        grab: [{ from: '2000-01-01', days: [0, 2, 3, 6] }],
+        start: 10_000_000,
+        targets: { sg: 15_000_000, pc: 25_000_000, moto: 0 },
+        withdrawals: [
+          { id: 'wd-gen-1', date: '2026-12-10', amount: 3_000_000, note: 'Sửa xe đột xuất' }
+        ]
+      }
+    });
+    const genSummary = computeFundsState(generalWithdrawState);
+    expect(genSummary.total).toBe(7_000_000);
+    expect(genSummary.funds[0]).toMatchObject({ id: 'sg', got: 7_000_000, spent: 0 });
+
+    // API persistence via PUT /api/tracker/docs/prefs
+    const putRes = await app.request(
+      'http://localhost/api/tracker/docs/prefs',
+      {
+        method: 'PUT',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          grab: [{ from: '2000-01-01', days: [0, 2, 3, 6] }],
+          start: 10_000_000,
+          targets: { sg: 15_000_000, pc: 25_000_000, moto: 45_000_000 },
+          withdrawals: [
+            { id: 'wd-api-1', date: '2026-12-10', amount: 2_500_000, fundId: 'sg', note: 'Cọc phòng' }
+          ]
+        })
+      },
+      env
+    );
+    expect(putRes.status).toBe(200);
+  });
+
+  it('Group 2.2: Archived habits stay queryable via includeArchived=1 and restore cleanly via PATCH archivedAt=null', async () => {
+    const createRes = await app.request(
+      'http://localhost/api/habits',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ name: 'Giãn cơ buổi sáng', color: 'sage', targetPerWeek: 5 })
+      },
+      env
+    );
+    expect(createRes.status).toBe(201);
+    const { id: habitId } = (await createRes.json()) as { id: string };
+
+    // Archive
+    const archiveRes = await app.request(
+      `http://localhost/api/habits/${habitId}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(archiveRes.status).toBe(200);
+
+    const activeRes = await app.request('http://localhost/api/habits', { headers: authHeaders() }, env);
+    const activeBody = (await activeRes.json()) as { habits: Array<{ id: string }> };
+    expect(activeBody.habits.some((h) => h.id === habitId)).toBe(false);
+
+    const allRes = await app.request(
+      'http://localhost/api/habits?includeArchived=1',
+      { headers: authHeaders() },
+      env
+    );
+    const allBody = (await allRes.json()) as { habits: Array<{ id: string; archivedAt: string | null }> };
+    const archivedItem = allBody.habits.find((h) => h.id === habitId);
+    expect(archivedItem).toBeTruthy();
+    expect(archivedItem?.archivedAt).toBeTruthy();
+
+    // Restore
+    const restoreRes = await app.request(
+      `http://localhost/api/habits/${habitId}`,
+      {
+        method: 'PATCH',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ archivedAt: null })
+      },
+      env
+    );
+    expect(restoreRes.status).toBe(200);
+
+    const afterRestoreRes = await app.request('http://localhost/api/habits', { headers: authHeaders() }, env);
+    const afterRestoreBody = (await afterRestoreRes.json()) as { habits: Array<{ id: string; archivedAt: string | null }> };
+    const restored = afterRestoreBody.habits.find((h) => h.id === habitId);
+    expect(restored).toBeTruthy();
+    expect(restored?.archivedAt).toBeNull();
+  });
+
+  it('Group 2.4b: Weekly recurring events expand across calendar range, skip single occurrences, and surface on Morning Briefing', async () => {
+    // Pure expansion test (overnight Mon/Wed/Fri 23:30 -> 00:30 (+1), skipping Wed 2026-12-09)
+    expect(formatRecurrenceSummary([1, 3, 5])).toBe('Hằng tuần · T2, T4, T6');
+    const expanded = expandPlannerEventInRange(
+      {
+        id: 'ev-pure-rec',
+        title: 'Stream đêm',
+        notes: '',
+        startAt: '2026-12-07T23:30',
+        endAt: '2026-12-08T00:30',
+        allDay: false,
+        color: 'plum',
+        locationMode: 'indoor',
+        formality: 'casual',
+        category: 'general',
+        recurrenceDays: [1, 3, 5],
+        recurrenceUntil: '2026-12-13',
+        recurrenceExdates: ['2026-12-09'],
+        createdAt: '',
+        updatedAt: ''
+      },
+      '2026-12-07',
+      '2026-12-13'
+    );
+    expect(expanded.map((o) => o.occurrenceDateVn)).toEqual(['2026-12-07', '2026-12-11']);
+    expect(expanded[0].startAt).toBe('2026-12-07T23:30');
+    expect(expanded[0].endAt).toBe('2026-12-08T00:30');
+
+    // End-to-end API + Morning Briefing integration test
+    const createRes = await app.request(
+      'http://localhost/api/events',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Tập gym lặp tuần',
+          notes: 'Đẩy vai + lưng',
+          startAt: '2026-12-07T16:30',
+          endAt: '2026-12-07T18:00',
+          allDay: false,
+          color: 'sage',
+          locationMode: 'indoor',
+          formality: 'sporty',
+          category: 'workout',
+          recurrenceDays: [1, 3, 5],
+          recurrenceUntil: '2026-12-20'
+        })
+      },
+      env
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string };
+
+    // Range 2026-12-07..2026-12-13 (Mon..Sun) must contain 3 occurrences: Mon 07, Wed 09, Fri 11
+    const calRes = await app.request(
+      'http://localhost/api/calendar?from=2026-12-07&to=2026-12-13',
+      { headers: authHeaders() },
+      env
+    );
+    expect(calRes.status).toBe(200);
+    const calBody = (await calRes.json()) as {
+      items: Array<{ id: string; masterEventId?: string; occurrenceDateVn?: string; isRecurring?: boolean }>;
+    };
+    const gymItems = calBody.items.filter((it) => it.masterEventId === created.id);
+    expect(gymItems.map((it) => it.occurrenceDateVn)).toEqual(['2026-12-07', '2026-12-09', '2026-12-11']);
+    expect(gymItems.every((it) => it.isRecurring === true)).toBe(true);
+
+    // Skip ONLY Wednesday 2026-12-09
+    const skipRes = await app.request(
+      `http://localhost/api/events/${created.id}?occurrenceDate=2026-12-09`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(skipRes.status).toBe(200);
+
+    const calAfterSkip = await app.request(
+      'http://localhost/api/calendar?from=2026-12-07&to=2026-12-13',
+      { headers: authHeaders() },
+      env
+    );
+    const calAfterSkipBody = (await calAfterSkip.json()) as {
+      items: Array<{ masterEventId?: string; occurrenceDateVn?: string }>;
+    };
+    expect(
+      calAfterSkipBody.items
+        .filter((it) => it.masterEventId === created.id)
+        .map((it) => it.occurrenceDateVn)
+    ).toEqual(['2026-12-07', '2026-12-11']);
+
+    // Morning Briefing on todayVn MUST include an active recurring event matching today's weekday
+    const { dateVn: liveTodayVn, dayOfWeek: liveTodayDow } = getVnDateParts();
+    const todaySeriesRes = await app.request(
+      'http://localhost/api/events',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Stream lặp hôm nay',
+          notes: '',
+          startAt: `${addDaysVn(liveTodayVn, -7)}T20:00`,
+          endAt: `${addDaysVn(liveTodayVn, -7)}T22:00`,
+          allDay: false,
+          color: 'plum',
+          locationMode: 'indoor',
+          formality: 'casual',
+          category: 'general',
+          recurrenceDays: [liveTodayDow]
+        })
+      },
+      env
+    );
+    expect(todaySeriesRes.status).toBe(201);
+    const todaySeries = (await todaySeriesRes.json()) as { id: string };
+
+    const briefingRes = await app.request(
+      'http://localhost/api/briefing/today',
+      { headers: authHeaders() },
+      env
+    );
+    expect(briefingRes.status).toBe(200);
+    const briefing = (await briefingRes.json()) as TodayBriefingResponse;
+    expect(
+      briefing.calendarEvents.some(
+        (ev) => ev.privateTitle === 'Stream lặp hôm nay' && ev.timeSlot === '20:00-22:00'
+      )
+    ).toBe(true);
+
+    // Delete both recurring series
+    const delSeriesRes = await app.request(
+      `http://localhost/api/events/${created.id}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(delSeriesRes.status).toBe(200);
+    const delTodaySeriesRes = await app.request(
+      `http://localhost/api/events/${todaySeries.id}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(delTodaySeriesRes.status).toBe(200);
+  });
+
+  it('Group 3.1: Custom 90-day roadmap start date and backbone goal recompute weeks dynamically and persist via prefs', async () => {
+    // Cycle 2 starting Monday 2027-03-08 -> 90 days ends Saturday 2027-06-05 (13 weeks, offset=0)
+    const cycle2Start = '2027-03-08';
+    expect(roadmapEndVn(cycle2Start)).toBe('2027-06-05');
+    expect(planWeeksCount(cycle2Start)).toBe(13);
+    expect(isInPlan('2027-03-08', cycle2Start)).toBe(true);
+    expect(weekOfPlanDay('2027-03-08', cycle2Start)).toBe(1);
+    expect(weekSlots(1, cycle2Start)[0]).toBe('2027-03-08'); // Starts cleanly on Monday slot 0
+    expect(isInPlan('2027-06-05', cycle2Start)).toBe(true);
+    expect(isAfterPlan('2027-06-06', cycle2Start)).toBe(true);
+
+    // Cycle starting Sunday 2027-03-14 -> offset=6 -> spans 14 calendar columns
+    expect(planWeeksCount('2027-03-14')).toBe(14);
+    expect(weekSlots(1, '2027-03-14')).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      '2027-03-14'
+    ]);
+
+    const customState = buildTrackerStateFromDocs({
+      prefs: {
+        grab: [{ from: '2000-01-01', days: [0, 2, 3, 6] }],
+        start: 0,
+        targets: { sg: 0, pc: 0, moto: 0 },
+        roadmapStartVn: cycle2Start,
+        backboneGoal: 'Chu kỳ 2: thăng cấp backend & đạt 10k sub.'
+      }
+    });
+    expect(getRoadmapStartVn(customState)).toBe(cycle2Start);
+    expect(getRoadmapBackbone(customState)).toBe('Chu kỳ 2: thăng cấp backend & đạt 10k sub.');
+
+    // Persist through PUT /api/tracker/docs/prefs
+    const putRes = await app.request(
+      'http://localhost/api/tracker/docs/prefs',
+      {
+        method: 'PUT',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          grab: [{ from: '2000-01-01', days: [0, 2, 3, 6] }],
+          start: 0,
+          targets: { sg: 15_000_000, pc: 25_000_000, moto: 45_000_000 },
+          roadmapStartVn: cycle2Start,
+          backboneGoal: 'Chu kỳ 2: thăng cấp backend & đạt 10k sub.'
+        })
+      },
+      env
+    );
+    expect(putRes.status).toBe(200);
   });
 });

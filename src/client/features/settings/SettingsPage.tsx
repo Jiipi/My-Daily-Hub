@@ -8,6 +8,7 @@ import {
   LogOut,
   RefreshCw,
   SlidersHorizontal,
+  Target,
   Upload,
   Wrench
 } from 'lucide-react';
@@ -46,13 +47,25 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import { getCityConfig, normalizeCity, SUPPORTED_CITY_LIST } from '../../../shared/city';
 import { formatDdMmVn } from '../../../shared/date-vn';
-import { grabSetOn, parseDeepWorkWindow } from '../../../shared/roadmap/logic';
+import {
+  formatVnFullDate,
+  getRoadmapBackbone,
+  getRoadmapStartVn,
+  grabSetOn,
+  isDayKey,
+  parseDeepWorkWindow,
+  planWeeksCount,
+  roadmapEndVn
+} from '../../../shared/roadmap/logic';
 import {
   MONDAY_FIRST_ORDER,
   RHYTHM_RULES,
+  ROADMAP_BACKBONE_DEFAULT,
+  ROADMAP_START_VN,
   WD_FULL,
   WD_SHORT
 } from '../../../shared/roadmap/plan';
@@ -90,7 +103,7 @@ export function SettingsPage() {
   const { preferences } = usePreferences();
   const updatePrefs = useUpdatePreferences();
   const tracker = useTrackerDocs();
-  const { state: trackerState, rawDocs, hasAnySqlData } = tracker;
+  const { state: trackerState, rawDocs, hasAnySqlData, isReady: trackerIsReady } = tracker;
   const putDoc = usePutTrackerDoc();
 
   const todayVn = useTodayVn();
@@ -160,17 +173,92 @@ export function SettingsPage() {
     hasInitializedDnaRef.current = true;
   }, [dnaQuery.data]);
 
-  useDirtyFormGuard(dnaDirty);
+  const savedRoadmapStart = getRoadmapStartVn(trackerState);
+  const savedBackbone = getRoadmapBackbone(trackerState);
+  const [roadmapStartDraft, setRoadmapStartDraft] = useState(savedRoadmapStart);
+  const [backboneDraft, setBackboneDraft] = useState(savedBackbone);
+  const prevSavedRoadmapRef = useRef({
+    start: savedRoadmapStart,
+    backbone: savedBackbone,
+    ready: trackerIsReady
+  });
+  const [roadmapHydrated, setRoadmapHydrated] = useState(trackerIsReady);
+  const roadmapDirty =
+    trackerIsReady &&
+    roadmapHydrated &&
+    (roadmapStartDraft !== savedRoadmapStart || backboneDraft.trim() !== savedBackbone.trim());
 
   useEffect(() => {
-    if (!dnaDirty) return;
+    if (!trackerIsReady) return;
+    const prev = prevSavedRoadmapRef.current;
+    const userHadUnsavedEdits =
+      prev.ready &&
+      (roadmapStartDraft !== prev.start || backboneDraft.trim() !== prev.backbone.trim());
+    prevSavedRoadmapRef.current = {
+      start: savedRoadmapStart,
+      backbone: savedBackbone,
+      ready: true
+    };
+    if (!userHadUnsavedEdits) {
+      setRoadmapStartDraft(savedRoadmapStart);
+      setBackboneDraft(savedBackbone);
+    }
+    setRoadmapHydrated(true);
+    // Chỉ đồng bộ khi dữ liệu đã lưu từ server sẵn sàng hoặc thay đổi
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackerIsReady, savedRoadmapStart, savedBackbone]);
+
+  const handleSaveRoadmapCycle = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trackerIsReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể lưu cấu hình lộ trình.');
+      return;
+    }
+    if (!isDayKey(roadmapStartDraft)) {
+      toast.error('Ngày bắt đầu lộ trình chưa hợp lệ.');
+      return;
+    }
+    const cleanBackbone = backboneDraft.trim().slice(0, 400);
+    const {
+      roadmapStartVn: _oldStart,
+      backboneGoal: _oldBackbone,
+      ...restPrefs
+    } = trackerState.prefs;
+    putDoc.mutate(
+      {
+        id: 'prefs',
+        data: {
+          ...restPrefs,
+          roadmapStartVn: roadmapStartDraft,
+          ...(cleanBackbone ? { backboneGoal: cleanBackbone } : {})
+        }
+      },
+      {
+        onSuccess: () => {
+          toast.success(
+            `Đã lưu chu kỳ 90 ngày từ ${formatVnFullDate(roadmapStartDraft)}`
+          );
+        }
+      }
+    );
+  };
+
+  const handleResetRoadmapCycle = () => {
+    setRoadmapStartDraft(ROADMAP_START_VN);
+    setBackboneDraft(ROADMAP_BACKBONE_DEFAULT);
+  };
+
+  useDirtyFormGuard(dnaDirty || roadmapDirty);
+
+  useEffect(() => {
+    if (!dnaDirty && !roadmapDirty) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [dnaDirty]);
+  }, [dnaDirty, roadmapDirty]);
 
   const resetDnaDraft = () => {
     if (!dnaQuery.data) return;
@@ -690,78 +778,162 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* 3. Lịch & Grab */}
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>Lịch &amp; Ngày chạy Grab</CardTitle>
-            <CardDescription>
-              Áp dụng từ hôm nay ({formatDdMmVn(todayVn)}), giữ nguyên toàn bộ lịch sử những ngày đã qua.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-7 gap-1.5">
-              {MONDAY_FIRST_ORDER.map((dow) => {
-                const checked = currentGrabDays.includes(dow);
-                return (
-                  <label
-                    key={dow}
-                    className={cn(
-                      'flex flex-col items-center justify-center gap-1.5 rounded-lg border py-2 cursor-pointer text-xs font-medium transition-colors',
-                      checked
-                        ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                        : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
-                    )}
-                  >
-                    <span>{WD_SHORT[dow]}</span>
-                    <Checkbox
-                      aria-label={`Chạy Grab ${WD_FULL[dow]}`}
-                      checked={checked}
-                      onCheckedChange={(v) => toggleGrabWeekday(dow, Boolean(v))}
-                    />
-                  </label>
-                );
-              })}
-            </div>
+        {/* 3. Lịch & Grab + Lộ trình 90 ngày */}
+        <div className="space-y-4 min-w-0">
+          <Card className="min-w-0">
+            <CardHeader>
+              <CardTitle>Lịch &amp; Ngày chạy Grab</CardTitle>
+              <CardDescription>
+                Áp dụng từ hôm nay ({formatDdMmVn(todayVn)}), giữ nguyên toàn bộ lịch sử những ngày đã qua.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-7 gap-1.5">
+                {MONDAY_FIRST_ORDER.map((dow) => {
+                  const checked = currentGrabDays.includes(dow);
+                  return (
+                    <label
+                      key={dow}
+                      className={cn(
+                        'flex flex-col items-center justify-center gap-1.5 rounded-lg border py-2 cursor-pointer text-xs font-medium transition-colors',
+                        checked
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
+                      )}
+                    >
+                      <span>{WD_SHORT[dow]}</span>
+                      <Checkbox
+                        aria-label={`Chạy Grab ${WD_FULL[dow]}`}
+                        checked={checked}
+                        onCheckedChange={(v) => toggleGrabWeekday(dow, Boolean(v))}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
 
-            <ul className="divide-y divide-border rounded-lg border border-border bg-bg overflow-hidden text-xs">
-              {MONDAY_FIRST_ORDER.map((dow) => {
-                const g = currentGrabDays.includes(dow);
-                const nextG = currentGrabDays.includes((dow + 1) % 7);
-                const bed = nextG ? '22:30' : '23:30';
-                return (
-                  <li key={dow} className="px-3 py-2 flex items-start justify-between gap-2">
-                    <span className="font-medium text-ink w-20 shrink-0">{WD_FULL[dow]}</span>
-                    <span className="text-ink-muted flex-1">
-                      {(() => {
-                        const dw = parseDeepWorkWindow(dnaDraft?.boundaries.deepWorkWindow);
-                        const dwLabel = dw ? `${dw.start}–${dw.end}` : '08:30–11:30';
-                        return g
-                          ? `Chạy Grab 06:30–21:00 · Ngủ ${bed}`
-                          : `IT ${dwLabel} · Content · Stream ${nextG ? '19:30–22:00' : '20:00–23:00'}`;
-                      })()}
-                    </span>
-                    <Badge variant={g ? 'outline' : 'secondary'} className="text-[10px] shrink-0">
-                      {g ? 'Grab' : 'Tự do'}
-                    </Badge>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <details className="rounded-lg border border-border bg-bg px-3 py-2">
-              <summary className="text-xs font-semibold text-accent cursor-pointer py-1">
-                Xem 9 luật giữ nhịp
-              </summary>
-              <ul className="list-disc pl-4 space-y-1.5 text-xs text-ink-secondary pt-2">
-                {RHYTHM_RULES.map(([bold, body]) => (
-                  <li key={bold}>
-                    <strong className="text-ink">{bold}</strong> {body}
-                  </li>
-                ))}
+              <ul className="divide-y divide-border rounded-lg border border-border bg-bg overflow-hidden text-xs">
+                {MONDAY_FIRST_ORDER.map((dow) => {
+                  const g = currentGrabDays.includes(dow);
+                  const nextG = currentGrabDays.includes((dow + 1) % 7);
+                  const bed = nextG ? '22:30' : '23:30';
+                  return (
+                    <li key={dow} className="px-3 py-2 flex items-start justify-between gap-2">
+                      <span className="font-medium text-ink w-20 shrink-0">{WD_FULL[dow]}</span>
+                      <span className="text-ink-muted flex-1">
+                        {(() => {
+                          const dw = parseDeepWorkWindow(dnaDraft?.boundaries.deepWorkWindow);
+                          const dwLabel = dw ? `${dw.start}–${dw.end}` : '08:30–11:30';
+                          return g
+                            ? `Chạy Grab 06:30–21:00 · Ngủ ${bed}`
+                            : `IT ${dwLabel} · Content · Stream ${nextG ? '19:30–22:00' : '20:00–23:00'}`;
+                        })()}
+                      </span>
+                      <Badge variant={g ? 'outline' : 'secondary'} className="text-[10px] shrink-0">
+                        {g ? 'Grab' : 'Tự do'}
+                      </Badge>
+                    </li>
+                  );
+                })}
               </ul>
-            </details>
-          </CardContent>
-        </Card>
+
+              <details className="rounded-lg border border-border bg-bg px-3 py-2">
+                <summary className="text-xs font-semibold text-accent cursor-pointer py-1">
+                  Xem 9 luật giữ nhịp
+                </summary>
+                <ul className="list-disc pl-4 space-y-1.5 text-xs text-ink-secondary pt-2">
+                  {RHYTHM_RULES.map(([bold, body]) => (
+                    <li key={bold}>
+                      <strong className="text-ink">{bold}</strong> {body}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </CardContent>
+          </Card>
+
+          <Card className="min-w-0">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <CardTitle className="flex items-center gap-2">
+                  <Target className="size-4 text-accent" aria-hidden="true" />
+                  <span>Chu kỳ Lộ trình 90 ngày</span>
+                </CardTitle>
+                {roadmapDirty && (
+                  <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                    Chưa lưu thay đổi
+                  </Badge>
+                )}
+              </div>
+              <CardDescription>
+                Chỉnh ngày bắt đầu để mở chu kỳ 90 ngày mới và sửa câu mục tiêu Xương sống hiển thị trên trang Mục tiêu.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveRoadmapCycle} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="roadmap-start-date" className="text-xs">
+                    Ngày bắt đầu chu kỳ 90 ngày
+                  </Label>
+                  <Input
+                    id="roadmap-start-date"
+                    type="date"
+                    value={roadmapStartDraft}
+                    onChange={(e) => setRoadmapStartDraft(e.target.value)}
+                    className="font-mono h-9 bg-bg"
+                  />
+                  {isDayKey(roadmapStartDraft) && (
+                    <p className="text-[11px] font-mono tabular-nums text-ink-muted">
+                      Chu kỳ: {formatVnFullDate(roadmapStartDraft)} →{' '}
+                      {formatVnFullDate(roadmapEndVn(roadmapStartDraft))} (
+                      {planWeeksCount(roadmapStartDraft)} tuần)
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="roadmap-backbone" className="text-xs">
+                      Mục tiêu Xương sống
+                    </Label>
+                    <span className="text-[11px] font-mono tabular-nums text-ink-muted">
+                      {backboneDraft.length}/400
+                    </span>
+                  </div>
+                  <Textarea
+                    id="roadmap-backbone"
+                    rows={3}
+                    maxLength={400}
+                    value={backboneDraft}
+                    onChange={(e) => setBackboneDraft(e.target.value)}
+                    placeholder={ROADMAP_BACKBONE_DEFAULT}
+                    className="bg-bg text-sm"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetRoadmapCycle}
+                    disabled={putDoc.isPending}
+                    className="text-xs text-ink-muted hover:text-ink"
+                  >
+                    Về mặc định ban đầu
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={putDoc.isPending || !trackerIsReady || !isDayKey(roadmapStartDraft)}
+                  >
+                    {putDoc.isPending ? 'Đang lưu…' : 'Lưu lộ trình'}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
 
         {/* 4. Profile DNA + Security + Dev Tools */}
         <div className="space-y-4 min-w-0">

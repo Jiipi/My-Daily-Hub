@@ -1,6 +1,6 @@
 import React, { startTransition, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { CalendarPlus, CheckSquare, PiggyBank, Shirt, Upload } from 'lucide-react';
+import { BookmarkPlus, CalendarPlus, CheckSquare, PiggyBank, Shirt, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useTodayVn } from '@/lib/use-today-vn';
+import { QuickSaveLinkForm } from '@/features/saved/QuickSaveLinkForm';
 import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
 import { shiftEndTimePreservingDuration } from '../../../shared/event-layout';
 import {
@@ -34,7 +35,7 @@ import type {
   LocationMode
 } from '../../../shared/types';
 
-export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'wardrobe';
+export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'wardrobe' | 'link';
 
 export interface QuickCapturePrefill {
   title?: string;
@@ -45,6 +46,8 @@ export interface QuickCapturePrefill {
   formality?: FormalityLevel;
   eventDateVn?: string;
   wardrobeName?: string;
+  /** Tiêu đề gốc khi chia sẻ (vd. tên video), dùng làm tên dự phòng cho Đã lưu */
+  shareTitle?: string;
 }
 
 export type SharePrefill = QuickCapturePrefill;
@@ -281,28 +284,32 @@ export function QuickCaptureSheet({
         <SheetHeader>
           <SheetTitle className="font-display text-xl">Thêm nhanh</SheetTitle>
           <SheetDescription>
-            Ghi việc, xếp lịch, khóa mua sắm bốc đồng hoặc bổ sung tủ đồ ngay tại chỗ.
+            Ghi việc, xếp lịch, khóa mua sắm bốc đồng, bổ sung tủ đồ hoặc lưu link nhạc, video.
           </SheetDescription>
         </SheetHeader>
 
         <div className="px-4 pb-6">
           <Tabs value={tab} onValueChange={(v) => setTab(v as QuickCaptureTab)}>
-            <TabsList className="w-full grid grid-cols-4 h-10">
+            <TabsList className="w-full grid grid-cols-5 h-10">
               <TabsTrigger value="task" className="text-xs gap-1">
-                <CheckSquare className="size-3.5" />
+                <CheckSquare className="size-3.5 hidden sm:block" />
                 <span>Việc</span>
               </TabsTrigger>
               <TabsTrigger value="event" className="text-xs gap-1">
-                <CalendarPlus className="size-3.5" />
+                <CalendarPlus className="size-3.5 hidden sm:block" />
                 <span>Lịch</span>
               </TabsTrigger>
               <TabsTrigger value="cooling" className="text-xs gap-1">
-                <PiggyBank className="size-3.5" />
+                <PiggyBank className="size-3.5 hidden sm:block" />
                 <span>Làm nguội</span>
               </TabsTrigger>
               <TabsTrigger value="wardrobe" className="text-xs gap-1">
-                <Shirt className="size-3.5" />
+                <Shirt className="size-3.5 hidden sm:block" />
                 <span>Tủ đồ</span>
+              </TabsTrigger>
+              <TabsTrigger value="link" className="text-xs gap-1">
+                <BookmarkPlus className="size-3.5 hidden sm:block" />
+                <span>Link</span>
               </TabsTrigger>
             </TabsList>
 
@@ -627,6 +634,14 @@ export function QuickCaptureSheet({
                   </Button>
                 </div>
               </form>
+            </TabsContent>
+            <TabsContent value="link" className="pt-4">
+              <QuickSaveLinkForm
+                key={`${open}-${sharePrefill?.url ?? ''}`}
+                initialUrl={defaultTab === 'link' ? sharePrefill?.url : undefined}
+                titleHint={defaultTab === 'link' ? sharePrefill?.shareTitle : undefined}
+                onDone={() => onOpenChange(false)}
+              />
             </TabsContent>
           </Tabs>
         </div>

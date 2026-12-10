@@ -168,3 +168,9 @@ export async function processWardrobePhoto(
     }
   }
 }
+
+/** Nén ảnh bìa (ảnh chụp màn hình bài Facebook/TikTok…) về WebP ≤ 768px trước khi tải lên */
+export async function compressCoverImage(input: Blob): Promise<Blob> {
+  const { webpBlob } = await blobToWebp768(input);
+  return webpBlob;
+}

@@ -2,12 +2,15 @@ import { startTransition, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import { MONDAY_FIRST_ORDER, ROADMAP_WEEKS, WD_FULL, WD_SHORT } from '../../../shared/roadmap/plan';
+import { MONDAY_FIRST_ORDER, WD_FULL, WD_SHORT } from '../../../shared/roadmap/plan';
 import {
   cellState,
   dayOfWeekVn,
   formatVnShortDate,
+  getRoadmapStartVn,
   isGrabDay,
+  planWeeksCount,
+  roadmapEndVn,
   weekSlots,
   type CellStateKind,
   type TrackerState
@@ -32,10 +35,14 @@ const MIN_STRIPE_STYLE: React.CSSProperties = {
 
 export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
   const navigate = useNavigate();
+  const roadmapStartVn = getRoadmapStartVn(state);
+  const roadmapEndDate = roadmapEndVn(roadmapStartVn);
+  const totalWeeks = planWeeksCount(roadmapStartVn);
+  const finalPhaseSpan = Math.max(1, totalWeeks - 8);
 
   const cols = useMemo(
-    () => Array.from({ length: ROADMAP_WEEKS }, (_, i) => weekSlots(i + 1)),
-    []
+    () => Array.from({ length: totalWeeks }, (_, i) => weekSlots(i + 1, roadmapStartVn)),
+    [totalWeeks, roadmapStartVn]
   );
 
   const stats = useMemo(() => {
@@ -69,11 +76,11 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
               id="goals-heatmap-heading"
               className="font-display text-xl font-semibold text-ink"
             >
-              Bản đồ 90 ngày (13 tuần)
+              Bản đồ 90 ngày ({totalWeeks} tuần)
             </h2>
           </CardTitle>
           <CardDescription className="text-ink-secondary">
-            Từ 08/12 đến 07/03. Mỗi cột là một tuần, mỗi ô là một ngày — bấm ô bất kỳ để mở ngày đó.
+            Từ {formatVnShortDate(roadmapStartVn)} đến {formatVnShortDate(roadmapEndDate)}. Mỗi cột là một tuần, mỗi ô là một ngày — bấm ô bất kỳ để mở ngày đó.
           </CardDescription>
         </div>
 
@@ -91,15 +98,16 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
 
       <CardContent className="space-y-4">
         <div className="w-full max-w-2xl space-y-2">
-          {/* 13x7 Heatmap Grid (Monday-first) */}
+          {/* Dynamic N x 7 Heatmap Grid (Monday-first) */}
           <div
             role="group"
-            aria-label="Bản đồ nhiệt lộ trình 90 ngày theo 13 tuần và 7 thứ trong tuần"
-            className="grid grid-cols-[24px_repeat(13,minmax(0,1fr))] gap-[3px] sm:gap-1.5 items-center"
+            aria-label={`Bản đồ nhiệt lộ trình 90 ngày theo ${totalWeeks} tuần và 7 thứ trong tuần`}
+            style={{ gridTemplateColumns: `24px repeat(${totalWeeks}, minmax(0, 1fr))` }}
+            className="grid gap-[3px] sm:gap-1.5 items-center"
           >
-            {/* Header row: blank corner + week numbers 1..13 */}
+            {/* Header row: blank corner + week numbers 1..N */}
             <span aria-hidden="true" />
-            {Array.from({ length: ROADMAP_WEEKS }, (_, i) => (
+            {Array.from({ length: totalWeeks }, (_, i) => (
               <span
                 key={`wh-${i + 1}`}
                 aria-hidden="true"
@@ -161,8 +169,11 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
             ))}
           </div>
 
-          {/* Phase bars aligned directly under the 13 columns */}
-          <div className="grid grid-cols-[24px_repeat(13,minmax(0,1fr))] gap-[3px] sm:gap-1.5 pt-1">
+          {/* Phase bars aligned directly under the week columns */}
+          <div
+            style={{ gridTemplateColumns: `24px repeat(${totalWeeks}, minmax(0, 1fr))` }}
+            className="grid gap-[3px] sm:gap-1.5 pt-1"
+          >
             <span aria-hidden="true" />
             <div className="col-span-4 border-t-2 border-border-strong pt-1 text-center text-[11px] font-medium text-ink-secondary truncate">
               Nền móng
@@ -170,8 +181,11 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
             <div className="col-span-4 border-t-2 border-accent/55 pt-1 text-center text-[11px] font-medium text-ink-secondary truncate">
               Tăng tốc
             </div>
-            <div className="col-span-5 border-t-2 border-status-success/55 pt-1 text-center text-[11px] font-medium text-ink-secondary truncate">
-              Tết, Sài Gòn
+            <div
+              style={{ gridColumn: `span ${finalPhaseSpan} / span ${finalPhaseSpan}` }}
+              className="border-t-2 border-status-success/55 pt-1 text-center text-[11px] font-medium text-ink-secondary truncate"
+            >
+              Về đích
             </div>
           </div>
         </div>

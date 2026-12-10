@@ -23,6 +23,11 @@ import {
   getVnDateParts,
   isItemCleanOnDate
 } from '../../shared/date-vn';
+import {
+  expandPlannerEventInRange,
+  parseJsonRecurrenceDays,
+  parseJsonRecurrenceExdates
+} from '../../shared/recurrence';
 import { DEFAULT_PROFILE_DNA } from '../db/bootstrap';
 import { fetchDaNangWeather, getWeatherOverridePreset } from './danang-weather';
 import { classifyDaNangClimate, filterAndBuildOutfits } from './danang-outfit';
@@ -320,12 +325,14 @@ export async function buildTodayBriefing(
       }>(),
     db
       .prepare(
-        `SELECT id, title, start_at, end_at, all_day, category, location_mode, formality
+        `SELECT id, title, start_at, end_at, all_day, category, location_mode, formality,
+                recurrence_days_json, recurrence_until, recurrence_exdates_json
          FROM planner_events
-         WHERE substr(start_at, 1, 10) <= ? AND substr(end_at, 1, 10) >= ?
+         WHERE (recurrence_days_json IS NULL AND substr(start_at, 1, 10) <= ? AND substr(end_at, 1, 10) >= ?)
+            OR (recurrence_days_json IS NOT NULL AND substr(start_at, 1, 10) <= ? AND (recurrence_until IS NULL OR recurrence_until >= ?))
          ORDER BY start_at ASC`
       )
-      .bind(dateVn, dateVn)
+      .bind(dateVn, dateVn, dateVn, addDaysVn(dateVn, -1))
       .all<{
         id: string;
         title: string;
@@ -335,6 +342,9 @@ export async function buildTodayBriefing(
         category: CalendarEventItem['sanitizedCategory'];
         location_mode: CalendarEventItem['locationMode'];
         formality: CalendarEventItem['formality'];
+        recurrence_days_json: string | null;
+        recurrence_until: string | null;
+        recurrence_exdates_json: string | null;
       }>(),
     db
       .prepare(
@@ -397,9 +407,46 @@ export async function buildTodayBriefing(
     formality: c.formality
   }));
 
-  const plannerEvents: CalendarEventItem[] = plannerEventRows.results.map((ev) =>
-    plannerEventToCalendarItem(ev, dateVn)
-  );
+  const plannerEvents: CalendarEventItem[] = plannerEventRows.results.flatMap((ev) => {
+    const recurrenceDays = parseJsonRecurrenceDays(ev.recurrence_days_json);
+    const recurrenceExdates = parseJsonRecurrenceExdates(ev.recurrence_exdates_json);
+    const expanded = expandPlannerEventInRange(
+      {
+        id: ev.id,
+        title: ev.title,
+        notes: '',
+        startAt: ev.start_at,
+        endAt: ev.end_at,
+        allDay: ev.all_day === 1,
+        color: 'cobalt',
+        locationMode: ev.location_mode,
+        formality: ev.formality,
+        category: ev.category,
+        recurrenceDays: recurrenceDays.length > 0 ? recurrenceDays : null,
+        recurrenceUntil: ev.recurrence_until,
+        recurrenceExdates,
+        createdAt: '',
+        updatedAt: ''
+      },
+      dateVn,
+      dateVn
+    );
+    return expanded.map((occ) =>
+      plannerEventToCalendarItem(
+        {
+          id: occ.id,
+          title: occ.title,
+          start_at: occ.startAt,
+          end_at: occ.endAt,
+          all_day: occ.allDay ? 1 : 0,
+          category: occ.category,
+          location_mode: occ.locationMode,
+          formality: occ.formality
+        },
+        dateVn
+      )
+    );
+  });
 
   const calendarEvents: CalendarEventItem[] = [...googleEvents, ...plannerEvents].sort(
     (a, b) => a.timeSlot.localeCompare(b.timeSlot) || a.id.localeCompare(b.id)

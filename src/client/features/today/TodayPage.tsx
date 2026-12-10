@@ -83,6 +83,7 @@ import {
   formatNumberVi,
   getCvTargetForPlanWeek,
   getDayDoc,
+  getRoadmapStartVn,
   idxOfPlanDay,
   isAfterPlan,
   isDefaultGrabDay,
@@ -727,9 +728,11 @@ export function TodayPage() {
   }, [trackerState, selectedDate]);
 
   // Việc Lộ trình 90 ngày của tuần đang xem (đồng bộ trực tiếp với Mục tiêu -> Việc từng tuần)
-  const currentRoadWeekNum = isInPlan(selectedDate)
-    ? roadWeekFor(weekOfPlanDay(selectedDate))
-    : 1;
+  const roadmapStartVn = getRoadmapStartVn(trackerState);
+  const inCurrentPlan = isInPlan(selectedDate, roadmapStartVn);
+  const afterCurrentPlan = isAfterPlan(selectedDate, roadmapStartVn);
+  const selectedPlanWeek = weekOfPlanDay(selectedDate, roadmapStartVn);
+  const currentRoadWeekNum = inCurrentPlan ? roadWeekFor(selectedPlanWeek) : 1;
   const roadmapWeekItems = useMemo(() => {
     const rawTasks = ROADMAP_WEEK_TASKS[currentRoadWeekNum - 1] ?? [];
     return rawTasks.map(([tag, text], idx) => {
@@ -785,8 +788,8 @@ export function TodayPage() {
   const sundayContextSummary = useMemo(() => {
     if (!showWeeklyReviewCard) return null;
     const refDate = b?.isSunday ? todayVn : addDaysVn(todayVn, -1);
-    const pw = weekOfPlanDay(refDate);
-    const ks = thisWeekDays(refDate);
+    const pw = weekOfPlanDay(refDate, roadmapStartVn);
+    const ks = thisWeekDays(refDate, roadmapStartVn);
     const groups = computeWeekGoals(trackerState, ks, getCvTargetForPlanWeek(pw));
     const lowest = groups
       .flatMap(([, ms]) => ms)
@@ -830,7 +833,7 @@ export function TodayPage() {
   const cvCount = appsOnDay(trackerState, selectedDate);
   const contentHrs = contentHoursOf(trackerState, selectedDate, dayDoc);
   const funds = computeFundsState(trackerState);
-  const planIdx = idxOfPlanDay(selectedDate) + 1;
+  const planIdx = idxOfPlanDay(selectedDate, roadmapStartVn) + 1;
   const dow = dayOfWeekVn(selectedDate);
 
   const climateIcon =
@@ -915,9 +918,9 @@ export function TodayPage() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
             <span>
-              {isInPlan(selectedDate)
-                ? `Ngày ${planIdx}/${ROADMAP_DAYS} · Tuần ${weekOfPlanDay(selectedDate)}`
-                : isAfterPlan(selectedDate)
+              {inCurrentPlan
+                ? `Ngày ${planIdx}/${ROADMAP_DAYS} · Tuần ${selectedPlanWeek}`
+                : afterCurrentPlan
                   ? 'Lộ trình 90 ngày đã hoàn tất'
                   : vnNow.isoWeekVn}
             </span>
@@ -1147,7 +1150,7 @@ export function TodayPage() {
               onRetry={refetchMits}
               yesterdayNextStep={yesterdayNextStep}
               roadmapSuggestions={
-                isInPlan(selectedDate)
+                inCurrentPlan
                   ? roadmapWeekItems
                       .filter((it) => !it.done)
                       .map(({ id, tag, text }) => ({ id, tag, text }))
@@ -1287,7 +1290,7 @@ export function TodayPage() {
           )}
 
           {/* Việc Lộ trình 90 ngày của tuần này (đồng bộ 2 chiều với trang Mục tiêu & đẩy 1 chạm sang MIT) */}
-          {isInPlan(selectedDate) && roadmapWeekItems.length > 0 && (
+          {inCurrentPlan && roadmapWeekItems.length > 0 && (
             <Card className="order-5 lg:order-none min-w-0">
               <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <div className="min-w-0">

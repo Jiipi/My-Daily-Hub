@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   Briefcase,
   CalendarDays,
   CheckSquare,
@@ -110,6 +111,15 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'life',
     icon: Video,
     description: 'Xưởng ý tưởng YouTube và cầu nối Đời sống → Nội dung'
+  },
+  {
+    id: 'saved',
+    label: 'Đã lưu',
+    shortLabel: 'Đã lưu',
+    path: '/saved',
+    group: 'life',
+    icon: Bookmark,
+    description: 'Nhạc, video và bài hay từ YouTube, Facebook, TikTok: ảnh bìa, mở đúng bài'
   },
   {
     id: 'wealth',

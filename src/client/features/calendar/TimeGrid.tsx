@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Circle, Lock, Pencil, Trash2, Unlink } from 'lucide-react';
+import { CheckCircle2, Circle, Lock, Pencil, Repeat, Trash2, Unlink } from 'lucide-react';
 import {
   useDraggable,
   useDroppable,
@@ -19,6 +19,7 @@ import {
   parseLocalTimeMinutes,
   snapMinutes
 } from '../../../shared/event-layout';
+import { formatRecurrenceSummary } from '../../../shared/recurrence';
 import {
   dayOfWeekVn,
   templatePlanOfDay,
@@ -99,7 +100,7 @@ interface EventBlockProps {
   columnCount: number;
   timeFormat: '24h' | '12h';
   onEditEvent: (item: UnifiedCalendarItem) => void;
-  onDeleteEvent: (id: string) => void;
+  onDeleteEvent: (id: string, occurrenceDate?: string) => void;
   onToggleTask: (taskId: string, done: boolean) => void;
   onUnscheduleTask: (taskId: string) => void;
   onResizeDuration: (item: UnifiedCalendarItem, nextDurationMin: number) => void;
@@ -268,6 +269,7 @@ function CalendarEventCardInner({
             >
               <div className="flex items-center gap-1 min-w-0 w-full">
                 {item.readonly && <Lock className="size-3 shrink-0" aria-hidden="true" />}
+                {item.isRecurring && <Repeat className="size-3 shrink-0 opacity-80" aria-hidden="true" />}
                 <span className={cn('text-xs font-semibold truncate', isDoneTask && 'line-through')}>
                   {item.title}
                 </span>
@@ -287,7 +289,9 @@ function CalendarEventCardInner({
                   ? 'Google · Chỉ đọc'
                   : item.source === 'task'
                     ? 'Việc đã xếp lịch'
-                    : 'Sự kiện lịch'}
+                    : item.isRecurring
+                      ? 'Sự kiện lặp'
+                      : 'Sự kiện lịch'}
               </Badge>
               <span className="text-xs font-mono tabular-nums text-ink-muted">
                 {startDateVn}
@@ -298,20 +302,44 @@ function CalendarEventCardInner({
               {startStr} – {endStr}
               {overnightSuffix} · {activeDurationMin} phút
             </p>
+            {item.isRecurring && item.recurrenceDays && item.recurrenceDays.length > 0 && (
+              <p className="text-[11px] text-accent flex items-center gap-1">
+                <Repeat className="size-3 shrink-0" aria-hidden="true" />
+                <span>{formatRecurrenceSummary(item.recurrenceDays, item.recurrenceUntil)}</span>
+              </p>
+            )}
             {item.notes && <p className="text-xs text-ink-muted pt-1">{item.notes}</p>}
           </div>
 
           {item.source === 'planner' && (
-            <div className="flex items-center gap-2 pt-1 border-t border-border">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border">
               <Button size="sm" variant="outline" className="flex-1" onClick={() => onEditEvent(item)}>
                 <Pencil className="size-3.5" />
-                <span>Sửa</span>
+                <span>{item.isRecurring ? 'Sửa chuỗi' : 'Sửa'}</span>
               </Button>
+              {item.isRecurring && item.occurrenceDateVn && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    onDeleteEvent(item.masterEventId ?? item.id, item.occurrenceDateVn)
+                  }
+                  aria-label={`Bỏ buổi ${item.title}`}
+                  className="text-xs"
+                >
+                  <span>Bỏ buổi này</span>
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="destructive"
-                onClick={() => onDeleteEvent(item.id)}
-                aria-label={`Xoá sự kiện ${item.title}`}
+                onClick={() => onDeleteEvent(item.masterEventId ?? item.id)}
+                aria-label={
+                  item.isRecurring
+                    ? `Xoá cả chuỗi lặp ${item.title}`
+                    : `Xoá sự kiện ${item.title}`
+                }
+                title={item.isRecurring ? 'Xoá cả chuỗi lặp' : 'Xoá sự kiện'}
               >
                 <Trash2 className="size-3.5" />
               </Button>
@@ -408,6 +436,7 @@ function CalendarEventBlock(props: EventBlockProps) {
 interface TimeGridProps {
   days: string[];
   todayVn: string;
+  scrollToNowNonce?: number;
   items: UnifiedCalendarItem[];
   trackerState: TrackerState;
   showTemplateSchedule: boolean;
@@ -415,7 +444,7 @@ interface TimeGridProps {
   timeFormat: '24h' | '12h';
   onClickSlot: (dateVn: string, startMin: number) => void;
   onEditEvent: (item: UnifiedCalendarItem) => void;
-  onDeleteEvent: (id: string) => void;
+  onDeleteEvent: (id: string, occurrenceDate?: string) => void;
   onToggleTask: (taskId: string, done: boolean) => void;
   onUnscheduleTask: (taskId: string) => void;
   onResizeDuration: (item: UnifiedCalendarItem, nextDurationMin: number) => void;
@@ -432,6 +461,7 @@ interface DaySegmentBlock {
 export function TimeGrid({
   days,
   todayVn,
+  scrollToNowNonce = 0,
   items,
   trackerState,
   showTemplateSchedule,
@@ -444,6 +474,7 @@ export function TimeGrid({
   onUnscheduleTask,
   onResizeDuration
 }: TimeGridProps) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const vn = getVnDateParts();
     return vn.hour * 60 + vn.minute;
@@ -457,6 +488,24 @@ export function TimeGrid({
     const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Tự cuộn lưới giờ tới khung giờ hiện tại (hoặc 07:30 nếu xem ngày khác) khi mở lưới hoặc bấm "Hôm nay"
+  const includesToday = days.includes(todayVn);
+  const viewSignature = `${days.length}:${includesToday ? 'today' : days[0] ?? ''}:${scrollToNowNonce}`;
+  const lastScrolledSigRef = useRef<string>('');
+  useEffect(() => {
+    if (lastScrolledSigRef.current === viewSignature) return;
+    lastScrolledSigRef.current = viewSignature;
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const vn = getVnDateParts();
+    const curMin = vn.hour * 60 + vn.minute;
+    const targetMin = includesToday
+      ? Math.max(DAY_START_MIN, Math.min(DAY_END_MIN - 180, curMin - 90))
+      : 7 * 60 + 30;
+    const targetPx = ((targetMin - DAY_START_MIN) / 60) * HOUR_HEIGHT_PX;
+    el.scrollTop = Math.max(0, Math.round(targetPx));
+  }, [viewSignature, includesToday]);
 
   const allDayItemsByDay = useMemo(() => {
     const map: Record<string, UnifiedCalendarItem[]> = {};
@@ -533,15 +582,20 @@ export function TimeGrid({
   );
 
   const isMultiDayView = days.length > 1;
+  const needsHorizontalMinWidth = days.length > 3;
 
   return (
     <div className="rounded-[var(--radius-lg)] border border-border bg-surface overflow-hidden">
-      <div className="overflow-x-auto w-full">
-        <div className={cn(isMultiDayView && 'min-w-[680px]')}>
-          {/* Day column headers */}
+      <div
+        ref={scrollContainerRef}
+        data-testid="calendar-timegrid-scroll"
+        className="overflow-x-auto overflow-y-auto max-h-[calc(100dvh-14.5rem)] min-h-[460px] w-full [--cal-gutter:46px] sm:[--cal-gutter:56px]"
+      >
+        <div className={cn(needsHorizontalMinWidth && 'min-w-[680px]')}>
+          {/* Day column headers (sticky while scrolling hours) */}
           <div
-            className="grid border-b border-border bg-surface-2/60"
-            style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` }}
+            className="sticky top-0 z-25 grid border-b border-border bg-surface-2/95 backdrop-blur-xs"
+            style={{ gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))` }}
           >
             <div className="h-12 border-r border-border flex items-center justify-center text-[10px] font-mono text-ink-muted">
               GMT+7
@@ -553,7 +607,7 @@ export function TimeGrid({
                 <div
                   key={d}
                   className={cn(
-                    'h-12 px-2 flex flex-col items-center justify-center border-r last:border-r-0 border-border',
+                    'h-12 px-1.5 sm:px-2 flex flex-col items-center justify-center border-r last:border-r-0 border-border',
                     isToday && 'bg-accent-soft/45'
                   )}
                 >
@@ -575,7 +629,7 @@ export function TimeGrid({
           {hasAnyAllDay && (
             <div
               className="grid border-b border-border bg-surface"
-              style={{ gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))` }}
+              style={{ gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))` }}
             >
               <div className="px-1 py-1.5 border-r border-border text-[10px] font-mono text-ink-muted text-center">
                 Cả ngày
@@ -593,13 +647,14 @@ export function TimeGrid({
                         type="button"
                         onClick={() => !ev.readonly && onEditEvent(ev)}
                         className={cn(
-                          'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer',
+                          'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer inline-flex items-center gap-1',
                           meta.bg,
                           meta.fg,
                           meta.border
                         )}
                       >
-                        {ev.title}
+                        {ev.isRecurring && <Repeat className="size-2.5 shrink-0" aria-hidden="true" />}
+                        <span className="truncate">{ev.title}</span>
                       </button>
                     );
                   })}
@@ -608,11 +663,11 @@ export function TimeGrid({
             </div>
           )}
 
-          {/* Full-height time grid (no nested max-h scroll trap so afternoon drops never runaway-scroll) */}
+          {/* Full-height time grid inside scroll container */}
           <div
             className="grid relative"
             style={{
-              gridTemplateColumns: `56px repeat(${days.length}, minmax(0, 1fr))`,
+              gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))`,
               height: `${TOTAL_HEIGHT_PX}px`
             }}
           >

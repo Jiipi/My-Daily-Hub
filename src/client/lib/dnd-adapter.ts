@@ -7,6 +7,9 @@ import {
   AutoScroller,
   Cursor,
   Feedback,
+  KeyboardSensor,
+  PointerActivationConstraints,
+  PointerSensor,
   PreventSelection
 } from '@dnd-kit/dom';
 
@@ -33,6 +36,18 @@ export const CALENDAR_DND_PLUGINS = [
   Cursor,
   Feedback,
   PreventSelection
+];
+
+/**
+ * Require >= 6px pointer movement before starting a drag on Calendar items so
+ * simple taps/clicks reliably open the event detail Popover instead of
+ * triggering a 0px drag-drop onto the underlying time slot.
+ */
+export const CALENDAR_DND_SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: [new PointerActivationConstraints.Distance({ value: 6 })]
+  }),
+  KeyboardSensor
 ];
 
 export interface DragPayload {

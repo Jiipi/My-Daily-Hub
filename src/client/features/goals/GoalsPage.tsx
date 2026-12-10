@@ -13,15 +13,18 @@ import { addDaysVn } from '../../../shared/date-vn';
 import {
   ROADMAP_PHASES,
   ROADMAP_STAGE_GOALS,
-  ROADMAP_START_OFFSET,
-  ROADMAP_START_VN,
   ROADMAP_WEEK_TASKS
 } from '../../../shared/roadmap/plan';
 import {
+  formatVnFullDate,
   formatVnShortDate,
+  getRoadmapBackbone,
+  getRoadmapStartVn,
   idxOfPlanDay,
   isAfterPlan,
+  roadmapEndVn,
   roadWeekFor,
+  startOffsetOf,
   weekOfPlanDay
 } from '../../../shared/roadmap/logic';
 import { FundsSection } from './FundsSection';
@@ -51,7 +54,13 @@ export function GoalsPage() {
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
 
-  const planCompleted = isAfterPlan(todayVn);
+  const state = tracker.state;
+  const roadmapStartVn = getRoadmapStartVn(state);
+  const roadmapEndDate = roadmapEndVn(roadmapStartVn);
+  const roadmapOffset = startOffsetOf(roadmapStartVn);
+  const backboneGoal = getRoadmapBackbone(state);
+
+  const planCompleted = isAfterPlan(todayVn, roadmapStartVn);
   // Giai đoạn 2 (06/02–30/06/2027) và Giai đoạn 3 (01/07–31/12/2027) vẫn diễn ra sau khi kết thúc lộ trình 90 ngày
   const currentStageId =
     todayVn < '2027-02-06'
@@ -61,12 +70,13 @@ export function GoalsPage() {
         : todayVn <= '2027-12-31'
           ? 3
           : -1;
-  const currentRoadWeek = idxOfPlanDay(todayVn) >= 0 ? roadWeekFor(weekOfPlanDay(todayVn)) : 1;
+  const currentRoadWeek =
+    idxOfPlanDay(todayVn, roadmapStartVn) >= 0
+      ? roadWeekFor(weekOfPlanDay(todayVn, roadmapStartVn))
+      : 1;
 
   const [openStages, setOpenStages] = useState<Set<number>>(() => new Set([currentStageId]));
   const [openWeeks, setOpenWeeks] = useState<Set<number>>(() => new Set([currentRoadWeek]));
-
-  const state = tracker.state;
 
   const roadmapTotals = useMemo(() => {
     let total = 0;
@@ -123,9 +133,9 @@ export function GoalsPage() {
       const weeks = phase.weeks.map((tasks) => {
         wnCursor++;
         const wn = wnCursor;
-        const mon = addDaysVn(ROADMAP_START_VN, (wn - 1) * 7 - ROADMAP_START_OFFSET);
-        const startDate = wn === 1 ? ROADMAP_START_VN : mon;
-        const endDate = addDaysVn(mon, wn === 12 ? 13 : 6);
+        const mon = addDaysVn(roadmapStartVn, (wn - 1) * 7 - roadmapOffset);
+        const startDate = wn === 1 ? roadmapStartVn : mon;
+        const endDate = wn === 12 ? roadmapEndDate : addDaysVn(mon, 6);
         const doneCount = tasks.filter((_t, i) => Boolean(state.road.done[`w${wn}-${i}`])).length;
 
         phaseTotal += tasks.length;
@@ -133,7 +143,7 @@ export function GoalsPage() {
 
         return {
           wn,
-          label: wn === 12 ? 'Tuần 12–13' : `Tuần ${wn}`,
+          label: wn === 12 ? 'Tuần 12+' : `Tuần ${wn}`,
           range: `${formatVnShortDate(startDate)}–${formatVnShortDate(endDate)}`,
           tasks,
           doneCount
@@ -147,7 +157,7 @@ export function GoalsPage() {
         weeks
       };
     });
-  }, [state.road.done]);
+  }, [state.road.done, roadmapStartVn, roadmapOffset, roadmapEndDate]);
 
   return (
     <div className="space-y-8">
@@ -155,7 +165,9 @@ export function GoalsPage() {
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
-            <span className="tabular-nums">08/12/2026 → 07/03/2027</span>
+            <span className="tabular-nums">
+              {formatVnFullDate(roadmapStartVn)} → {formatVnFullDate(roadmapEndDate)}
+            </span>
             <span aria-hidden="true">·</span>
             <span>90 ngày</span>
           </div>
@@ -163,7 +175,7 @@ export function GoalsPage() {
             Mục tiêu
           </h1>
           <p className="text-sm text-ink-secondary leading-relaxed">
-            <strong className="font-semibold text-ink">Xương sống:</strong> sau Tết có việc IT ở Sài Gòn, kênh vẫn lên đều mỗi tuần. Dài hạn: IT là thu nhập ổn định để theo đam mê content, và content dần có thêm chủ đề công nghệ.
+            <strong className="font-semibold text-ink">Xương sống:</strong> {backboneGoal}
           </p>
         </div>
 
@@ -184,10 +196,10 @@ export function GoalsPage() {
           <CardContent className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="space-y-0.5">
               <p className="text-sm font-semibold text-status-success-fg">
-                Chúc mừng! Chặng đường 90 ngày (08/12/2026 – 07/03/2027) đã hoàn tất.
+                Chúc mừng! Chặng đường 90 ngày ({formatVnFullDate(roadmapStartVn)} – {formatVnFullDate(roadmapEndDate)}) đã hoàn tất.
               </p>
               <p className="text-xs text-ink-secondary">
-                Toàn bộ biểu đồ nhiệt, quỹ tiết kiệm và danh sách việc cũ vẫn được lưu nguyên vẹn để bạn nhìn lại bất cứ lúc nào.
+                Toàn bộ biểu đồ nhiệt, quỹ tiết kiệm và danh sách việc cũ vẫn được lưu nguyên vẹn. Bạn có thể đổi ngày bắt đầu trong Cài đặt khi muốn chạy chu kỳ 90 ngày tiếp theo.
               </p>
             </div>
           </CardContent>

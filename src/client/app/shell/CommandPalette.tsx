@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { Command } from 'cmdk';
 import {
   Archive,
+  BookmarkPlus,
   CalendarDays,
   CalendarPlus,
   CheckSquare,
@@ -120,6 +121,14 @@ export function CommandPalette({
               >
                 <Shirt className="size-4 text-accent" />
                 <span className="flex-1">Thêm món vào Tủ đồ</span>
+              </Command.Item>
+              <Command.Item
+                value="luu link youtube facebook tiktok nhac video da luu bookmark"
+                onSelect={() => run(() => onOpenQuickCapture('link'))}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <BookmarkPlus className="size-4 text-accent" />
+                <span className="flex-1">Lưu link YouTube, Facebook, TikTok</span>
               </Command.Item>
             </Command.Group>
 

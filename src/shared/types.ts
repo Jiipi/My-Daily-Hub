@@ -350,6 +350,9 @@ export interface PlannerEvent {
   locationMode: LocationMode;
   formality: FormalityLevel;
   category: CalendarCategory;
+  recurrenceDays?: number[] | null;     // 0=CN..6=T7 (weekly repeat)
+  recurrenceUntil?: string | null;      // YYYY-MM-DD inclusive
+  recurrenceExdates?: string[];         // skipped occurrence dates YYYY-MM-DD
   createdAt: string;
   updatedAt: string;
 }
@@ -358,6 +361,13 @@ export type CalendarItemSource = 'planner' | 'google' | 'task';
 
 export interface UnifiedCalendarItem {
   id: string;
+  masterEventId?: string;
+  occurrenceDateVn?: string;
+  masterStartDateVn?: string;
+  isRecurring?: boolean;
+  recurrenceDays?: number[] | null;
+  recurrenceUntil?: string | null;
+  recurrenceExdates?: string[];
   source: CalendarItemSource;
   readonly: boolean;
   title: string;
@@ -473,6 +483,16 @@ export interface TrackerGrabRule {
   days: number[]; // 0..6 (CN=0..T7=6)
 }
 
+export type TrackerFundId = 'sg' | 'pc' | 'moto';
+
+export interface TrackerFundWithdrawal {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number; // VND (> 0)
+  fundId?: TrackerFundId;
+  note: string;
+}
+
 export interface TrackerPrefsDoc {
   grab: TrackerGrabRule[];
   start: number;
@@ -481,6 +501,9 @@ export interface TrackerPrefsDoc {
     pc: number;
     moto: number;
   };
+  withdrawals?: TrackerFundWithdrawal[];
+  roadmapStartVn?: string;
+  backboneGoal?: string;
 }
 
 export type TrackerDocPayload =
@@ -703,4 +726,36 @@ export interface ContentRetroSummary {
   avgCtrPct: number;
   avgRetention30sPct: number;
   bestRetentionTitle: string | null;
+}
+
+// ─── Đã lưu: kho link YouTube / Facebook / TikTok ───────────────────────────
+export type SavedLinkPlatform = 'youtube' | 'facebook' | 'tiktok' | 'other';
+export type SavedLinkThumbnailSource = 'auto' | 'manual' | 'none';
+export type SavedLinkMetaStatus = 'ok' | 'partial' | 'failed';
+
+export interface SavedLink {
+  id: string;
+  platform: SavedLinkPlatform;
+  url: string;
+  canonicalKey: string;
+  externalId: string | null;
+  title: string;
+  authorName: string | null;
+  note: string | null;
+  thumbnailUrl: string | null;
+  thumbnailSource: SavedLinkThumbnailSource;
+  isFavorite: boolean;
+  metaStatus: SavedLinkMetaStatus;
+  listIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  lastOpenedAt: string | null;
+}
+
+export interface SavedLinkList {
+  id: string;
+  name: string;
+  sortOrder: number;
+  linkCount: number;
+  createdAt: string;
 }

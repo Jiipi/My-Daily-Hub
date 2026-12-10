@@ -268,6 +268,13 @@ export const CalendarCategorySchema = v.picklist([
 export const LocationModeSchema = v.picklist(['indoor', 'outdoor', 'transit']);
 export const FormalityLevelSchema = v.picklist(['casual', 'smart_casual', 'formal', 'sporty']);
 
+const RecurrenceDaysSchema = v.pipe(
+  v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(6))),
+  v.maxLength(7)
+);
+
+const RecurrenceExdatesSchema = v.pipe(v.array(IsoDateSchema), v.maxLength(365));
+
 export const CreatePlannerEventSchema = v.pipe(
   v.object({
     title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
@@ -278,7 +285,10 @@ export const CreatePlannerEventSchema = v.pipe(
     color: v.optional(EventColorSchema, 'cobalt'),
     locationMode: v.optional(LocationModeSchema, 'indoor'),
     formality: v.optional(FormalityLevelSchema, 'casual'),
-    category: v.optional(CalendarCategorySchema, 'general')
+    category: v.optional(CalendarCategorySchema, 'general'),
+    recurrenceDays: v.optional(v.nullable(RecurrenceDaysSchema), null),
+    recurrenceUntil: v.optional(v.nullable(IsoDateSchema), null),
+    recurrenceExdates: v.optional(RecurrenceExdatesSchema, [])
   }),
   v.check(
     (ev) => (ev.allDay ? ev.endAt >= ev.startAt : ev.endAt > ev.startAt),
@@ -296,7 +306,10 @@ export const UpdatePlannerEventSchema = v.pipe(
     color: v.optional(EventColorSchema),
     locationMode: v.optional(LocationModeSchema),
     formality: v.optional(FormalityLevelSchema),
-    category: v.optional(CalendarCategorySchema)
+    category: v.optional(CalendarCategorySchema),
+    recurrenceDays: v.optional(v.nullable(RecurrenceDaysSchema)),
+    recurrenceUntil: v.optional(v.nullable(IsoDateSchema)),
+    recurrenceExdates: v.optional(RecurrenceExdatesSchema)
   }),
   v.check((ev) => {
     if (ev.startAt !== undefined && ev.endAt !== undefined) {
@@ -450,6 +463,16 @@ const TrackerGrabRuleEntries = {
 
 export const TrackerGrabRuleSchema = v.strictObject(TrackerGrabRuleEntries);
 
+const TrackerFundWithdrawalEntries = {
+  id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+  date: IsoDateSchema,
+  amount: v.pipe(v.number(), v.finite(), v.minValue(1), v.maxValue(100_000_000_000)),
+  fundId: v.optional(v.picklist(['sg', 'pc', 'moto'])),
+  note: v.optional(v.pipe(v.string(), v.maxLength(200)), '')
+};
+
+export const TrackerFundWithdrawalSchema = v.strictObject(TrackerFundWithdrawalEntries);
+
 export const TrackerPrefsDocSchema = v.strictObject({
   grab: v.pipe(v.array(TrackerGrabRuleSchema), v.minLength(1), v.maxLength(365)),
   start: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0),
@@ -457,7 +480,10 @@ export const TrackerPrefsDocSchema = v.strictObject({
     sg: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0),
     pc: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0),
     moto: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)), 0)
-  })
+  }),
+  withdrawals: v.optional(v.pipe(v.array(TrackerFundWithdrawalSchema), v.maxLength(500))),
+  roadmapStartVn: v.optional(IsoDateSchema),
+  backboneGoal: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(400)))
 });
 
 // Import schema uses lenient v.object() at every nesting level so unknown extra fields in backup JSON files are safely stripped
@@ -492,7 +518,12 @@ export const TrackerImportSchema = v.object({
           v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100_000_000_000)),
           0
         )
-      })
+      }),
+      withdrawals: v.optional(
+        v.pipe(v.array(v.object(TrackerFundWithdrawalEntries)), v.maxLength(500))
+      ),
+      roadmapStartVn: v.optional(IsoDateSchema),
+      backboneGoal: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(400)))
     })
   )
 });
@@ -568,4 +599,27 @@ export const CreateContentRetroSchema = v.object({
   retention30sPct: v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(100)),
   lessonLearned: v.pipe(v.string(), v.trim(), v.minLength(3), v.maxLength(360)),
   publishedDateVn: v.optional(IsoDateSchema)
+});
+
+// ─── Đã lưu: kho link YouTube / Facebook / TikTok ───────────────────────────
+const SavedLinkNoteSchema = v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(280)));
+const SavedLinkListIdsSchema = v.pipe(v.array(v.pipe(v.string(), v.maxLength(80))), v.maxLength(20));
+
+export const CreateSavedLinkSchema = v.object({
+  url: v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(2048)),
+  /** Tên gợi ý (vd. tiêu đề tab từ nút dấu trang), chỉ dùng khi không lấy được tên từ nền tảng */
+  titleHint: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(300))),
+  note: v.optional(SavedLinkNoteSchema),
+  listIds: v.optional(SavedLinkListIdsSchema)
+});
+
+export const UpdateSavedLinkSchema = v.object({
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))),
+  note: v.optional(SavedLinkNoteSchema),
+  isFavorite: v.optional(v.boolean()),
+  listIds: v.optional(SavedLinkListIdsSchema)
+});
+
+export const SavedLinkListNameSchema = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))
 });

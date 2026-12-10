@@ -7,6 +7,7 @@ import {
   CalendarPlus,
   CheckCircle2,
   FileText,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
@@ -17,6 +18,14 @@ import type { QuickCapturePrefill, QuickCaptureTab } from '@/app/shell/QuickCapt
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -100,6 +109,73 @@ export function CvPage() {
 
   // Filter state
   const [trackFilter, setTrackFilter] = useState<'all' | TrackerAppTrack>('all');
+
+  // Edit dialog state
+  const [editingApp, setEditingApp] = useState<TrackerAppItem | null>(null);
+  const [editCo, setEditCo] = useState('');
+  const [editRole, setEditRole] = useState('');
+  const [editTrack, setEditTrack] = useState<TrackerAppTrack>('web');
+  const [editDate, setEditDate] = useState('');
+  const [editStatus, setEditStatus] = useState<TrackerAppStatus>('sent');
+  const [editError, setEditError] = useState('');
+
+  const openEditDialog = (app: TrackerAppItem) => {
+    setEditingApp(app);
+    setEditCo(app.co);
+    setEditRole(app.role);
+    setEditTrack(app.track);
+    setEditDate(isDayKey(app.date) ? app.date : todayVn);
+    setEditStatus(app.status);
+    setEditError('');
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingApp) return;
+    if (!tracker.isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể sửa CV.');
+      return;
+    }
+    const trimmedCo = editCo.trim();
+    if (!trimmedCo) {
+      setEditError('Nhập tên công ty để lưu thay đổi.');
+      return;
+    }
+    const chosenDate = isDayKey(editDate) ? editDate : editingApp.date;
+    const updatedItem: TrackerAppItem = {
+      ...editingApp,
+      co: trimmedCo.slice(0, 160),
+      role: editRole.trim().slice(0, 160),
+      track: editTrack,
+      date: chosenDate,
+      status: editStatus
+    };
+    const becameInterview = editingApp.status !== 'interview' && editStatus === 'interview';
+    const nextList = allApps.map((item) => (item.id === editingApp.id ? updatedItem : item));
+
+    putTrackerDoc.mutate(
+      { id: 'apps', data: { list: nextList } },
+      {
+        onSuccess: () => {
+          setEditingApp(null);
+          if (becameInterview) {
+            toast.success(
+              `Đã cập nhật CV ${updatedItem.co} — tạo lịch phỏng vấn để chuẩn bị trang phục?`,
+              {
+                duration: 7000,
+                action: {
+                  label: 'Tạo lịch phỏng vấn',
+                  onClick: () => openInterviewEvent(updatedItem)
+                }
+              }
+            );
+          } else {
+            toast.success(`Đã cập nhật CV ${updatedItem.co}`);
+          }
+        }
+      }
+    );
+  };
 
   // Two-step safe delete arm state (3s timeout)
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
@@ -640,9 +716,10 @@ export function CvPage() {
               </Card>
             ) : (
               <>
-                {/* Desktop table (md+) */}
-                <Card className="hidden md:block min-w-0 py-0 overflow-hidden">
-                  <table className="w-full border-collapse text-sm">
+                {/* Desktop table (lg+) */}
+                <Card className="hidden lg:block min-w-0 py-0 overflow-hidden">
+                  <div className="overflow-x-auto w-full">
+                    <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-border bg-surface-2/60 text-left text-xs font-mono uppercase tracking-wider text-ink-muted">
                         <th className="py-3 pl-4 pr-3 font-medium">Ngày</th>
@@ -651,7 +728,7 @@ export function CvPage() {
                         <th className="py-3 px-3 font-medium">Hướng</th>
                         <th className="py-3 px-3 font-medium">Trạng thái</th>
                         <th className="py-3 pl-3 pr-4 text-right font-medium">
-                          <span className="sr-only">Xoá</span>
+                          <span className="sr-only">Thao tác</span>
                         </th>
                       </tr>
                     </thead>
@@ -724,6 +801,17 @@ export function CvPage() {
                                 )}
                                 <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => openEditDialog(app)}
+                                  aria-label={`Sửa CV ${app.co}`}
+                                  className="min-h-9 text-ink-muted hover:text-ink"
+                                >
+                                  <Pencil className="size-3.5" aria-hidden="true" />
+                                  <span>Sửa</span>
+                                </Button>
+                                <Button
+                                  type="button"
                                   variant={isArmed ? 'destructive' : 'ghost'}
                                   size="sm"
                                   onClick={() => handleDeleteClick(app)}
@@ -746,11 +834,12 @@ export function CvPage() {
                         );
                       })}
                     </tbody>
-                  </table>
+                    </table>
+                  </div>
                 </Card>
 
-                {/* Mobile stacked cards (< md, zero horizontal overflow at 375px) */}
-                <div className="md:hidden space-y-2.5">
+                {/* Mobile & tablet stacked cards (< lg, zero horizontal overflow at 375px & 768px) */}
+                <div className="lg:hidden space-y-2.5">
                   {sortedApps.map((app) => {
                     const isArmed = armedDeleteId === app.id;
                     const displayDate = isDayKey(app.date)
@@ -819,6 +908,17 @@ export function CvPage() {
 
                             <Button
                               type="button"
+                              variant="outline"
+                              onClick={() => openEditDialog(app)}
+                              aria-label={`Sửa CV ${app.co}`}
+                              className="min-h-11 shrink-0 px-3 text-ink-secondary hover:text-ink"
+                            >
+                              <Pencil className="size-4" aria-hidden="true" />
+                              <span className="sr-only">Sửa</span>
+                            </Button>
+
+                            <Button
+                              type="button"
                               variant={isArmed ? 'destructive' : 'outline'}
                               onClick={() => handleDeleteClick(app)}
                               aria-label={
@@ -845,6 +945,133 @@ export function CvPage() {
           </section>
         </>
       )}
+
+      {/* Edit CV Dialog */}
+      <Dialog
+        open={Boolean(editingApp)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingApp(null);
+            setEditError('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg font-semibold text-ink">
+              Sửa thông tin CV
+            </DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              Cập nhật công ty, vị trí, hướng ứng tuyển, ngày gửi hoặc trạng thái.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveEdit} noValidate className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="cv-edit-co" className="text-ink">
+                Công ty
+              </Label>
+              <Input
+                id="cv-edit-co"
+                value={editCo}
+                onChange={(e) => {
+                  setEditCo(e.target.value);
+                  if (editError) setEditError('');
+                }}
+                maxLength={160}
+                autoComplete="off"
+                aria-invalid={Boolean(editError)}
+                className="bg-bg border-border text-ink"
+              />
+              {editError && (
+                <p role="alert" className="text-xs font-medium text-status-danger-fg">
+                  {editError}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cv-edit-role" className="text-ink">
+                Vị trí
+              </Label>
+              <Input
+                id="cv-edit-role"
+                value={editRole}
+                onChange={(e) => setEditRole(e.target.value)}
+                maxLength={160}
+                autoComplete="off"
+                placeholder="Ví dụ: Backend Intern"
+                className="bg-bg border-border text-ink"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="cv-edit-track" className="text-ink">
+                  Hướng
+                </Label>
+                <select
+                  id="cv-edit-track"
+                  value={editTrack}
+                  onChange={(e) => setEditTrack(e.target.value as TrackerAppTrack)}
+                  className="h-10 w-full rounded-md border border-border bg-bg px-3 py-1.5 text-sm text-ink transition-colors outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/30 cursor-pointer"
+                >
+                  {TRACK_KEYS.map((key) => (
+                    <option key={key} value={key}>
+                      {TRACKER_TRACKS[key]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="cv-edit-date" className="text-ink">
+                  Ngày gửi
+                </Label>
+                <Input
+                  id="cv-edit-date"
+                  type="date"
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  className="bg-bg border-border text-ink font-mono tabular-nums h-10"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cv-edit-status" className="text-ink">
+                Trạng thái
+              </Label>
+              <select
+                id="cv-edit-status"
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as TrackerAppStatus)}
+                className="h-10 w-full rounded-md border border-border bg-bg px-3 py-1.5 text-sm text-ink transition-colors outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/30 cursor-pointer"
+              >
+                {STATUS_KEYS.map((s) => (
+                  <option key={s} value={s}>
+                    {TRACKER_APP_STATUSES[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingApp(null)}
+                disabled={putTrackerDoc.isPending}
+              >
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={putTrackerDoc.isPending || !editCo.trim()}>
+                {putTrackerDoc.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { startTransition } from 'react';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, CalendarDays, Lock, Plus } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Lock, Plus, Repeat } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -212,6 +212,7 @@ export function TodayTimelineCard({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           {ev.readonly && <Lock className="size-3 shrink-0 opacity-75" />}
+                          {ev.isRecurring && <Repeat className="size-3 shrink-0 opacity-75" />}
                           <span
                             className={cn(
                               'text-sm font-medium truncate',
@@ -226,7 +227,7 @@ export function TodayTimelineCard({
                             ? 'Google Calendar · Chỉ đọc'
                             : ev.source === 'task'
                               ? 'Việc đã xếp lịch'
-                              : ev.notes || 'Sự kiện lịch'}
+                              : ev.notes || (ev.isRecurring ? 'Sự kiện lặp hằng tuần' : 'Sự kiện lịch')}
                         </div>
                       </div>
                       <span className="font-mono text-xs tabular-nums shrink-0">{timeLabel}</span>

@@ -8,12 +8,14 @@ import {
   ChevronRight,
   GripVertical,
   Lock,
-  Plus
+  Plus,
+  Repeat
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import {
   CALENDAR_DND_PLUGINS,
+  CALENDAR_DND_SENSORS,
   DragDropProvider,
   useDraggable,
   type DragPayload,
@@ -40,7 +42,7 @@ import type { CalendarViewMode, PlannerTask, UnifiedCalendarItem } from '../../.
 import { EVENT_COLOR_META } from './event-styles';
 import { calendarItemToDraft, EventDialog, type EventDialogDraft } from './EventDialog';
 import { MiniCalendar } from './MiniCalendar';
-import { useCalendarRange, useDeleteEvent, useUpdateEvent } from './queries';
+import { useCalendarRange, useCreateEvent, useDeleteEvent, useUpdateEvent } from './queries';
 import { TimeGrid } from './TimeGrid';
 
 function getWeekStart(dateVn: string, weekStartsOn: 0 | 1): string {
@@ -125,6 +127,19 @@ export function CalendarPage() {
   const todayVn = useTodayVn();
   const [selectedDate, setSelectedDate] = useState(todayVn);
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
+  const [scrollToNowNonce, setScrollToNowNonce] = useState(0);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const [view, setView] = useState<CalendarViewMode>(() => {
     const param = searchParams.get('view') as CalendarViewMode | null;
@@ -147,12 +162,16 @@ export function CalendarPage() {
     setSearchParams(nextParams, { replace: true });
   };
 
-  // Compute date range for API query
+  // Compute date range for API query (trên mobile < 768px, chế độ Tuần hiển thị gọn 3 ngày không ép 680px)
   const range = useMemo(() => {
     if (view === 'day') {
       return { from: selectedDate, to: selectedDate, days: [selectedDate] };
     }
     if (view === 'week') {
+      if (isMobileViewport) {
+        const days = Array.from({ length: 3 }, (_, i) => addDaysVn(selectedDate, i));
+        return { from: days[0], to: days[days.length - 1], days };
+      }
       const start = getWeekStart(selectedDate, preferences.weekStartsOn);
       const days = Array.from({ length: 7 }, (_, i) => addDaysVn(start, i));
       return { from: days[0], to: days[6], days };
@@ -163,7 +182,7 @@ export function CalendarPage() {
     }
     const cells = buildMonthCells(selectedDate, preferences.weekStartsOn);
     return { from: cells[0], to: cells[cells.length - 1], days: cells };
-  }, [view, selectedDate, preferences.weekStartsOn]);
+  }, [view, selectedDate, preferences.weekStartsOn, isMobileViewport]);
 
   const calendarQuery = useCalendarRange(range.from, range.to);
   const tasksQuery = useTasks({ status: 'todo' });
@@ -172,6 +191,7 @@ export function CalendarPage() {
     queryFn: () => api.getProfileDna(),
     staleTime: 5 * 60_000
   });
+  const createEvent = useCreateEvent();
   const updateEvent = useUpdateEvent();
   const deleteEvent = useDeleteEvent();
   const updateTask = useUpdateTask();
@@ -212,7 +232,7 @@ export function CalendarPage() {
   const stepRange = (dir: 1 | -1) => {
     setSlideDir(dir);
     if (view === 'day') setSelectedDate((d) => addDaysVn(d, dir));
-    else if (view === 'week') setSelectedDate((d) => addDaysVn(d, dir * 7));
+    else if (view === 'week') setSelectedDate((d) => addDaysVn(d, dir * (isMobileViewport ? 3 : 7)));
     else if (view === 'agenda') setSelectedDate((d) => addDaysVn(d, dir * 14));
     else {
       const y = Number(selectedDate.slice(0, 4));
@@ -283,9 +303,55 @@ export function CalendarPage() {
           }
         );
       } else {
+        const draggedItem = items.find((it) => it.source === 'planner' && it.id === src.id);
+        if (draggedItem?.isRecurring && draggedItem.masterEventId) {
+          const masterId = draggedItem.masterEventId;
+          const occDate = draggedItem.occurrenceDateVn ?? src.sourceDateVn;
+          if (occDate === targetDateVn) {
+            const masterBaseDate = draggedItem.masterStartDateVn ?? targetDateVn;
+            const seriesStart = `${masterBaseDate}T${minutesToHHmm(startMin)}`;
+            const seriesEnd = addMinutesVnDateTime(seriesStart, duration);
+            updateEvent.mutate(
+              {
+                id: masterId,
+                payload: { startAt: seriesStart, endAt: seriesEnd }
+              },
+              {
+                onSuccess: () => {
+                  toast.success(`Đã đổi giờ chuỗi lặp sang ${minutesToHHmm(startMin)}`);
+                }
+              }
+            );
+          } else if (occDate) {
+            // Dời riêng 1 buổi sang ngày khác: tạo sự kiện lẻ ngày mới & bỏ buổi ngày cũ
+            createEvent.mutate(
+              {
+                title: draggedItem.title,
+                notes: draggedItem.notes,
+                startAt: nextStart,
+                endAt: nextEnd,
+                allDay: false,
+                color: draggedItem.color,
+                category: draggedItem.category,
+                locationMode: draggedItem.locationMode,
+                formality: draggedItem.formality
+              },
+              {
+                onSuccess: () => {
+                  deleteEvent.mutate({ id: masterId, occurrenceDate: occDate });
+                  toast.success(
+                    `Đã dời riêng buổi ${formatDdMmVn(occDate)} sang ${formatDdMmVn(targetDateVn)} ${minutesToHHmm(startMin)}`
+                  );
+                }
+              }
+            );
+          }
+          return;
+        }
+
         updateEvent.mutate(
           {
-            id: src.id,
+            id: draggedItem?.masterEventId ?? src.id,
             payload: { startAt: nextStart, endAt: nextEnd }
           },
           {
@@ -314,14 +380,26 @@ export function CalendarPage() {
         }
       );
     } else if (item.source === 'planner') {
+      const targetId = item.masterEventId ?? item.id;
+      const masterStartAt =
+        item.isRecurring && item.masterStartDateVn
+          ? `${item.masterStartDateVn}T${item.startAt.slice(11, 16)}`
+          : item.startAt;
+      const masterEndAt = addMinutesVnDateTime(masterStartAt, nextDurationMin);
       updateEvent.mutate(
         {
-          id: item.id,
-          payload: { endAt: nextEnd }
+          id: targetId,
+          payload: item.isRecurring
+            ? { startAt: masterStartAt, endAt: masterEndAt }
+            : { endAt: nextEnd }
         },
         {
           onSuccess: () => {
-            toast.success(`Đã đổi thời lượng đến ${endHHmm}`);
+            toast.success(
+              item.isRecurring
+                ? `Đã đổi thời lượng chuỗi lặp đến ${endHHmm}`
+                : `Đã đổi thời lượng đến ${endHHmm}`
+            );
           }
         }
       );
@@ -344,7 +422,11 @@ export function CalendarPage() {
       : ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
   return (
-    <DragDropProvider plugins={CALENDAR_DND_PLUGINS} onDragEnd={handleDragEnd}>
+    <DragDropProvider
+      plugins={CALENDAR_DND_PLUGINS}
+      sensors={CALENDAR_DND_SENSORS}
+      onDragEnd={handleDragEnd}
+    >
       <div className="space-y-5">
         {/* Calendar Toolbar */}
         <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -367,7 +449,10 @@ export function CalendarPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setSelectedDate(todayVn)}
+                onClick={() => {
+                  setSelectedDate(todayVn);
+                  setScrollToNowNonce((n) => n + 1);
+                }}
                 className="min-h-11 sm:min-h-7 px-2.5 text-xs"
               >
                 Hôm nay
@@ -405,7 +490,7 @@ export function CalendarPage() {
               {(
                 [
                   ['month', 'Tháng'],
-                  ['week', 'Tuần'],
+                  ['week', isMobileViewport ? '3 ngày' : 'Tuần'],
                   ['day', 'Ngày'],
                   ['agenda', 'Lịch trình']
                 ] as const
@@ -485,6 +570,7 @@ export function CalendarPage() {
                   <TimeGrid
                     days={range.days}
                     todayVn={todayVn}
+                    scrollToNowNonce={scrollToNowNonce}
                     items={items}
                     trackerState={trackerState}
                     showTemplateSchedule={preferences.showTemplateSchedule}
@@ -492,7 +578,9 @@ export function CalendarPage() {
                     timeFormat={preferences.timeFormat}
                     onClickSlot={(d, m) => openNewEvent(d, m)}
                     onEditEvent={openEditEvent}
-                    onDeleteEvent={(id) => deleteEvent.mutate(id)}
+                    onDeleteEvent={(id, occurrenceDate) =>
+                      deleteEvent.mutate({ id, occurrenceDate })
+                    }
                     onToggleTask={(taskId, done) =>
                       updateTask.mutate({
                         id: taskId,
@@ -565,18 +653,19 @@ export function CalendarPage() {
                                       }
                                     }}
                                     className={cn(
-                                      'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer',
+                                      'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer inline-flex items-center gap-1',
                                       meta.bg,
                                       meta.fg,
                                       meta.border
                                     )}
                                   >
+                                    {ev.isRecurring && <Repeat className="size-2.5 shrink-0" aria-hidden="true" />}
                                     {!ev.allDay && (
-                                      <span className="font-mono text-[10px] mr-1">
+                                      <span className="font-mono text-[10px] shrink-0">
                                         {isContinuation ? '↪' : ev.startAt.slice(11, 16)}
                                       </span>
                                     )}
-                                    {ev.title}
+                                    <span className="truncate">{ev.title}</span>
                                   </button>
                                 );
                               })}
@@ -656,6 +745,7 @@ export function CalendarPage() {
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-1.5">
                                           {ev.readonly && <Lock className="size-3 shrink-0" aria-hidden="true" />}
+                                          {ev.isRecurring && <Repeat className="size-3 shrink-0 opacity-80" aria-hidden="true" />}
                                           <span className="text-sm font-medium truncate">{ev.title}</span>
                                         </div>
                                         {ev.source === 'google' && (

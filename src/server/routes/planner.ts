@@ -3,6 +3,14 @@ import * as v from 'valibot';
 import type { Env } from '../env';
 import type { HubPreparedStatement } from '../db/sqlite-adapter';
 import { addDaysVn, getVnDateParts } from '../../shared/date-vn';
+import {
+  expandPlannerEventInRange,
+  normalizeRecurrenceDays,
+  normalizeRecurrenceExdates,
+  parseJsonRecurrenceDays,
+  parseJsonRecurrenceExdates,
+  plannerEventTouchesDateVn
+} from '../../shared/recurrence';
 import { isValidIsoDate } from '../../shared/url-safety';
 import {
   CreateHabitSchema,
@@ -55,8 +63,33 @@ interface PlannerEventRow {
   location_mode: LocationMode;
   formality: FormalityLevel;
   category: CalendarCategory;
+  recurrence_days_json: string | null;
+  recurrence_until: string | null;
+  recurrence_exdates_json: string | null;
   created_at: string;
   updated_at: string;
+}
+
+function mapPlannerEvent(row: PlannerEventRow): PlannerEvent {
+  const recurrenceDays = parseJsonRecurrenceDays(row.recurrence_days_json);
+  const recurrenceExdates = parseJsonRecurrenceExdates(row.recurrence_exdates_json);
+  return {
+    id: row.id,
+    title: row.title,
+    notes: row.notes,
+    startAt: row.start_at,
+    endAt: row.end_at,
+    allDay: row.all_day === 1,
+    color: row.color,
+    locationMode: row.location_mode,
+    formality: row.formality,
+    category: row.category,
+    recurrenceDays: recurrenceDays.length > 0 ? recurrenceDays : null,
+    recurrenceUntil: recurrenceDays.length > 0 ? row.recurrence_until : null,
+    recurrenceExdates,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
 }
 
 interface GoogleCalendarRow {
@@ -176,10 +209,6 @@ function parseTimeSlotToRange(
   };
 }
 
-function touchesDateVn(startAt: string, endAt: string, dateVn: string): boolean {
-  return startAt.slice(0, 10) <= dateVn && endAt.slice(0, 10) >= dateVn;
-}
-
 function mapTask(row: TaskRow): PlannerTask {
   return {
     id: row.id,
@@ -256,16 +285,20 @@ plannerRoutes.get('/calendar', async (c) => {
   const { from, to } = range;
   const rangeStart = `${from}T00:00`;
   const rangeEnd = `${to}T23:59`;
+  const lookbackDate = addDaysVn(from, -1);
 
   const [plannerRes, googleRes, scheduledTasksRes] = await Promise.all([
     c.env.DB.prepare(
       `SELECT id, title, notes, start_at, end_at, all_day, color,
-              location_mode, formality, category, created_at, updated_at
+              location_mode, formality, category,
+              recurrence_days_json, recurrence_until, recurrence_exdates_json,
+              created_at, updated_at
        FROM planner_events
-       WHERE start_at <= ? AND end_at >= ?
+       WHERE (recurrence_days_json IS NULL AND start_at <= ? AND end_at >= ?)
+          OR (recurrence_days_json IS NOT NULL AND substr(start_at, 1, 10) <= ? AND (recurrence_until IS NULL OR recurrence_until >= ?))
        ORDER BY start_at ASC, end_at ASC`
     )
-      .bind(rangeEnd, rangeStart)
+      .bind(rangeEnd, rangeStart, to, lookbackDate)
       .all<PlannerEventRow>(),
     c.env.DB.prepare(
       `SELECT id, date_vn, event_uid, time_slot, private_title,
@@ -294,20 +327,9 @@ plannerRoutes.get('/calendar', async (c) => {
   const items: UnifiedCalendarItem[] = [];
 
   for (const row of plannerRes.results) {
-    items.push({
-      id: row.id,
-      source: 'planner',
-      readonly: false,
-      title: row.title,
-      notes: row.notes,
-      startAt: row.start_at,
-      endAt: row.end_at,
-      allDay: row.all_day === 1,
-      color: row.color,
-      locationMode: row.location_mode,
-      formality: row.formality,
-      category: row.category
-    });
+    const mapped = mapPlannerEvent(row);
+    const expanded = expandPlannerEventInRange(mapped, from, to);
+    items.push(...expanded);
   }
 
   for (const row of googleRes.results) {
@@ -379,34 +401,14 @@ plannerRoutes.post('/events', async (c) => {
   const nowIso = new Date().toISOString();
   const { dateVn } = getVnDateParts();
 
-  const stmts: HubPreparedStatement[] = [
-    c.env.DB.prepare(
-      `INSERT INTO planner_events
-       (id, title, notes, start_at, end_at, all_day, color, location_mode, formality, category, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      id,
-      input.title,
-      input.notes,
-      input.startAt,
-      input.endAt,
-      input.allDay ? 1 : 0,
-      input.color,
-      input.locationMode,
-      input.formality,
-      input.category,
-      nowIso,
-      nowIso
-    )
-  ];
-
-  if (touchesDateVn(input.startAt, input.endAt, dateVn)) {
-    stmts.push(
-      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
-    );
-  }
-
-  await c.env.DB.batch(stmts);
+  const recurrenceDays = normalizeRecurrenceDays(input.recurrenceDays);
+  const recurrenceDaysJson = recurrenceDays.length > 0 ? JSON.stringify(recurrenceDays) : null;
+  const recurrenceUntil =
+    recurrenceDays.length > 0 && input.recurrenceUntil ? input.recurrenceUntil : null;
+  const recurrenceExdates =
+    recurrenceDays.length > 0 ? normalizeRecurrenceExdates(input.recurrenceExdates) : [];
+  const recurrenceExdatesJson =
+    recurrenceExdates.length > 0 ? JSON.stringify(recurrenceExdates) : null;
 
   const event: PlannerEvent = {
     id,
@@ -419,9 +421,45 @@ plannerRoutes.post('/events', async (c) => {
     locationMode: input.locationMode,
     formality: input.formality,
     category: input.category,
+    recurrenceDays: recurrenceDays.length > 0 ? recurrenceDays : null,
+    recurrenceUntil,
+    recurrenceExdates,
     createdAt: nowIso,
     updatedAt: nowIso
   };
+
+  const stmts: HubPreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO planner_events
+       (id, title, notes, start_at, end_at, all_day, color, location_mode, formality, category,
+        recurrence_days_json, recurrence_until, recurrence_exdates_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      id,
+      input.title,
+      input.notes,
+      input.startAt,
+      input.endAt,
+      input.allDay ? 1 : 0,
+      input.color,
+      input.locationMode,
+      input.formality,
+      input.category,
+      recurrenceDaysJson,
+      recurrenceUntil,
+      recurrenceExdatesJson,
+      nowIso,
+      nowIso
+    )
+  ];
+
+  if (plannerEventTouchesDateVn(event, dateVn)) {
+    stmts.push(
+      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    );
+  }
+
+  await c.env.DB.batch(stmts);
 
   return c.json({ ok: true, id, event }, 201);
 });
@@ -430,7 +468,9 @@ plannerRoutes.patch('/events/:id', async (c) => {
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare(
     `SELECT id, title, notes, start_at, end_at, all_day, color,
-            location_mode, formality, category, created_at, updated_at
+            location_mode, formality, category,
+            recurrence_days_json, recurrence_until, recurrence_exdates_json,
+            created_at, updated_at
      FROM planner_events WHERE id = ?`
   )
     .bind(id)
@@ -450,6 +490,7 @@ plannerRoutes.patch('/events/:id', async (c) => {
   }
 
   const input = parsed.output;
+  const existingMapped = mapPlannerEvent(existing);
   const nextTitle = input.title ?? existing.title;
   const nextNotes = input.notes ?? existing.notes;
   const nextStartAt = input.startAt ?? existing.start_at;
@@ -459,6 +500,22 @@ plannerRoutes.patch('/events/:id', async (c) => {
   const nextLocationMode = input.locationMode ?? existing.location_mode;
   const nextFormality = input.formality ?? existing.formality;
   const nextCategory = input.category ?? existing.category;
+
+  const nextRecurrenceDays =
+    input.recurrenceDays !== undefined
+      ? normalizeRecurrenceDays(input.recurrenceDays)
+      : existingMapped.recurrenceDays ?? [];
+  const isRecurringAfter = nextRecurrenceDays.length > 0;
+  const nextRecurrenceUntil = !isRecurringAfter
+    ? null
+    : input.recurrenceUntil !== undefined
+      ? input.recurrenceUntil
+      : existing.recurrence_until;
+  const nextRecurrenceExdates = !isRecurringAfter
+    ? []
+    : input.recurrenceExdates !== undefined
+      ? normalizeRecurrenceExdates(input.recurrenceExdates)
+      : existingMapped.recurrenceExdates ?? [];
 
   const rangeValid = nextAllDay ? nextEndAt >= nextStartAt : nextEndAt > nextStartAt;
   if (!rangeValid) {
@@ -470,15 +527,36 @@ plannerRoutes.patch('/events/:id', async (c) => {
 
   const nowIso = new Date().toISOString();
   const { dateVn } = getVnDateParts();
+
+  const event: PlannerEvent = {
+    id,
+    title: nextTitle,
+    notes: nextNotes,
+    startAt: nextStartAt,
+    endAt: nextEndAt,
+    allDay: nextAllDay,
+    color: nextColor,
+    locationMode: nextLocationMode,
+    formality: nextFormality,
+    category: nextCategory,
+    recurrenceDays: isRecurringAfter ? nextRecurrenceDays : null,
+    recurrenceUntil: nextRecurrenceUntil,
+    recurrenceExdates: nextRecurrenceExdates,
+    createdAt: existing.created_at,
+    updatedAt: nowIso
+  };
+
   const affectsToday =
-    touchesDateVn(existing.start_at, existing.end_at, dateVn) ||
-    touchesDateVn(nextStartAt, nextEndAt, dateVn);
+    plannerEventTouchesDateVn(existingMapped, dateVn) ||
+    plannerEventTouchesDateVn(event, dateVn);
 
   const stmts: HubPreparedStatement[] = [
     c.env.DB.prepare(
       `UPDATE planner_events
        SET title = ?, notes = ?, start_at = ?, end_at = ?, all_day = ?,
-           color = ?, location_mode = ?, formality = ?, category = ?, updated_at = ?
+           color = ?, location_mode = ?, formality = ?, category = ?,
+           recurrence_days_json = ?, recurrence_until = ?, recurrence_exdates_json = ?,
+           updated_at = ?
        WHERE id = ?`
     ).bind(
       nextTitle,
@@ -490,6 +568,9 @@ plannerRoutes.patch('/events/:id', async (c) => {
       nextLocationMode,
       nextFormality,
       nextCategory,
+      isRecurringAfter ? JSON.stringify(nextRecurrenceDays) : null,
+      nextRecurrenceUntil,
+      nextRecurrenceExdates.length > 0 ? JSON.stringify(nextRecurrenceExdates) : null,
       nowIso,
       id
     )
@@ -503,42 +584,65 @@ plannerRoutes.patch('/events/:id', async (c) => {
 
   await c.env.DB.batch(stmts);
 
-  const event: PlannerEvent = {
-    id,
-    title: nextTitle,
-    notes: nextNotes,
-    startAt: nextStartAt,
-    endAt: nextEndAt,
-    allDay: nextAllDay,
-    color: nextColor,
-    locationMode: nextLocationMode,
-    formality: nextFormality,
-    category: nextCategory,
-    createdAt: existing.created_at,
-    updatedAt: nowIso
-  };
-
   return c.json({ ok: true, event });
 });
 
 plannerRoutes.delete('/events/:id', async (c) => {
   const id = c.req.param('id');
+  const occurrenceDate = c.req.query('occurrenceDate')?.trim();
   const existing = await c.env.DB.prepare(
-    `SELECT start_at, end_at FROM planner_events WHERE id = ?`
+    `SELECT id, title, notes, start_at, end_at, all_day, color,
+            location_mode, formality, category,
+            recurrence_days_json, recurrence_until, recurrence_exdates_json,
+            created_at, updated_at
+     FROM planner_events WHERE id = ?`
   )
     .bind(id)
-    .first<{ start_at: string; end_at: string }>();
+    .first<PlannerEventRow>();
 
   if (!existing) {
     return c.json({ error: 'NOT_FOUND', message: 'Không tìm thấy sự kiện.' }, 404);
   }
 
+  const existingMapped = mapPlannerEvent(existing);
   const { dateVn } = getVnDateParts();
+
+  if (occurrenceDate) {
+    if (!isValidIsoDate(occurrenceDate)) {
+      return c.json({ error: 'INVALID_DATE', message: 'Ngày buổi lặp không hợp lệ.' }, 400);
+    }
+    if (existingMapped.recurrenceDays && existingMapped.recurrenceDays.length > 0) {
+      const nextExdates = normalizeRecurrenceExdates([
+        ...(existingMapped.recurrenceExdates ?? []),
+        occurrenceDate
+      ]);
+      const nowIso = new Date().toISOString();
+      const stmts: HubPreparedStatement[] = [
+        c.env.DB.prepare(
+          `UPDATE planner_events SET recurrence_exdates_json = ?, updated_at = ? WHERE id = ?`
+        ).bind(JSON.stringify(nextExdates), nowIso, id)
+      ];
+      if (occurrenceDate === dateVn || plannerEventTouchesDateVn(existingMapped, dateVn)) {
+        stmts.push(
+          c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(
+            dateVn
+          )
+        );
+      }
+      await c.env.DB.batch(stmts);
+      return c.json({
+        ok: true,
+        skippedOccurrence: occurrenceDate,
+        event: { ...existingMapped, recurrenceExdates: nextExdates, updatedAt: nowIso }
+      });
+    }
+  }
+
   const stmts: HubPreparedStatement[] = [
     c.env.DB.prepare(`DELETE FROM planner_events WHERE id = ?`).bind(id)
   ];
 
-  if (touchesDateVn(existing.start_at, existing.end_at, dateVn)) {
+  if (plannerEventTouchesDateVn(existingMapped, dateVn)) {
     stmts.push(
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );

@@ -1,16 +1,20 @@
-import { startTransition, useMemo, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import NumberFlow from '@number-flow/react';
 import {
   AlertCircle,
+  Archive,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Flame,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Sparkles,
+  Trash2,
   TrendingDown,
   Wallet
 } from 'lucide-react';
@@ -27,9 +31,6 @@ import { addDaysVn } from '../../../shared/date-vn';
 import {
   MONDAY_FIRST_ORDER,
   ROADMAP_DAYS,
-  ROADMAP_START_OFFSET,
-  ROADMAP_START_VN,
-  ROADMAP_WEEKS,
   WD_FULL,
   WD_SHORT
 } from '../../../shared/roadmap/plan';
@@ -46,9 +47,12 @@ import {
   formatVnShortDate,
   getCvTargetForPlanWeek,
   getDayDoc,
+  getRoadmapStartVn,
   isAfterPlan,
   isGrabDay,
   phaseOfWeek,
+  planWeeksCount,
+  startOffsetOf,
   weekDays,
   weekOfPlanDay,
   weekSlots,
@@ -58,7 +62,13 @@ import type { Habit } from '../../../shared/types';
 import { ActivityChart13Weeks } from './ActivityChart13Weeks';
 import { getHabitColorMeta } from './colors';
 import { HabitDialog } from './HabitDialog';
-import { useHabitLogs, useHabits, useUpsertHabitLog } from './queries';
+import {
+  useDeleteHabit,
+  useHabitLogs,
+  useHabits,
+  useUpdateHabit,
+  useUpsertHabitLog
+} from './queries';
 
 const CELL_STATE_LABEL: Record<CellStateKind, string> = {
   full: 'Ngày đủ',
@@ -83,48 +93,101 @@ function computeCustomHabitStreak(habitId: string, logKeys: Set<string>, todayVn
 export function HabitsPage() {
   const navigate = useNavigate();
   const todayVn = useTodayVn();
-  const planCompleted = isAfterPlan(todayVn);
-  const currentPlanWeek = weekOfPlanDay(todayVn);
+  const tracker = useTrackerDocs();
+  const state = tracker.state;
+  const roadmapStartVn = getRoadmapStartVn(state);
+  const roadmapOffset = startOffsetOf(roadmapStartVn);
+  const totalPlanWeeks = planWeeksCount(roadmapStartVn);
+  const planCompleted = isAfterPlan(todayVn, roadmapStartVn);
+  const currentPlanWeek = weekOfPlanDay(todayVn, roadmapStartVn);
 
   const [selectedWeek, setSelectedWeek] = useState<number>(currentPlanWeek);
   const [calWeekAnchor, setCalWeekAnchor] = useState<string>(todayVn);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const [armedHardDeleteId, setArmedHardDeleteId] = useState<string | null>(null);
+  const hardDeleteTimerRef = useRef<number | null>(null);
 
-  const tracker = useTrackerDocs();
-  const habitsQuery = useHabits(false);
+  useEffect(() => {
+    setSelectedWeek(weekOfPlanDay(todayVn, roadmapStartVn));
+  }, [roadmapStartVn, todayVn]);
+
+  useEffect(() => {
+    return () => {
+      if (hardDeleteTimerRef.current !== null) {
+        window.clearTimeout(hardDeleteTimerRef.current);
+      }
+    };
+  }, []);
+
+  const habitsQuery = useHabits(true);
+  const updateHabit = useUpdateHabit();
+  const deleteHabit = useDeleteHabit();
   const upsertHabitLog = useUpsertHabitLog();
 
-  // Sau ngày 90 (08/03/2027), lưới thói quen cá nhân tự chuyển sang tuần lịch thường để vẫn tick & giữ streak liên tục
+  const activeHabits = useMemo(
+    () => habitsQuery.habits.filter((h) => !h.archivedAt),
+    [habitsQuery.habits]
+  );
+  const archivedHabits = useMemo(
+    () => habitsQuery.habits.filter((h) => Boolean(h.archivedAt)),
+    [habitsQuery.habits]
+  );
+
+  const handleRestoreHabit = (habit: Habit) => {
+    updateHabit.mutate({ id: habit.id, payload: { archivedAt: null } });
+  };
+
+  const handleHardDeleteClick = (habit: Habit) => {
+    if (armedHardDeleteId === habit.id) {
+      if (hardDeleteTimerRef.current !== null) {
+        window.clearTimeout(hardDeleteTimerRef.current);
+        hardDeleteTimerRef.current = null;
+      }
+      setArmedHardDeleteId(null);
+      deleteHabit.mutate({ id: habit.id, hard: true });
+      return;
+    }
+    if (hardDeleteTimerRef.current !== null) {
+      window.clearTimeout(hardDeleteTimerRef.current);
+    }
+    setArmedHardDeleteId(habit.id);
+    hardDeleteTimerRef.current = window.setTimeout(() => {
+      setArmedHardDeleteId(null);
+      hardDeleteTimerRef.current = null;
+    }, 3000);
+  };
+
+  // Sau ngày 90, lưới thói quen cá nhân tự chuyển sang tuần lịch thường để vẫn tick & giữ streak liên tục
   const fullMonToSun = useMemo(
     () =>
       planCompleted
         ? calWeekDays(calWeekAnchor)
         : Array.from({ length: 7 }, (_, i) =>
-            addDaysVn(ROADMAP_START_VN, (selectedWeek - 1) * 7 + i - ROADMAP_START_OFFSET)
+            addDaysVn(roadmapStartVn, (selectedWeek - 1) * 7 + i - roadmapOffset)
           ),
-    [planCompleted, calWeekAnchor, selectedWeek]
+    [planCompleted, calWeekAnchor, selectedWeek, roadmapStartVn, roadmapOffset]
   );
 
-  // Single log query window covering the full 13-week roadmap, 90 days before today for streaks, and any post-90 week
+  // Single log query window covering the full roadmap, 90 days before today for streaks, and any post-90 week
   const logsRange = useMemo(() => {
-    const planStartMon = addDaysVn(ROADMAP_START_VN, -ROADMAP_START_OFFSET);
-    const planEndSun = addDaysVn(ROADMAP_START_VN, ROADMAP_DAYS - 1);
+    const planStartMon = addDaysVn(roadmapStartVn, -roadmapOffset);
+    const planEndSun = addDaysVn(roadmapStartVn, ROADMAP_DAYS - 1);
     const lookbackStart = addDaysVn(todayVn, -90);
     const activeWeekStart = fullMonToSun[0] ?? todayVn;
     const activeWeekEnd = fullMonToSun[6] ?? todayVn;
     const from = [lookbackStart, planStartMon, activeWeekStart].sort()[0];
     const to = [todayVn, planEndSun, activeWeekEnd].sort().at(-1) ?? todayVn;
     return { from, to };
-  }, [todayVn, fullMonToSun]);
+  }, [todayVn, fullMonToSun, roadmapStartVn, roadmapOffset]);
 
   const logsQuery = useHabitLogs(logsRange.from, logsRange.to);
 
   // Selected week dates
-  const slots = useMemo(() => weekSlots(selectedWeek), [selectedWeek]);
-  const ks = useMemo(() => weekDays(selectedWeek), [selectedWeek]);
+  const slots = useMemo(() => weekSlots(selectedWeek, roadmapStartVn), [selectedWeek, roadmapStartVn]);
+  const ks = useMemo(() => weekDays(selectedWeek, roadmapStartVn), [selectedWeek, roadmapStartVn]);
 
-  const state = tracker.state;
   const streakDays = useMemo(() => computeStreak(state, todayVn), [state, todayVn]);
 
   const weekSummary = useMemo(() => {
@@ -229,7 +292,7 @@ export function HabitsPage() {
                 <span aria-hidden="true">·</span>
                 <span>{phaseOfWeek(selectedWeek)}</span>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">Tuần {selectedWeek}/{ROADMAP_WEEKS}</span>
+                <span className="tabular-nums">Tuần {selectedWeek}/{totalPlanWeeks}</span>
               </>
             )}
           </div>
@@ -319,7 +382,7 @@ export function HabitsPage() {
                     size="icon"
                     aria-label="Tuần trước"
                     disabled={selectedWeek <= 1}
-                    onClick={() => setSelectedWeek((w) => clampPlanWeek(w - 1))}
+                    onClick={() => setSelectedWeek((w) => clampPlanWeek(w - 1, roadmapStartVn))}
                     className="min-h-10 min-w-10 sm:size-9 shrink-0"
                   >
                     <ChevronLeft className="size-4" aria-hidden="true" />
@@ -357,8 +420,8 @@ export function HabitsPage() {
                     variant="outline"
                     size="icon"
                     aria-label="Tuần sau"
-                    disabled={selectedWeek >= ROADMAP_WEEKS}
-                    onClick={() => setSelectedWeek((w) => clampPlanWeek(w + 1))}
+                    disabled={selectedWeek >= totalPlanWeeks}
+                    onClick={() => setSelectedWeek((w) => clampPlanWeek(w + 1, roadmapStartVn))}
                     className="min-h-10 min-w-10 sm:size-9 shrink-0"
                   >
                     <ChevronRight className="size-4" aria-hidden="true" />
@@ -645,7 +708,7 @@ export function HabitsPage() {
                 </Button>
               </div>
             )}
-            {habitsQuery.habits.length > 0 && (
+            {activeHabits.length > 0 && (
               <Button variant="outline" size="sm" onClick={openCreateDialog} className="min-h-10 sm:min-h-9">
                 <Plus className="size-4" aria-hidden="true" />
                 <span>Thêm thói quen</span>
@@ -677,7 +740,7 @@ export function HabitsPage() {
               </Button>
             </CardContent>
           </Card>
-        ) : habitsQuery.habits.length === 0 ? (
+        ) : activeHabits.length === 0 ? (
           <Card>
             <CardContent className="py-10 flex flex-col items-center text-center gap-3">
               <div className="size-11 rounded-xl bg-surface-2 border border-border flex items-center justify-center text-ink-muted">
@@ -727,7 +790,7 @@ export function HabitsPage() {
 
               {/* Habit rows */}
               <div className="divide-y divide-border">
-                {habitsQuery.habits.map((habit) => {
+                {activeHabits.map((habit) => {
                   const colorMeta = getHabitColorMeta(habit.color);
                   const doneInWeek = fullMonToSun.filter((d) =>
                     habitLogKeySet.has(`${habit.id}:${d}`)
@@ -877,17 +940,111 @@ export function HabitsPage() {
             </CardContent>
           </Card>
         )}
+
+        {/* Archived habits collapsible list with 1-click restore & safe 2-step permanent delete */}
+        {!habitsQuery.isLoading && !habitsQuery.isError && archivedHabits.length > 0 && (
+          <Card className="min-w-0 py-0 overflow-hidden bg-surface/80">
+            <button
+              type="button"
+              onClick={() => setArchivedOpen((prev) => !prev)}
+              aria-expanded={archivedOpen}
+              aria-controls="archived-habits-panel"
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2/60 transition-colors cursor-pointer min-h-11"
+            >
+              <span className="inline-flex items-center gap-2 text-sm font-medium text-ink-secondary">
+                <Archive className="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+                <span>Đã lưu trữ ({archivedHabits.length})</span>
+              </span>
+              <ChevronDown
+                className={cn(
+                  'size-4 text-ink-muted transition-transform duration-180 shrink-0',
+                  archivedOpen && 'rotate-180'
+                )}
+                aria-hidden="true"
+              />
+            </button>
+
+            {archivedOpen && (
+              <div id="archived-habits-panel" className="border-t border-border divide-y divide-border">
+                {archivedHabits.map((habit) => {
+                  const colorMeta = getHabitColorMeta(habit.color);
+                  const isArmed = armedHardDeleteId === habit.id;
+                  const archivedDateLabel = habit.archivedAt
+                    ? formatVnShortDate(habit.archivedAt.slice(0, 10))
+                    : null;
+
+                  return (
+                    <div
+                      key={habit.id}
+                      className="px-4 py-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between min-w-0 bg-bg/50"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="size-2.5 rounded-full shrink-0 opacity-60"
+                          style={{ backgroundColor: colorMeta.dotVar }}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-ink-secondary truncate">
+                            {habit.name}
+                          </p>
+                          <p className="text-xs text-ink-muted font-mono tabular-nums">
+                            Mục tiêu {habit.targetPerWeek}/tuần
+                            {archivedDateLabel ? ` · Lưu trữ ${archivedDateLabel}` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={updateHabit.isPending || deleteHabit.isPending}
+                          onClick={() => handleRestoreHabit(habit)}
+                          className="min-h-10 sm:min-h-8 bg-surface"
+                        >
+                          <RotateCcw className="size-3.5 text-accent" aria-hidden="true" />
+                          <span>Khôi phục</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={isArmed ? 'destructive' : 'ghost'}
+                          size="sm"
+                          disabled={updateHabit.isPending || deleteHabit.isPending}
+                          onClick={() => handleHardDeleteClick(habit)}
+                          aria-label={
+                            isArmed
+                              ? `Xác nhận xoá hẳn thói quen ${habit.name}`
+                              : `Xoá hẳn thói quen ${habit.name}`
+                          }
+                          className={cn(
+                            'min-h-10 sm:min-h-8',
+                            !isArmed && 'text-ink-muted hover:text-status-danger-fg'
+                          )}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          <span>{isArmed ? 'Xoá hẳn?' : 'Xoá'}</span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        )}
       </section>
 
       {/* SECTION 3: Biểu đồ 13 tuần */}
       <section aria-labelledby="chart-13w-heading">
         <ActivityChart13Weeks
           trackerState={state}
-          habits={habitsQuery.habits}
+          habits={activeHabits}
           habitLogs={logsQuery.logs}
           selectedWeek={selectedWeek}
           todayVn={todayVn}
-          onSelectWeek={(w) => setSelectedWeek(clampPlanWeek(w))}
+          onSelectWeek={(w) => setSelectedWeek(clampPlanWeek(w, roadmapStartVn))}
         />
       </section>
 

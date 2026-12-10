@@ -5,6 +5,8 @@ export const ROADMAP_DAYS = 90;
 export const ROADMAP_WEEKS = 13;
 // START is Tuesday -> Monday-first offset = 1 (Mon=0, Tue=1, ..., Sun=6)
 export const ROADMAP_START_OFFSET = 1;
+export const ROADMAP_BACKBONE_DEFAULT =
+  'sau Tết có việc IT ở Sài Gòn, kênh vẫn lên đều mỗi tuần. Dài hạn: IT là thu nhập ổn định để theo đam mê content, và content dần có thêm chủ đề công nghệ.';
 
 export const TRACKER_TRACKS: Record<string, string> = {
   web: 'Web',

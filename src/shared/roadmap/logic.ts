@@ -2,14 +2,15 @@ import { addDaysVn } from '../date-vn';
 import type {
   TrackerAppItem,
   TrackerDayDoc,
+  TrackerFundId,
+  TrackerFundWithdrawal,
   TrackerPrefsDoc,
   TrackerRoadDoc
 } from '../types';
 import {
+  ROADMAP_BACKBONE_DEFAULT,
   ROADMAP_DAYS,
-  ROADMAP_START_OFFSET,
   ROADMAP_START_VN,
-  ROADMAP_WEEKS,
   TRACKER_CV_TARGETS,
   TRACKER_DAY_DEFAULT,
   TRACKER_FUNDS,
@@ -45,11 +46,12 @@ export interface WeekGoalMetric {
 export type WeekGoalGroup = [string, WeekGoalMetric[]];
 
 export interface FundProgress {
-  id: 'sg' | 'pc' | 'moto';
+  id: TrackerFundId;
   name: string;
   note: string;
   tg: number;
   got: number;
+  spent: number;
 }
 
 export function isDayKey(k: string): boolean {
@@ -70,33 +72,62 @@ export function nextDayKey(dateVn: string): string {
   return addDaysVn(dateVn, 1);
 }
 
-export function idxOfPlanDay(dateVn: string): number {
-  return Math.round((toUtcMs(dateVn) - toUtcMs(ROADMAP_START_VN)) / 86_400_000);
+export function getRoadmapStartVn(stateOrPrefs?: { prefs?: TrackerPrefsDoc } | TrackerPrefsDoc | null): string {
+  const prefs =
+    stateOrPrefs && 'prefs' in stateOrPrefs ? stateOrPrefs.prefs : (stateOrPrefs as TrackerPrefsDoc | undefined);
+  const raw = prefs?.roadmapStartVn;
+  return typeof raw === 'string' && isDayKey(raw) ? raw : ROADMAP_START_VN;
 }
 
-export function clampPlanWeek(w: number): number {
-  return Math.max(1, Math.min(ROADMAP_WEEKS, w));
+export function getRoadmapBackbone(stateOrPrefs?: { prefs?: TrackerPrefsDoc } | TrackerPrefsDoc | null): string {
+  const prefs =
+    stateOrPrefs && 'prefs' in stateOrPrefs ? stateOrPrefs.prefs : (stateOrPrefs as TrackerPrefsDoc | undefined);
+  const raw = prefs?.backboneGoal?.trim();
+  return raw ? raw : ROADMAP_BACKBONE_DEFAULT;
 }
 
-export function weekOfPlanDay(dateVn: string): number {
-  return clampPlanWeek(Math.floor((idxOfPlanDay(dateVn) + ROADMAP_START_OFFSET) / 7) + 1);
+export function startOffsetOf(startVn: string = ROADMAP_START_VN): number {
+  return (dayOfWeekVn(startVn) + 6) % 7;
 }
 
-export function isInPlan(dateVn: string): boolean {
-  const idx = idxOfPlanDay(dateVn);
+export function planWeeksCount(startVn: string = ROADMAP_START_VN): number {
+  return Math.ceil((ROADMAP_DAYS + startOffsetOf(startVn)) / 7);
+}
+
+export function roadmapEndVn(startVn: string = ROADMAP_START_VN): string {
+  return addDaysVn(startVn, ROADMAP_DAYS - 1);
+}
+
+export function idxOfPlanDay(dateVn: string, startVn: string = ROADMAP_START_VN): number {
+  return Math.round((toUtcMs(dateVn) - toUtcMs(startVn)) / 86_400_000);
+}
+
+export function clampPlanWeek(w: number, startVn: string = ROADMAP_START_VN): number {
+  return Math.max(1, Math.min(planWeeksCount(startVn), w));
+}
+
+export function weekOfPlanDay(dateVn: string, startVn: string = ROADMAP_START_VN): number {
+  return clampPlanWeek(
+    Math.floor((idxOfPlanDay(dateVn, startVn) + startOffsetOf(startVn)) / 7) + 1,
+    startVn
+  );
+}
+
+export function isInPlan(dateVn: string, startVn: string = ROADMAP_START_VN): boolean {
+  const idx = idxOfPlanDay(dateVn, startVn);
   return idx >= 0 && idx < ROADMAP_DAYS;
 }
 
-export function isAfterPlan(dateVn: string): boolean {
-  return idxOfPlanDay(dateVn) >= ROADMAP_DAYS;
+export function isAfterPlan(dateVn: string, startVn: string = ROADMAP_START_VN): boolean {
+  return idxOfPlanDay(dateVn, startVn) >= ROADMAP_DAYS;
 }
 
-export function isBeforePlan(dateVn: string): boolean {
-  return idxOfPlanDay(dateVn) < 0;
+export function isBeforePlan(dateVn: string, startVn: string = ROADMAP_START_VN): boolean {
+  return idxOfPlanDay(dateVn, startVn) < 0;
 }
 
-export function planStatus(dateVn: string): 'before' | 'active' | 'completed' {
-  const idx = idxOfPlanDay(dateVn);
+export function planStatus(dateVn: string, startVn: string = ROADMAP_START_VN): 'before' | 'active' | 'completed' {
+  const idx = idxOfPlanDay(dateVn, startVn);
   if (idx < 0) return 'before';
   if (idx >= ROADMAP_DAYS) return 'completed';
   return 'active';
@@ -107,7 +138,7 @@ export function roadWeekFor(planWeek: number): number {
 }
 
 export function phaseOfWeek(planWeek: number): string {
-  return planWeek <= 4 ? 'Nền móng' : planWeek <= 8 ? 'Tăng tốc' : 'Tết, Sài Gòn';
+  return planWeek <= 4 ? 'Nền móng' : planWeek <= 8 ? 'Tăng tốc' : 'Về đích';
 }
 
 export function calWeekDays(dateVn: string): string[] {
@@ -116,24 +147,30 @@ export function calWeekDays(dateVn: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDaysVn(dateVn, mondayOffset + i));
 }
 
-export function weekSlots(planWeek: number): Array<string | null> {
+export function weekSlots(planWeek: number, startVn: string = ROADMAP_START_VN): Array<string | null> {
+  const offset = startOffsetOf(startVn);
   return Array.from({ length: 7 }, (_, i) => {
-    const j = (planWeek - 1) * 7 + i - ROADMAP_START_OFFSET;
-    return j >= 0 && j < ROADMAP_DAYS ? addDaysVn(ROADMAP_START_VN, j) : null;
+    const j = (planWeek - 1) * 7 + i - offset;
+    return j >= 0 && j < ROADMAP_DAYS ? addDaysVn(startVn, j) : null;
   });
 }
 
-export function weekDays(planWeek: number): string[] {
-  return weekSlots(planWeek).filter((k): k is string => k !== null);
+export function weekDays(planWeek: number, startVn: string = ROADMAP_START_VN): string[] {
+  return weekSlots(planWeek, startVn).filter((k): k is string => k !== null);
 }
 
-export function thisWeekDays(todayVn: string): string[] {
-  return isInPlan(todayVn) ? weekDays(weekOfPlanDay(todayVn)) : calWeekDays(todayVn);
+export function thisWeekDays(todayVn: string, startVn: string = ROADMAP_START_VN): string[] {
+  return isInPlan(todayVn, startVn) ? weekDays(weekOfPlanDay(todayVn, startVn), startVn) : calWeekDays(todayVn);
 }
 
 export function formatVnShortDate(dateVn: string): string {
   const [, m, d] = dateVn.split('-');
   return `${d}/${m}`;
+}
+
+export function formatVnFullDate(dateVn: string): string {
+  const [y, m, d] = dateVn.split('-');
+  return `${d}/${m}/${y}`;
 }
 
 export function formatNumberVi(v: number): string {
@@ -162,7 +199,30 @@ export function normalizeTrackerPrefs(v: Partial<TrackerPrefsDoc> | undefined | 
     }))
     .sort((a, b) => a.from.localeCompare(b.from));
 
-  return {
+  const withdrawals: TrackerFundWithdrawal[] = (Array.isArray(v?.withdrawals) ? v.withdrawals : [])
+    .filter(
+      (w): w is TrackerFundWithdrawal =>
+        Boolean(w) &&
+        typeof w.id === 'string' &&
+        w.id.trim().length > 0 &&
+        isDayKey(String(w.date)) &&
+        Number.isFinite(Number(w.amount)) &&
+        Number(w.amount) > 0
+    )
+    .map((w) => {
+      const normalized: TrackerFundWithdrawal = {
+        id: w.id.trim().slice(0, 64),
+        date: w.date,
+        amount: pos(w.amount),
+        note: typeof w.note === 'string' ? w.note.slice(0, 200) : ''
+      };
+      if (w.fundId === 'sg' || w.fundId === 'pc' || w.fundId === 'moto') {
+        normalized.fundId = w.fundId;
+      }
+      return normalized;
+    });
+
+  const base: TrackerPrefsDoc = {
     grab: grab.length ? grab : TRACKER_PREFS_DEFAULT.grab.map((g) => ({ ...g, days: [...g.days] })),
     start: pos(v?.start),
     targets: {
@@ -171,6 +231,16 @@ export function normalizeTrackerPrefs(v: Partial<TrackerPrefsDoc> | undefined | 
       moto: pos(t.moto)
     }
   };
+  if (withdrawals.length > 0) {
+    base.withdrawals = withdrawals;
+  }
+  if (typeof v?.roadmapStartVn === 'string' && isDayKey(v.roadmapStartVn)) {
+    base.roadmapStartVn = v.roadmapStartVn;
+  }
+  if (typeof v?.backboneGoal === 'string' && v.backboneGoal.trim().length > 0) {
+    base.backboneGoal = v.backboneGoal.trim().slice(0, 400);
+  }
+  return base;
 }
 
 export function buildTrackerStateFromDocs(docs: Record<string, unknown>): TrackerState {
@@ -405,9 +475,17 @@ export function getCvTargetForPlanWeek(planWeek: number): number {
   return TRACKER_CV_TARGETS[planWeek - 1] ?? 0;
 }
 
-export function computeMoneyTotal(state: TrackerState): number {
+export function computeMoneySavedGross(state: TrackerState): number {
   const saved = Object.values(state.days).reduce((sum, d) => sum + (Number(d.money) || 0), 0);
   return (state.prefs.start || 0) + saved;
+}
+
+export function computeMoneyWithdrawn(state: TrackerState): number {
+  return (state.prefs.withdrawals ?? []).reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+}
+
+export function computeMoneyTotal(state: TrackerState): number {
+  return Math.max(0, computeMoneySavedGross(state) - computeMoneyWithdrawn(state));
 }
 
 export function computeFundsState(state: TrackerState): {
@@ -415,28 +493,42 @@ export function computeFundsState(state: TrackerState): {
   current: FundProgress | null;
   leftover: number;
   total: number;
+  gross: number;
+  withdrawn: number;
 } {
-  const total = computeMoneyTotal(state);
+  const gross = computeMoneySavedGross(state);
+  const withdrawn = computeMoneyWithdrawn(state);
+  const total = Math.max(0, gross - withdrawn);
+
+  const spentByFund: Record<TrackerFundId, number> = { sg: 0, pc: 0, moto: 0 };
+  for (const w of state.prefs.withdrawals ?? []) {
+    if (w.fundId === 'sg' || w.fundId === 'pc' || w.fundId === 'moto') {
+      spentByFund[w.fundId] += Number(w.amount) || 0;
+    }
+  }
+
   let left = total;
   let stop = false;
 
   const funds: FundProgress[] = TRACKER_FUNDS.map((f) => {
     const tg = state.prefs.targets[f.id] || 0;
+    const spent = spentByFund[f.id];
     let got = 0;
     if (!stop) {
       if (!tg) {
         stop = true;
       } else {
-        got = Math.min(left, tg);
+        const remainingNeed = Math.max(0, tg - spent);
+        got = Math.min(left, remainingNeed);
         left -= got;
-        if (got < tg) stop = true;
+        if (got + spent < tg) stop = true;
       }
     }
-    return { id: f.id, name: f.name, note: f.note, tg, got };
+    return { id: f.id, name: f.name, note: f.note, tg, got, spent };
   });
 
-  const current = funds.find((f) => !f.tg || f.got < f.tg) ?? null;
-  return { funds, current, leftover: left, total };
+  const current = funds.find((f) => !f.tg || f.got + f.spent < f.tg) ?? null;
+  return { funds, current, leftover: left, total, gross, withdrawn };
 }
 
 export function parseDeepWorkWindow(raw?: string): { start: string; end: string } | null {

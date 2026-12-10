@@ -1,6 +1,7 @@
 import { startTransition, Suspense, useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { Skeleton } from '@/components/ui/skeleton';
+import { parseSocialLink } from '../../../shared/link-parse';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
 import { MobileTabBar } from './MobileTabBar';
@@ -14,6 +15,7 @@ function defaultQuickCaptureTabForPath(pathname: string): QuickCaptureTab {
   if (pathname.startsWith('/calendar')) return 'event';
   if (pathname.startsWith('/wealth')) return 'cooling';
   if (pathname.startsWith('/wardrobe')) return 'wardrobe';
+  if (pathname.startsWith('/saved')) return 'link';
   return 'task';
 }
 import { Sidebar } from './Sidebar';
@@ -53,7 +55,7 @@ function extractSharePrefill(search: string): QuickCapturePrefill | null {
   const urlMatch = (sUrl || sText).match(/https?:\/\/[^\s]+/);
   const cleanUrl = urlMatch ? urlMatch[0] : '';
   const cleanTitle = [sTitle, sText.replace(cleanUrl, '').trim()].filter(Boolean).join(' · ');
-  return { title: cleanTitle, url: cleanUrl };
+  return { title: cleanTitle, url: cleanUrl, shareTitle: sTitle || undefined };
 }
 
 export function AppShell() {
@@ -100,7 +102,18 @@ export function AppShell() {
     const share = extractSharePrefill(search);
 
     if (pathname === '/capture' || (pathname.startsWith('/hub') && share)) {
-      openQuickCapture(share ? 'cooling' : 'task', share ?? undefined);
+      const social = share?.url ? parseSocialLink(share.url) : null;
+      // Nút dấu trang trên máy tính (?auto=1): lưu luôn rồi mở trang Đã lưu
+      if (share?.url && social && new URLSearchParams(search).get('auto') === '1') {
+        navigate('/saved', {
+          replace: true,
+          state: { autoSaveLink: { url: share.url, titleHint: share.shareTitle } }
+        });
+        return;
+      }
+      // Link YouTube / Facebook / TikTok chia sẻ từ app → tab Lưu link; link khác (mua sắm) → Kho làm nguội
+      const shareTab: QuickCaptureTab = social && social.platform !== 'other' ? 'link' : 'cooling';
+      openQuickCapture(share ? shareTab : 'task', share ?? undefined);
       navigate('/', { replace: true });
       return;
     }

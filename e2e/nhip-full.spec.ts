@@ -527,6 +527,84 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expect(page).toHaveURL(/\/$/);
   });
 
+  test('5b. Đã lưu: dán link YouTube/Facebook, yêu thích, lọc, xoá + hoàn tác, chia sẻ TikTok, chống trùng', async ({
+    page
+  }) => {
+    test.setTimeout(120_000);
+    await loginWithDevPin(page);
+    await page.goto('/saved');
+    await expect(page.getByRole('heading', { level: 1, name: 'Đã lưu' })).toBeVisible();
+    await expect(page.getByText('Chưa lưu bài nào')).toBeVisible();
+    await expectNoSeriousA11yIssues(page, 'saved-empty');
+
+    const urlInput = page.getByLabel('Dán link YouTube, Facebook hoặc TikTok');
+    const ytHref = 'https://www.youtube.com/watch?v=Llw9Q6akRo4';
+    const ytCard = page.locator('article', { has: page.locator(`a[href="${ytHref}"]`) });
+
+    // 1. Lưu YouTube (bỏ ?si=), ảnh bìa lấy từ i.ytimg.com
+    await urlInput.fill('https://youtu.be/Llw9Q6akRo4?si=e2e-tracking');
+    await urlInput.press('Enter');
+    await expect(ytCard).toBeVisible({ timeout: 20000 });
+    await expect(urlInput).toHaveValue('');
+    const listed = (await (await page.request.get('/api/saved-links')).json()) as {
+      links: Array<{ url: string; thumbnailUrl: string | null }>;
+    };
+    expect(listed.links.find((l) => l.url === ytHref)?.thumbnailUrl).toBe(
+      'https://i.ytimg.com/vi/Llw9Q6akRo4/hqdefault.jpg'
+    );
+
+    // 2. Lưu Facebook: bỏ tham số theo dõi, vẫn lưu dù không lấy được ảnh
+    const fbHref = 'https://www.facebook.com/somepage/posts/pfbid0e2eTest';
+    await urlInput.fill(`${fbHref}?mibextid=abc&__tn__=R`);
+    await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+    await expect(page.locator(`a[href="${fbHref}"]`)).toBeVisible({ timeout: 25000 });
+
+    // 3. Yêu thích + lọc
+    await ytCard.getByRole('button', { name: /^Yêu thích:/ }).click();
+    await expect(ytCard.getByRole('button', { name: /^Bỏ yêu thích:/ })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('group', { name: 'Lọc theo nền tảng' }).getByRole('button', { name: 'Yêu thích' }).click();
+    await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(1);
+    await page.getByRole('group', { name: 'Lọc theo nền tảng' }).getByRole('button', { name: 'TikTok' }).click();
+    await expect(page.getByText('Không có mục nào khớp bộ lọc.')).toBeVisible();
+    await page.getByRole('button', { name: 'Bỏ lọc' }).click();
+    await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(2);
+
+    // 4. Xoá rồi Hoàn tác
+    await ytCard.getByRole('button', { name: /^Tuỳ chọn:/ }).click();
+    await page.getByRole('button', { name: 'Xoá', exact: true }).click();
+    await expect(ytCard).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hoàn tác' }).click();
+    await expect(ytCard).toBeVisible({ timeout: 8000 });
+
+    // 5. Dán lại cùng bài qua YouTube Music → báo trùng, không thêm thẻ
+    await urlInput.fill('https://music.youtube.com/watch?v=Llw9Q6akRo4&si=x');
+    await urlInput.press('Enter');
+    await expect(page.getByText('Bài này đã có trong Đã lưu.')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(2);
+
+    // 6. Chia sẻ từ app (PWA share target) → tab Link có sẵn link TikTok
+    await page.goto(
+      '/capture?share_title=Video+hay&share_text=' +
+        encodeURIComponent('Xem nè https://www.tiktok.com/@e2e.user/video/7312345678901234567?_r=1')
+    );
+    const linkField = page.getByLabel('Link YouTube, Facebook hoặc TikTok');
+    await expect(linkField).toHaveValue(/tiktok\.com\/@e2e\.user\/video\/7312345678901234567/);
+    await expect(page.getByText('Nhận ra: TikTok.')).toBeVisible();
+    await page.getByRole('button', { name: 'Lưu vào Đã lưu' }).click();
+    await expect(page.getByText(/^Đã lưu "/)).toBeVisible({ timeout: 25000 });
+    await page.goto('/saved');
+    await expect(
+      page.locator('a[href="https://www.tiktok.com/@e2e.user/video/7312345678901234567"]')
+    ).toBeVisible();
+
+    // 7. Mobile 375: không tràn ngang, Axe AA
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.reload();
+    await expect(ytCard).toBeVisible();
+    await expectNoHorizontalOverflow(page, 'saved-375');
+    await expectNoSeriousA11yIssues(page, 'saved-375');
+  });
+
   test('6. All 11 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
     page
   }) => {
@@ -543,6 +621,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { path: '/wardrobe', slug: 'wardrobe' },
       { path: '/content', slug: 'content' },
       { path: '/wealth', slug: 'wealth' },
+      { path: '/saved', slug: 'saved' },
       { path: '/settings', slug: 'settings' },
       { path: '/styleguide', slug: 'styleguide' }
     ];

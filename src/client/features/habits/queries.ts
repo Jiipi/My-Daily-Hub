@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import type { EventColor, Habit, HabitLog } from '../../../shared/types';
 
 export const HABITS_KEY = ['habits'] as const;
+export const HABITS_ALL_KEY = ['habits', 'all'] as const;
 export const HABIT_LOGS_PREFIX = ['habits', 'logs'] as const;
 
 export function habitLogsKey(from: string, to: string) {
@@ -12,7 +13,7 @@ export function habitLogsKey(from: string, to: string) {
 
 export function useHabits(includeArchived = false) {
   const query = useQuery({
-    queryKey: includeArchived ? [...HABITS_KEY, 'all'] : HABITS_KEY,
+    queryKey: includeArchived ? HABITS_ALL_KEY : HABITS_KEY,
     queryFn: () => api.getHabits(includeArchived)
   });
 
@@ -50,26 +51,35 @@ export function useCreateHabit() {
     onMutate: async (payload) => {
       await queryClient.cancelQueries({ queryKey: HABITS_KEY });
       const previous = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_KEY);
+      const previousAll = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY);
 
       const optimisticHabit: Habit = {
         id: `temp-${Date.now()}`,
         name: payload.name.trim(),
         color: payload.color ?? 'cobalt',
         targetPerWeek: payload.targetPerWeek ?? 5,
-        sortOrder: payload.sortOrder ?? ((previous?.habits.length ?? 0) + 1) * 1000,
+        sortOrder:
+          payload.sortOrder ??
+          (((previousAll?.habits.length ?? previous?.habits.length ?? 0) + 1) * 1000),
         archivedAt: null,
         createdAt: new Date().toISOString()
       };
 
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) => ({
-        habits: [...(old?.habits ?? []), optimisticHabit]
-      }));
+      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) =>
+        old ? { habits: [...old.habits, optimisticHabit] } : old
+      );
+      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY, (old) =>
+        old ? { habits: [...old.habits, optimisticHabit] } : old
+      );
 
-      return { previous };
+      return { previous, previousAll };
     },
     onError: (err, _vars, ctx) => {
       if (ctx?.previous) {
         queryClient.setQueryData(HABITS_KEY, ctx.previous);
+      }
+      if (ctx?.previousAll) {
+        queryClient.setQueryData(HABITS_ALL_KEY, ctx.previousAll);
       }
       if ((err as { status?: number })?.status !== 401) {
         toast.error(err instanceof Error ? err.message : 'Không thể tạo thói quen');
@@ -103,6 +113,7 @@ export function useUpdateHabit() {
     onMutate: async ({ id, payload }) => {
       await queryClient.cancelQueries({ queryKey: HABITS_KEY });
       const previous = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_KEY);
+      const previousAll = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY);
 
       queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) => {
         if (!old) return old;
@@ -111,19 +122,32 @@ export function useUpdateHabit() {
           .filter((h) => !h.archivedAt);
         return { habits: updated };
       });
+      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY, (old) => {
+        if (!old) return old;
+        return {
+          habits: old.habits.map((h) => (h.id === id ? { ...h, ...payload } : h))
+        };
+      });
 
-      return { previous };
+      return { previous, previousAll };
     },
     onError: (err, _vars, ctx) => {
       if (ctx?.previous) {
         queryClient.setQueryData(HABITS_KEY, ctx.previous);
       }
+      if (ctx?.previousAll) {
+        queryClient.setQueryData(HABITS_ALL_KEY, ctx.previousAll);
+      }
       if ((err as { status?: number })?.status !== 401) {
         toast.error(err instanceof Error ? err.message : 'Không thể cập nhật thói quen');
       }
     },
-    onSuccess: () => {
-      toast.success('Đã cập nhật thói quen');
+    onSuccess: (res, vars) => {
+      if (vars.payload.archivedAt === null) {
+        toast.success(`Đã khôi phục thói quen "${res.habit.name}"`);
+      } else {
+        toast.success('Đã cập nhật thói quen');
+      }
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: HABITS_KEY });
@@ -141,27 +165,61 @@ export function useDeleteHabit() {
 
   return useMutation({
     mutationFn: ({ id, hard = false }: DeleteHabitInput) => api.deleteHabit(id, hard),
-    onMutate: async ({ id }) => {
+    onMutate: async ({ id, hard = false }) => {
       await queryClient.cancelQueries({ queryKey: HABITS_KEY });
       const previous = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_KEY);
+      const previousAll = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY);
+      const archivedNow = new Date().toISOString();
 
       queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) => {
         if (!old) return old;
         return { habits: old.habits.filter((h) => h.id !== id) };
       });
+      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY, (old) => {
+        if (!old) return old;
+        if (hard) {
+          return { habits: old.habits.filter((h) => h.id !== id) };
+        }
+        return {
+          habits: old.habits.map((h) => (h.id === id ? { ...h, archivedAt: archivedNow } : h))
+        };
+      });
 
-      return { previous };
+      return { previous, previousAll };
     },
     onError: (err, _vars, ctx) => {
       if (ctx?.previous) {
         queryClient.setQueryData(HABITS_KEY, ctx.previous);
+      }
+      if (ctx?.previousAll) {
+        queryClient.setQueryData(HABITS_ALL_KEY, ctx.previousAll);
       }
       if ((err as { status?: number })?.status !== 401) {
         toast.error(err instanceof Error ? err.message : 'Không thể lưu trữ thói quen');
       }
     },
     onSuccess: (_res, vars) => {
-      toast.success(vars.hard ? 'Đã xoá thói quen' : 'Đã lưu trữ thói quen');
+      if (vars.hard) {
+        toast.success('Đã xoá hẳn thói quen');
+      } else {
+        toast.success('Đã lưu trữ thói quen', {
+          duration: 6000,
+          action: {
+            label: 'Hoàn tác',
+            onClick: () => {
+              void api
+                .updateHabit(vars.id, { archivedAt: null })
+                .then((res) => {
+                  void queryClient.invalidateQueries({ queryKey: HABITS_KEY });
+                  toast.success(`Đã khôi phục "${res.habit.name}"`);
+                })
+                .catch(() => {
+                  toast.error('Không thể khôi phục thói quen');
+                });
+            }
+          }
+        });
+      }
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: HABITS_KEY });
