@@ -692,10 +692,130 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expectNoSeriousA11yIssues(page, 'stream-probe-375');
   });
 
-  test('6. All 11 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
+  test('5d. Tủ Phim: tự tìm tên phim lấy poster, lọc Quốc gia & Đài truyền hình, đổi trạng thái, xoá + hoàn tác', async ({
     page
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(90_000);
+    await loginWithDevPin(page);
+
+    // Giả lập API tìm phim để E2E chạy ổn định, tức thì và không phụ thuộc mạng ngoài
+    const mockPosterUrl =
+      'https://m.media-amazon.com/images/M/MV5BMjAxMzY3NjcxNF5BMl5BanBnXkFtZTcwNTI5OTM0Mw@@._V1_UX500_.jpg';
+
+    await page.route('**/api/movies/search?*', async (route) => {
+      const url = new URL(route.request().url());
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const results = q.includes('khánh') || q.includes('khanh')
+        ? [
+            {
+              externalSource: 'imdb',
+              externalId: 'tt11273352',
+              title: 'Khánh dư niên',
+              originalTitle: 'Joy of Life',
+              year: 2019,
+              kind: 'series',
+              region: 'trung_quoc',
+              network: 'Tencent Video (WeTV)',
+              posterUrl: null,
+              subtitle: 'Trương Nhược Quân, Lý Thấm'
+            }
+          ]
+        : [
+            {
+              externalSource: 'imdb',
+              externalId: 'tt27668559',
+              title: 'Nữ hoàng nước mắt',
+              originalTitle: 'Queen of Tears',
+              year: 2024,
+              kind: 'series',
+              region: 'han_quoc',
+              network: 'tvN',
+              posterUrl: mockPosterUrl,
+              subtitle: 'Kim Soo-hyun, Kim Ji-won'
+            }
+          ];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ results, source: 'e2e-mock' })
+      });
+    });
+
+    await page.goto('/movies');
+    await expect(page.getByRole('heading', { level: 1, name: 'Tủ Phim' })).toBeVisible();
+    await expect(page.getByText('Tủ poster phim của bạn còn trống')).toBeVisible();
+    await expectNoSeriousA11yIssues(page, 'movies-empty');
+
+    // 1. Gõ tên phim 1 (Hàn Quốc · tvN) -> bấm Lưu ngay
+    const lookupInput = page.getByLabel(
+      /Nhập tên phim để tự lấy đúng thông tin, ảnh poster, quốc gia & đài phát sóng/i
+    );
+    await lookupInput.fill('Nữ hoàng nước mắt');
+    await expect(page.getByText('Queen of Tears')).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Lưu ngay' }).first().click();
+
+    const krCard = page.locator('article', {
+      has: page.getByRole('heading', { name: 'Nữ hoàng nước mắt' })
+    });
+    await expect(krCard).toBeVisible({ timeout: 8000 });
+
+    // 2. Gõ tên phim 2 (Trung Quốc · Tencent Video (WeTV)) -> Lưu ngay
+    await lookupInput.fill('Khánh dư niên');
+    await expect(page.getByText('Joy of Life')).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Lưu ngay' }).first().click();
+
+    const cnCard = page.locator('article', {
+      has: page.getByRole('heading', { name: 'Khánh dư niên' })
+    });
+    await expect(cnCard).toBeVisible({ timeout: 8000 });
+
+    // 3. Lọc theo Khu vực Quốc gia -> Hàn Quốc -> hiện đài tương ứng tvN
+    const regionGroup = page.getByRole('group', { name: 'Lọc theo khu vực quốc gia' });
+    await regionGroup.getByRole('button', { name: /^Hàn Quốc/ }).click();
+    await expect(krCard).toBeVisible();
+    await expect(cnCard).toHaveCount(0);
+
+    const networkGroup = page.getByRole('group', { name: 'Lọc theo đài truyền hình và nền tảng' });
+    await expect(networkGroup.getByRole('button', { name: /^tvN/ })).toBeVisible();
+    await networkGroup.getByRole('button', { name: /^tvN/ }).click();
+    await expect(krCard).toBeVisible();
+
+    // Bỏ lọc về Tất cả
+    await page.getByRole('button', { name: 'Bỏ tất cả bộ lọc' }).click();
+    await expect(krCard).toBeVisible();
+    await expect(cnCard).toBeVisible();
+
+    // 4. Đổi trạng thái xem sang "Đang xem" + Yêu thích
+    await krCard.getByRole('button', { name: /^Đổi trạng thái xem/ }).click();
+    await page.getByRole('button', { name: 'Đang xem', exact: true }).last().click();
+    await expect(krCard.getByRole('button', { name: /hiện tại: Đang xem/ })).toBeVisible();
+
+    await krCard.getByRole('button', { name: /^Yêu thích: Nữ hoàng nước mắt/ }).click();
+    await expect(
+      krCard.getByRole('button', { name: /^Bỏ yêu thích: Nữ hoàng nước mắt/ })
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // 5. Xoá khỏi tủ + Hoàn tác
+    await cnCard.getByRole('button', { name: /^Tuỳ chọn: Khánh dư niên/ }).click();
+    await page.getByRole('button', { name: 'Xoá khỏi tủ' }).click();
+    await expect(cnCard).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hoàn tác' }).click();
+    await expect(cnCard).toBeVisible({ timeout: 8000 });
+
+    // 6. Kiểm tra Mobile 375px & Axe WCAG 2.1 AA khi tủ phim có dữ liệu
+    await expectNoHorizontalOverflow(page, 'movies-1440');
+    await expectNoSeriousA11yIssues(page, 'movies-1440');
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(krCard).toBeVisible();
+    await expectNoHorizontalOverflow(page, 'movies-375');
+    await expectNoSeriousA11yIssues(page, 'movies-375');
+  });
+
+  test('6. All 14 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
+    page
+  }) => {
+    test.setTimeout(270_000);
     await loginWithDevPin(page);
 
     const routes = [
@@ -708,6 +828,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { path: '/wardrobe', slug: 'wardrobe' },
       { path: '/content', slug: 'content' },
       { path: '/stream', slug: 'stream' },
+      { path: '/movies', slug: 'movies' },
       { path: '/wealth', slug: 'wealth' },
       { path: '/saved', slug: 'saved' },
       { path: '/settings', slug: 'settings' },

@@ -35,6 +35,9 @@ const ContentPage = lazy(() =>
 const StreamPage = lazy(() =>
   import('@/features/stream/StreamPage').then((m) => ({ default: m.StreamPage }))
 );
+const MoviesPage = lazy(() =>
+  import('@/features/movies/MoviesPage').then((m) => ({ default: m.MoviesPage }))
+);
 const SavedLinksPage = lazy(() =>
   import('@/features/saved/SavedLinksPage').then((m) => ({ default: m.SavedLinksPage }))
 );
@@ -134,6 +137,7 @@ export function NhipApp() {
             <Route path="/wardrobe" element={<WardrobePage />} />
             <Route path="/content" element={<ContentPage />} />
             <Route path="/stream" element={<StreamPage />} />
+            <Route path="/movies" element={<MoviesPage />} />
             <Route path="/saved" element={<SavedLinksPage />} />
             <Route path="/wealth" element={<WealthPage />} />
             <Route path="/settings" element={<SettingsPage />} />

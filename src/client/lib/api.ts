@@ -30,6 +30,10 @@ import type {
   MediaSearchResponse,
   MemoryDistillationResult,
   MemoryOverview,
+  MovieKind,
+  MovieRegion,
+  MovieSearchCandidate,
+  MovieWatchStatus,
   PlannerEvent,
   PlannerTask,
   ProfileDna,
@@ -39,6 +43,7 @@ import type {
   PurchaseCheckResult,
   SavedLink,
   SavedLinkList,
+  SavedMovie,
   StreamBackupPlatform,
   StreamKitConfig,
   StreamObsBackup,
@@ -929,5 +934,87 @@ export const api = {
     requestJson<{ ok: true; backups: StreamObsBackup[] }>(
       `/api/stream/backups/${encodeURIComponent(id)}`,
       { method: 'DELETE' }
+    ),
+
+  // --- Tủ Phim (lưu poster phim theo Quốc gia & Đài truyền hình / Nền tảng) ---
+  getSavedMovies: () =>
+    requestJson<{ movies: SavedMovie[] }>('/api/movies'),
+
+  searchMovieCatalog: (query: string) =>
+    requestJson<{ results: MovieSearchCandidate[]; source: string }>(
+      `/api/movies/search?q=${encodeURIComponent(query)}`
+    ),
+
+  createSavedMovie: (payload: {
+    externalSource?: string;
+    externalId?: string | null;
+    title: string;
+    originalTitle?: string | null;
+    year?: number | null;
+    kind: MovieKind;
+    region: MovieRegion;
+    network: string;
+    posterUrl?: string | null;
+    watchStatus?: MovieWatchStatus;
+    isFavorite?: boolean;
+    note?: string | null;
+  }) =>
+    requestJson<{
+      ok: true;
+      duplicate: boolean;
+      restored: boolean;
+      movie: SavedMovie;
+    }>('/api/movies', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateSavedMovie: (
+    id: string,
+    patch: {
+      title?: string;
+      originalTitle?: string | null;
+      year?: number | null;
+      kind?: MovieKind;
+      region?: MovieRegion;
+      network?: string;
+      watchStatus?: MovieWatchStatus;
+      isFavorite?: boolean;
+      note?: string | null;
+    }
+  ) =>
+    requestJson<{ ok: true; movie: SavedMovie }>(`/api/movies/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch)
+    }),
+
+  deleteSavedMovie: (id: string) =>
+    requestJson<{ ok: true }>(`/api/movies/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  restoreSavedMovie: (id: string) =>
+    requestJson<{ ok: true; movie: SavedMovie }>(`/api/movies/${encodeURIComponent(id)}/restore`, {
+      method: 'POST'
+    }),
+
+  uploadSavedMoviePoster: (id: string, image: Blob) => {
+    const form = new FormData();
+    form.append('image', image, 'poster.webp');
+    return requestJson<{ ok: true; movie: SavedMovie }>(
+      `/api/movies/${encodeURIComponent(id)}/poster`,
+      {
+        method: 'POST',
+        body: form
+      }
+    );
+  },
+
+  removeSavedMoviePoster: (id: string) =>
+    requestJson<{ ok: true; movie: SavedMovie }>(
+      `/api/movies/${encodeURIComponent(id)}/poster`,
+      {
+        method: 'DELETE'
+      }
     )
 };

@@ -3,6 +3,7 @@ import {
   Briefcase,
   CalendarDays,
   CheckSquare,
+  Clapperboard,
   Flame,
   Palette,
   PiggyBank,
@@ -121,6 +122,15 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'life',
     icon: Radio,
     description: 'Trạm setup OBS nhanh ở tiệm net, lọc ồn mic và kho backup OBS cá nhân'
+  },
+  {
+    id: 'movies',
+    label: 'Phim',
+    shortLabel: 'Phim',
+    path: '/movies',
+    group: 'life',
+    icon: Clapperboard,
+    description: 'Tủ lưu poster phim theo quốc gia và đài truyền hình phát sóng'
   },
   {
     id: 'saved',

@@ -819,3 +819,50 @@ export interface StreamObsBackup {
   createdAt: string;
   updatedAt: string;
 }
+
+// ─── Tủ Phim Đã Lưu (Quốc gia, Truyền hình / Nền tảng & Poster 2:3) ──────────
+export type MovieRegion =
+  | 'han_quoc'
+  | 'trung_quoc'
+  | 'viet_nam'
+  | 'au_my'
+  | 'nhat_ban'
+  | 'thai_lan'
+  | 'khac';
+
+export type MovieKind = 'movie' | 'series' | 'anime';
+export type MovieWatchStatus = 'want' | 'watching' | 'watched';
+export type MoviePosterSource = 'auto' | 'manual' | 'none';
+
+export interface SavedMovie {
+  id: string;
+  externalSource: string;
+  externalId: string | null;
+  canonicalKey: string;
+  title: string;
+  originalTitle: string | null;
+  year: number | null;
+  kind: MovieKind;
+  region: MovieRegion;
+  network: string;
+  posterUrl: string | null;
+  posterSource: MoviePosterSource;
+  watchStatus: MovieWatchStatus;
+  isFavorite: boolean;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MovieSearchCandidate {
+  externalSource: string;
+  externalId: string;
+  title: string;
+  originalTitle: string | null;
+  year: number | null;
+  kind: MovieKind;
+  region: MovieRegion;
+  network: string;
+  posterUrl: string | null;
+  subtitle: string | null;
+}

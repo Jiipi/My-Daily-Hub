@@ -707,3 +707,50 @@ export const UpdateStreamBackupSchema = v.object({
   note: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(240)))),
   isDefault: v.optional(v.boolean())
 });
+
+// ─── Tủ Phim Đã Lưu (Quốc gia, Truyền hình / Nền tảng & Poster 2:3) ──────────
+export const MovieRegionSchema = v.picklist([
+  'han_quoc',
+  'trung_quoc',
+  'viet_nam',
+  'au_my',
+  'nhat_ban',
+  'thai_lan',
+  'khac'
+]);
+export const MovieKindSchema = v.picklist(['movie', 'series', 'anime']);
+export const MovieWatchStatusSchema = v.picklist(['want', 'watching', 'watched']);
+
+const OptionalMovieYearSchema = v.optional(
+  v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1900), v.maxValue(2100)))
+);
+const OptionalMovieNoteSchema = v.optional(
+  v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(300)))
+);
+
+export const CreateSavedMovieSchema = v.object({
+  externalSource: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)), 'manual'),
+  externalId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80)))),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180)),
+  originalTitle: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(180)))),
+  year: OptionalMovieYearSchema,
+  kind: v.optional(MovieKindSchema, 'series'),
+  region: v.optional(MovieRegionSchema, 'khac'),
+  network: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)), 'Khác'),
+  posterUrl: SafeOptionalHttpUrlSchema,
+  watchStatus: v.optional(MovieWatchStatusSchema, 'want'),
+  isFavorite: v.optional(v.boolean(), false),
+  note: OptionalMovieNoteSchema
+});
+
+export const UpdateSavedMovieSchema = v.object({
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180))),
+  originalTitle: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(180)))),
+  year: OptionalMovieYearSchema,
+  kind: v.optional(MovieKindSchema),
+  region: v.optional(MovieRegionSchema),
+  network: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),
+  watchStatus: v.optional(MovieWatchStatusSchema),
+  isFavorite: v.optional(v.boolean()),
+  note: OptionalMovieNoteSchema
+});

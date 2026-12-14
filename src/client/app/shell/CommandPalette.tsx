@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CalendarPlus,
   CheckSquare,
+  Clapperboard,
   Moon,
   Palette,
   PiggyBank,
@@ -129,6 +130,14 @@ export function CommandPalette({
               >
                 <BookmarkPlus className="size-4 text-accent" />
                 <span className="flex-1">Lưu link YouTube, Facebook, TikTok</span>
+              </Command.Item>
+              <Command.Item
+                value="luu phim poster quoc gia truyen hinh netflix tvn wetv tu phim movies"
+                onSelect={() => go('/movies')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <Clapperboard className="size-4 text-accent" />
+                <span className="flex-1">Lưu phim mới vào Tủ Phim</span>
               </Command.Item>
             </Command.Group>
 
