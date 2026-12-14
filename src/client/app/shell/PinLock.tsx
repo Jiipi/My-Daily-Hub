@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Lock, Moon, Sparkles, Sun } from 'lucide-react';
+import { ArrowRight, Lock, Moon, Sun } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Button } from '@/components/ui/button';
@@ -27,7 +27,7 @@ export function PinLock({ localDevHintPin, onUnlocked }: PinLockProps) {
       await api.login(pin.trim());
       onUnlocked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể mở khóa bằng mã PIN này.');
+      setError(err instanceof Error ? err.message : 'Mã PIN không đúng.');
     } finally {
       setLoading(false);
     }
@@ -40,60 +40,39 @@ export function PinLock({ localDevHintPin, onUnlocked }: PinLockProps) {
           <span className="size-2.5 rounded-full bg-accent" aria-hidden="true" />
           <span className="font-display text-lg font-semibold tracking-tight">Nhịp</span>
         </div>
-        <div className="flex items-center gap-2">
-          <a
-            href="/classic"
-            className="text-xs font-medium text-ink-muted hover:text-ink px-2.5 py-1.5 rounded-md transition-colors"
-          >
-            Bản cũ
-          </a>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={toggleTheme}
-            aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-          >
-            {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={toggleTheme}
+          aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        >
+          {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <Card className="w-full max-w-sm rounded-[var(--radius-xl)] shadow-[var(--shadow-md)]">
           <CardContent className="p-6 space-y-5">
             <div className="flex items-center gap-3">
-              <div className="size-11 rounded-xl bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
+              <div className="size-10 rounded-xl bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
                 <Lock className="size-5" />
               </div>
-              <div>
-                <h1 className="font-display text-2xl font-semibold leading-tight text-ink">
-                  Mở khóa Nhịp
-                </h1>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Lịch · Việc · Thói quen · Lộ trình 90 ngày
-                </p>
-              </div>
+              <h1 className="font-display text-2xl font-semibold leading-tight text-ink">
+                Mở khóa Nhịp
+              </h1>
             </div>
 
-            <p className="text-sm text-ink-secondary leading-relaxed">
-              Nhập mã PIN cá nhân để truy cập không gian làm việc và dữ liệu cá nhân của bạn.
-            </p>
-
             {localDevHintPin && (
-              <div className="rounded-lg border border-border bg-surface-2 px-3 py-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-ink-secondary">
-                  <Sparkles className="size-3.5 text-accent shrink-0" />
-                  <span>
-                    Chế độ cục bộ · PIN mẫu:{' '}
-                    <strong className="font-mono text-ink">{localDevHintPin}</strong>
-                  </span>
-                </div>
+              <div className="rounded-lg border border-border bg-surface-2 px-3 py-2 flex items-center justify-between gap-2 text-xs text-ink-secondary">
+                <span>
+                  PIN dev: <strong className="font-mono text-ink">{localDevHintPin}</strong>
+                </span>
                 {pin !== localDevHintPin && (
                   <button
                     type="button"
                     onClick={() => setPin(localDevHintPin)}
-                    className="text-xs font-semibold text-accent hover:underline cursor-pointer"
+                    className="font-semibold text-accent hover:underline cursor-pointer"
                   >
                     Điền
                   </button>
@@ -132,7 +111,7 @@ export function PinLock({ localDevHintPin, onUnlocked }: PinLockProps) {
                 disabled={loading || pin.trim().length < 4}
                 className="w-full h-11 text-sm font-semibold"
               >
-                <span>{loading ? 'Đang xác thực…' : 'Vào không gian Nhịp'}</span>
+                <span>{loading ? 'Đang mở khóa…' : 'Mở khóa'}</span>
                 <ArrowRight className="size-4" />
               </Button>
             </form>

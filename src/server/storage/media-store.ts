@@ -150,3 +150,43 @@ export async function storeLinkThumbnail(
     .run();
   return { fileId, imageUrl: `/api/media/${fileId}` };
 }
+
+export const MAX_WALLPAPER_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+/** Lưu ảnh nền tuỳ chỉnh (kiểm tra magic bytes JPEG/PNG/WebP) */
+export async function storeWallpaperImage(
+  env: Env,
+  bytes: Uint8Array
+): Promise<{ fileId: string; imageUrl: string }> {
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_WALLPAPER_IMAGE_BYTES) {
+    throw new Error('IMAGE_TOO_LARGE');
+  }
+  const mime = sniffLinkThumbnailMime(bytes);
+  if (!mime) throw new Error('INVALID_IMAGE_FORMAT');
+  const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
+  const fileId = `wallpaper-${crypto.randomUUID()}`;
+  const ikPrivateKey = env.IMAGEKIT_PRIVATE_KEY?.trim();
+  const ikEndpoint = env.IMAGEKIT_URL_ENDPOINT?.trim();
+
+  if (ikPrivateKey && ikEndpoint) {
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: mime }), `${fileId}.${ext}`);
+    form.append('fileName', `${fileId}.${ext}`);
+    form.append('folder', '/my-daily-hub/wallpaper');
+    const res = await fetch('https://upload.imagekit.io/api/v1/files/upload', {
+      method: 'POST',
+      headers: { Authorization: `Basic ${btoa(`${ikPrivateKey}:`)}` },
+      body: form
+    });
+    if (!res.ok) throw new Error(`IMAGEKIT_UPLOAD_FAILED_${res.status}`);
+    const json = (await res.json()) as { fileId: string; url: string };
+    return { fileId: json.fileId, imageUrl: json.url };
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO local_media_blobs (file_id, mime_type, data, created_at) VALUES (?, ?, ?, ?)`
+  )
+    .bind(fileId, mime, bytes, new Date().toISOString())
+    .run();
+  return { fileId, imageUrl: `/api/media/${fileId}` };
+}

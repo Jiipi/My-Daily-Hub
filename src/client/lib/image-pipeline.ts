@@ -174,3 +174,37 @@ export async function compressCoverImage(input: Blob): Promise<Blob> {
   const { webpBlob } = await blobToWebp768(input);
   return webpBlob;
 }
+
+const MAX_WALLPAPER_EDGE_PX = 1920;
+const MAX_WALLPAPER_UPLOAD_BYTES = 1_800_000;
+
+/** Thu gọn ảnh nền về tối đa 1920px WebP/JPEG (xoá EXIF/GPS) trước khi tải lên */
+export async function compressWallpaperImage(input: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(input);
+  const scale = Math.min(1, MAX_WALLPAPER_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+  const targetW = Math.max(1, Math.round(bitmap.width * scale));
+  const targetH = Math.max(1, Math.round(bitmap.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    bitmap.close();
+    throw new Error('Trình duyệt không hỗ trợ xử lý ảnh Canvas.');
+  }
+  ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+  bitmap.close();
+
+  const encode = (mime: 'image/webp' | 'image/jpeg', quality: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), mime, quality));
+
+  let out = (await encode('image/webp', 0.84)) ?? (await encode('image/jpeg', 0.84));
+  if (out && out.size > MAX_WALLPAPER_UPLOAD_BYTES) {
+    out = (await encode('image/webp', 0.68)) ?? (await encode('image/jpeg', 0.72));
+  }
+  if (!out) {
+    throw new Error('Không thể nén tệp ảnh nền.');
+  }
+  return out;
+}

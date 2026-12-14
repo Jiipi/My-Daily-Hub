@@ -1,4 +1,4 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
 import {
   dayStatus,
@@ -99,7 +99,6 @@ export function ActivityChart13Weeks({
 
   const activePoint = weeks[selectedWeek - 1] ?? weeks[0];
 
-  // SVG coordinate layout (viewBox 650 x 176)
   const chartHeight = 128;
   const topPad = 18;
   const colWidth = 50;
@@ -107,20 +106,12 @@ export function ActivityChart13Weeks({
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <CardTitle>
-            <h2
-              id="chart-13w-heading"
-              className="font-display text-xl font-semibold text-ink"
-            >
-              Biểu đồ {totalWeeks} tuần
-            </h2>
-          </CardTitle>
-          <CardDescription className="text-ink-secondary">
-            Nhịp độ tích luỹ kết hợp ngày được tính của Lộ trình và lượt hoàn thành thói quen cá nhân.
-          </CardDescription>
-        </div>
+      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <CardTitle>
+          <h2 id="chart-13w-heading" className="font-display text-xl font-semibold text-ink">
+            Biểu đồ {totalWeeks} tuần
+          </h2>
+        </CardTitle>
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted shrink-0">
           <span className="inline-flex items-center gap-1.5">
@@ -138,7 +129,7 @@ export function ActivityChart13Weeks({
                 style={{ backgroundColor: 'var(--ev-sage-fg)' }}
                 aria-hidden="true"
               />
-              <span>Có thói quen cá nhân</span>
+              <span>Thói quen cá nhân</span>
             </span>
           )}
           <span className="inline-flex items-center gap-1.5">
@@ -153,7 +144,6 @@ export function ActivityChart13Weeks({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Selected week detail readout */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/70 px-3 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-2 text-ink">
             <span className="font-semibold">
@@ -167,18 +157,24 @@ export function ActivityChart13Weeks({
           </div>
           <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-ink-secondary">
             <span>
-              Lộ trình: <strong className="text-ink">{activePoint.planCounted}/{activePoint.planTotal}</strong> ngày
+              Lộ trình:{' '}
+              <strong className="text-ink">
+                {activePoint.planCounted}/{activePoint.planTotal}
+              </strong>{' '}
+              ngày
               {activePoint.planFull > 0 ? ` (${activePoint.planFull} đủ)` : ''}
             </span>
             {totalHabitTarget > 0 && (
               <span>
-                Thói quen: <strong className="text-ink">{activePoint.habitChecks}/{activePoint.habitTarget}</strong> lượt
+                Thói quen:{' '}
+                <strong className="text-ink">
+                  {activePoint.habitChecks}/{activePoint.habitTarget}
+                </strong>
               </span>
             )}
           </div>
         </div>
 
-        {/* Responsive SVG bar/dot chart */}
         <div className="w-full min-w-0">
           <svg
             viewBox={`0 0 ${totalWeeks * colWidth} ${topPad + chartHeight + 18}`}
@@ -186,7 +182,6 @@ export function ActivityChart13Weeks({
             role="img"
             aria-label={`Biểu đồ hoạt động ${totalWeeks} tuần. Đang chọn tuần ${activePoint.week}: ${activePoint.planCounted} trên ${activePoint.planTotal} ngày lộ trình${totalHabitTarget > 0 ? ` và ${activePoint.habitChecks} lượt thói quen cá nhân` : ''}.`}
           >
-            {/* Subtle horizontal reference lines at 50% and 100% */}
             <line
               x1={8}
               x2={totalWeeks * colWidth - 8}
@@ -225,16 +220,11 @@ export function ActivityChart13Weeks({
               const isSelected = pt.week === selectedWeek;
 
               return (
-                <g
-                  key={pt.week}
-                  onClick={() => onSelectWeek(pt.week)}
-                  className="cursor-pointer"
-                >
+                <g key={pt.week} onClick={() => onSelectWeek(pt.week)} className="cursor-pointer">
                   <title>
                     {`Tuần ${pt.week} (${formatVnShortDate(pt.startVn)}–${formatVnShortDate(pt.endVn)}): ${pt.planCounted}/${pt.planTotal} ngày lộ trình${totalHabitTarget > 0 ? `, ${pt.habitChecks}/${pt.habitTarget} lượt thói quen` : ''}`}
                   </title>
 
-                  {/* Selected column highlight frame */}
                   {isSelected && (
                     <rect
                       x={barX - 5}
@@ -247,7 +237,6 @@ export function ActivityChart13Weeks({
                     />
                   )}
 
-                  {/* Track bar */}
                   <rect
                     x={barX}
                     y={topPad}
@@ -258,7 +247,6 @@ export function ActivityChart13Weeks({
                     opacity={pt.isFuture ? 0.55 : 0.9}
                   />
 
-                  {/* Activity fill bar */}
                   {fillH > 0 && (
                     <rect
                       x={barX}
@@ -271,7 +259,6 @@ export function ActivityChart13Weeks({
                     />
                   )}
 
-                  {/* Custom habit activity dot above bar */}
                   {pt.habitChecks > 0 && (
                     <circle
                       cx={xCenter}
@@ -281,7 +268,6 @@ export function ActivityChart13Weeks({
                     />
                   )}
 
-                  {/* Current week indicator dot at bottom */}
                   {pt.isCurrent && (
                     <circle
                       cx={xCenter}
@@ -295,7 +281,6 @@ export function ActivityChart13Weeks({
             })}
           </svg>
 
-          {/* Accessible keyboard-focusable week selector row T1..T13 */}
           <div
             role="group"
             aria-label="Chọn tuần trên biểu đồ 13 tuần"

@@ -23,7 +23,7 @@ async function loginWithDevPin(page: Page) {
   const pinInput = page.getByLabel('Mã PIN');
   if (await pinInput.isVisible({ timeout: 2500 }).catch(() => false)) {
     await pinInput.fill('2026');
-    await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
+    await page.getByRole('button', { name: /Mở khóa/i }).click();
   }
   await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
 }
@@ -160,21 +160,22 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       timeout: 8000
     });
 
-    // Navigate to Settings #import via banner CTA
+    // Navigate to Settings #import via banner CTA (auto-switches to Dữ liệu & Nâng cao tab)
     await page.getByRole('button', { name: /Xem trước & Nhập/i }).click();
     await expect(page).toHaveURL(/\/settings#import$/);
 
     // Load from browser storage & confirm preview
     await page.getByRole('button', { name: /1\. Nhập từ dữ liệu đã lưu trên trình duyệt/i }).click();
-    await expect(page.getByText(/Xem trước dữ liệu trước khi nhập/i)).toBeVisible();
-    await page.getByRole('button', { name: /Xác nhận nhập dữ liệu/i }).click();
+    await expect(page.getByText(/Xem trước trước khi nhập/i)).toBeVisible();
+    await page.getByRole('button', { name: /Xác nhận nhập/i }).click();
 
     await expect(page.getByText(/Đã nhập 2 ngày/i)).toBeVisible({ timeout: 8000 });
 
     // Verify Today page reflects imported data and banner is gone
     await page.goto('/');
     await expect(page.getByText(/Phát hiện dữ liệu Lộ trình 90 ngày/i)).toHaveCount(0);
-    await expect(page.locator('textarea, input').filter({ hasText: '' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Tick trong ngày/i })).toBeVisible();
+    await expect(page.getByText(/\+350 nghìn/i)).toBeVisible();
 
     // Verify CV page shows the 2 imported CVs
     await page.goto('/cv');
@@ -369,7 +370,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { timeout: 8000 }
     );
 
-    // 3c. Create unscheduled Inbox task & drag it from Calendar dock onto today 14:00 slot
+    // 3c. Create unscheduled Inbox task & drag it from Calendar dock onto today 16:00 slot
     await page.getByRole('tab', { name: /Hộp thư/i }).click();
     await nlInput.fill('Viết tài liệu API');
     await nlInput.press('Enter');
@@ -502,11 +503,12 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
 
     // Re-authenticate cleanly
     await page.getByLabel('Mã PIN').fill('2026');
-    await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
+    await page.getByRole('button', { name: /Mở khóa/i }).click();
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 8000 });
 
     // Regression: Savings input >= 10M (15000 nghìn = 15.000.000 đ) survives focus + blur without dividing by 1000
     await page.goto('/');
+    await page.getByRole('button', { name: /Tick trong ngày/i }).click();
     const moneyInput = page.locator('#today-money');
     await expect(moneyInput).toBeVisible({ timeout: 8000 });
     await moneyInput.fill('15000');
@@ -561,19 +563,33 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
 
     // 3. Yêu thích + lọc
     await ytCard.getByRole('button', { name: /^Yêu thích:/ }).click();
-    await expect(ytCard.getByRole('button', { name: /^Bỏ yêu thích:/ })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('group', { name: 'Lọc theo nền tảng' }).getByRole('button', { name: 'Yêu thích' }).click();
+    await expect(ytCard.getByRole('button', { name: /^Bỏ yêu thích:/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await page
+      .getByRole('group', { name: 'Lọc theo nền tảng' })
+      .getByRole('button', { name: 'Yêu thích' })
+      .click();
     await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(1);
-    await page.getByRole('group', { name: 'Lọc theo nền tảng' }).getByRole('button', { name: 'TikTok' }).click();
+    await page
+      .getByRole('group', { name: 'Lọc theo nền tảng' })
+      .getByRole('button', { name: 'TikTok' })
+      .click();
     await expect(page.getByText('Không có mục nào khớp bộ lọc.')).toBeVisible();
     await page.getByRole('button', { name: 'Bỏ lọc' }).click();
     await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(2);
 
-    // 3b. Gắn thể loại 1 chạm trên thẻ + lọc theo thể loại & Chưa phân loại
+    // 3b. Gắn thể loại trên thẻ + lọc theo thể loại & Chưa phân loại
     await ytCard.getByRole('button', { name: /^Gắn thể loại cho:/ }).click();
-    await page.getByRole('group', { name: 'Gắn thể loại nhanh' }).getByRole('button', { name: 'Nhạc', exact: true }).click();
+    await page
+      .getByRole('group', { name: 'Gắn thể loại nhanh' })
+      .getByRole('button', { name: 'Nhạc', exact: true })
+      .click();
     await page.keyboard.press('Escape');
-    await expect(ytCard.getByRole('button', { name: 'Nhạc', exact: true })).toBeVisible({ timeout: 8000 });
+    await expect(ytCard.getByRole('button', { name: 'Nhạc', exact: true })).toBeVisible({
+      timeout: 8000
+    });
     const categoryBar = page.getByRole('group', { name: 'Lọc theo thể loại' });
     await categoryBar.getByRole('button', { name: /^Nhạc/ }).click();
     await expect(page.locator('ul[aria-label="Mục đã lưu"] > li')).toHaveCount(1);
@@ -598,15 +614,19 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     // 6. Chia sẻ từ app (PWA share target) → tab Link có sẵn link TikTok + chọn nhanh thể loại Phim
     await page.goto(
       '/capture?share_title=Video+hay&share_text=' +
-        encodeURIComponent('Xem nè https://www.tiktok.com/@e2e.user/video/7312345678901234567?_r=1')
+        encodeURIComponent(
+          'Xem nè https://www.tiktok.com/@e2e.user/video/7312345678901234567?_r=1'
+        )
     );
-    const linkField = page.getByLabel('Link YouTube, Facebook hoặc TikTok');
+    const linkField = page.locator('#qc-link-url');
     await expect(linkField).toHaveValue(/tiktok\.com\/@e2e\.user\/video\/7312345678901234567/);
     await expect(page.getByText('Nhận ra: TikTok.')).toBeVisible();
     await page.getByRole('button', { name: 'Phim', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Phim', exact: true })).toHaveAttribute('aria-pressed', 'true', {
-      timeout: 8000
-    });
+    await expect(page.getByRole('button', { name: 'Phim', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+      { timeout: 8000 }
+    );
     await page.getByRole('button', { name: 'Lưu vào Đã lưu' }).click();
     await expect(page.getByText(/^Đã lưu "/)).toBeVisible({ timeout: 25000 });
     await page.goto('/saved');
@@ -632,31 +652,32 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.goto('/stream');
     await expect(page.getByRole('heading', { level: 1, name: 'Stream Tiệm Net' })).toBeVisible();
 
-    // 1. Tự kiểm tra cấu hình máy & mạng + đổi nền tảng sang TikTok 9:16
-    await page.getByRole('button', { name: 'Tự kiểm tra cấu hình máy' }).click();
-    await expect(page.getByText(/Đề xuất cho máy này/)).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(/Tốc độ Upload \(đo tới máy chủ Nhịp\)/)).toBeVisible();
-    await page.getByRole('button', { name: 'Áp dụng vào Bước 1' }).click();
+    // 1. Kiểm tra máy & mạng + đổi nền tảng sang TikTok 9:16
+    await page.getByRole('button', { name: 'Kiểm tra máy' }).click();
+    await expect(page.getByText(/Đề xuất:/)).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
 
     await page.getByRole('button', { name: /TikTok 9:16/i }).click();
-    await expect(page.getByText(/Khung: 1080×1920/)).toBeVisible();
-    await expect(page.getByText(/Đề xuất cho máy này \(TikTok 9:16\)/)).toBeVisible();
-    const batRes = await page.request.get('/api/stream/download/setup-bat?platform=tiktok&resolution=1080p&fps=60');
+    await expect(page.getByText(/1080×1920/)).toBeVisible();
+    const batRes = await page.request.get(
+      '/api/stream/download/setup-bat?platform=tiktok&resolution=1080p&fps=60'
+    );
     expect(batRes.status()).toBe(200);
     expect(await batRes.text()).toContain('Nhip TikTok 1080p60');
 
-    // 2. Tab Tuỳ chỉnh OBS: thêm Overlay Alert Box + lưu cấu hình + reload vẫn giữ
+    // 2. Tab Tuỳ chỉnh OBS: mở form thêm Overlay + lưu cấu hình
     await page.getByRole('tab', { name: 'Tuỳ chỉnh OBS' }).click();
-    await page.getByLabel('Tên Overlay').fill('Alert StreamElements');
-    await page.getByLabel('Link Browser Source (https://...)').fill('https://streamelements.com/overlay/e2e');
     await page.getByRole('button', { name: 'Thêm Overlay' }).click();
+    await page.getByLabel('Tên Overlay').fill('Alert StreamElements');
+    await page.getByLabel('Link Browser Source').fill('https://streamelements.com/overlay/e2e');
+    await page.getByRole('button', { name: 'Thêm', exact: true }).click();
     await expect(page.getByText('Alert StreamElements')).toBeVisible();
     await page.getByRole('button', { name: 'Lưu cấu hình OBS' }).click();
     await expect(page.getByText('Đã lưu cấu hình OBS mặc định.')).toBeVisible({ timeout: 8000 });
 
-    // 3. Tab Kho Backup: tải lên file ZIP hợp lệ → hiện trong danh sách & ở tab Dựng máy nhanh → xoá sạch
+    // 3. Tab Kho Backup: mở Dialog tải lên file ZIP hợp lệ → hiện trong danh sách & ở tab Dựng nhanh → xoá sạch
     await page.getByRole('tab', { name: /Kho Backup/i }).click();
-    // Tạo 1 file ZIP hợp lệ tối thiểu (EOCD 22 bytes: PK\x05\x06 + 18 zero bytes)
+    await page.getByRole('button', { name: 'Tải gói backup' }).click();
     const emptyZip = Buffer.alloc(22, 0);
     emptyZip[0] = 0x50;
     emptyZip[1] = 0x4b;
@@ -668,72 +689,74 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       buffer: emptyZip
     });
     await page.getByLabel('Tên gói Backup').fill('Bộ OBS E2E Test');
-    await page.getByRole('button', { name: 'Lưu gói Backup lên Nhịp' }).click();
-    await expect(page.getByRole('heading', { name: 'Bộ OBS E2E Test' })).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Lưu Backup' }).click();
+    await expect(page.getByRole('heading', { name: 'Bộ OBS E2E Test' })).toBeVisible({
+      timeout: 8000
+    });
 
-    await page.getByRole('tab', { name: 'Dựng máy nhanh' }).click();
-    await expect(page.getByText('Hoặc bung gói Backup OBS cá nhân của bạn')).toBeVisible();
-    await expect(page.getByText(/1 Overlay \(/)).toBeVisible();
+    await page.getByRole('tab', { name: 'Dựng nhanh' }).click();
+    await expect(page.getByText(/Backup mặc định:/)).toBeVisible();
+    await expect(page.getByText(/1 overlay/)).toBeVisible();
 
     // Dọn gói backup E2E
     await page.getByRole('tab', { name: /Kho Backup/i }).click();
     await page.getByRole('button', { name: 'Xoá', exact: true }).click();
     await page.getByRole('button', { name: 'Xác nhận xoá' }).click();
-    await expect(page.getByText('Chưa có gói Backup OBS cá nhân nào')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('Chưa có gói backup OBS nào.')).toBeVisible({ timeout: 8000 });
 
     await expectNoHorizontalOverflow(page, 'stream-1440');
     await expectNoSeriousA11yIssues(page, 'stream-1440');
 
-    // Mobile 375 với bảng kết quả kiểm tra máy đang mở: không tràn ngang, Axe AA
-    await page.getByRole('tab', { name: 'Dựng máy nhanh' }).click();
+    // Mobile 375 với kết quả kiểm tra máy đang mở: không tràn ngang, Axe AA
+    await page.getByRole('tab', { name: 'Dựng nhanh' }).click();
     await page.setViewportSize({ width: 375, height: 812 });
-    await expect(page.getByText(/Đề xuất cho máy này/)).toBeVisible();
+    await expect(page.getByText(/Đề xuất:/)).toBeVisible();
     await expectNoHorizontalOverflow(page, 'stream-probe-375');
     await expectNoSeriousA11yIssues(page, 'stream-probe-375');
   });
 
-  test('5d. Tủ Phim: tự tìm tên phim lấy poster, lọc Quốc gia & Đài truyền hình, đổi trạng thái, xoá + hoàn tác', async ({
+  test('5d. Tủ Phim: tự tìm tên phim lấy poster, lọc Popover Quốc gia & Đài, Chọn nhanh, đổi trạng thái, xoá + hoàn tác', async ({
     page
   }) => {
     test.setTimeout(90_000);
     await loginWithDevPin(page);
 
-    // Giả lập API tìm phim để E2E chạy ổn định, tức thì và không phụ thuộc mạng ngoài
     const mockPosterUrl =
       'https://m.media-amazon.com/images/M/MV5BMjAxMzY3NjcxNF5BMl5BanBnXkFtZTcwNTI5OTM0Mw@@._V1_UX500_.jpg';
 
     await page.route('**/api/movies/search?*', async (route) => {
       const url = new URL(route.request().url());
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
-      const results = q.includes('khánh') || q.includes('khanh')
-        ? [
-            {
-              externalSource: 'imdb',
-              externalId: 'tt11273352',
-              title: 'Khánh dư niên',
-              originalTitle: 'Joy of Life',
-              year: 2019,
-              kind: 'series',
-              region: 'trung_quoc',
-              network: 'Tencent Video (WeTV)',
-              posterUrl: null,
-              subtitle: 'Trương Nhược Quân, Lý Thấm'
-            }
-          ]
-        : [
-            {
-              externalSource: 'imdb',
-              externalId: 'tt27668559',
-              title: 'Nữ hoàng nước mắt',
-              originalTitle: 'Queen of Tears',
-              year: 2024,
-              kind: 'series',
-              region: 'han_quoc',
-              network: 'tvN',
-              posterUrl: mockPosterUrl,
-              subtitle: 'Kim Soo-hyun, Kim Ji-won'
-            }
-          ];
+      const results =
+        q.includes('khánh') || q.includes('khanh')
+          ? [
+              {
+                externalSource: 'imdb',
+                externalId: 'tt11273352',
+                title: 'Khánh dư niên',
+                originalTitle: 'Joy of Life',
+                year: 2019,
+                kind: 'series',
+                region: 'trung_quoc',
+                network: 'Tencent Video (WeTV)',
+                posterUrl: null,
+                subtitle: 'Trương Nhược Quân, Lý Thấm'
+              }
+            ]
+          : [
+              {
+                externalSource: 'imdb',
+                externalId: 'tt27668559',
+                title: 'Nữ hoàng nước mắt',
+                originalTitle: 'Queen of Tears',
+                year: 2024,
+                kind: 'series',
+                region: 'han_quoc',
+                network: 'tvN',
+                posterUrl: mockPosterUrl,
+                subtitle: 'Kim Soo-hyun, Kim Ji-won'
+              }
+            ];
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -743,13 +766,11 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
 
     await page.goto('/movies');
     await expect(page.getByRole('heading', { level: 1, name: 'Tủ Phim' })).toBeVisible();
-    await expect(page.getByText('Tủ poster phim của bạn còn trống')).toBeVisible();
+    await expect(page.getByText(/Chưa có phim nào/i)).toBeVisible();
     await expectNoSeriousA11yIssues(page, 'movies-empty');
 
     // 1. Gõ tên phim 1 (Hàn Quốc · tvN) -> bấm Lưu ngay
-    const lookupInput = page.getByLabel(
-      /Nhập tên phim để tự lấy đúng thông tin, ảnh poster, quốc gia & đài phát sóng/i
-    );
+    const lookupInput = page.getByRole('textbox', { name: 'Thêm phim', exact: true });
     await lookupInput.fill('Nữ hoàng nước mắt');
     await expect(page.getByText('Queen of Tears')).toBeVisible({ timeout: 8000 });
     await page.getByRole('button', { name: 'Lưu ngay' }).first().click();
@@ -769,19 +790,24 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     });
     await expect(cnCard).toBeVisible({ timeout: 8000 });
 
-    // 3. Lọc theo Khu vực Quốc gia -> Hàn Quốc -> hiện đài tương ứng tvN
-    const regionGroup = page.getByRole('group', { name: 'Lọc theo khu vực quốc gia' });
-    await regionGroup.getByRole('button', { name: /^Hàn Quốc/ }).click();
+    // 2b. Chọn nhanh phim tối nay
+    await page.getByRole('button', { name: 'Chọn nhanh' }).click();
+    await expect(page.getByText('Gợi ý xem ngay')).toBeVisible();
+    await page.getByRole('button', { name: 'Đóng gợi ý chọn nhanh' }).click();
+    await expect(page.getByText('Gợi ý xem ngay')).toHaveCount(0);
+
+    // 3. Lọc theo Khu vực & Đài trong Popover "Lọc"
+    await page.getByRole('button', { name: /^Lọc/ }).click();
+    await page.getByRole('button', { name: /^Hàn Quốc/ }).first().click();
     await expect(krCard).toBeVisible();
     await expect(cnCard).toHaveCount(0);
 
-    const networkGroup = page.getByRole('group', { name: 'Lọc theo đài truyền hình và nền tảng' });
-    await expect(networkGroup.getByRole('button', { name: /^tvN/ })).toBeVisible();
-    await networkGroup.getByRole('button', { name: /^tvN/ }).click();
+    await page.getByRole('button', { name: /^tvN/ }).first().click();
+    await page.keyboard.press('Escape');
     await expect(krCard).toBeVisible();
 
     // Bỏ lọc về Tất cả
-    await page.getByRole('button', { name: 'Bỏ tất cả bộ lọc' }).click();
+    await page.getByRole('button', { name: 'Xoá lọc' }).click();
     await expect(krCard).toBeVisible();
     await expect(cnCard).toBeVisible();
 
@@ -802,7 +828,10 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.getByRole('button', { name: 'Hoàn tác' }).click();
     await expect(cnCard).toBeVisible({ timeout: 8000 });
 
-    // 6. Kiểm tra Mobile 375px & Axe WCAG 2.1 AA khi tủ phim có dữ liệu
+    // 6. Kiểm tra lưu bền vững + Desktop 1440px / Mobile 375px & Axe WCAG 2.1 AA khi tủ phim có dữ liệu
+    await page.reload();
+    await expect(krCard).toBeVisible({ timeout: 8000 });
+    await expect(cnCard).toBeVisible({ timeout: 8000 });
     await expectNoHorizontalOverflow(page, 'movies-1440');
     await expectNoSeriousA11yIssues(page, 'movies-1440');
 
@@ -818,7 +847,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     test.setTimeout(90_000);
     await loginWithDevPin(page);
 
-    // 1. Kiểm tra trang Genshin Impact (trạng thái trống + mô phỏng kết nối HoYoLAB để kiểm tra giao diện đầy đủ)
+    // 1. Kiểm tra trang Genshin Impact (Tab Hằng ngày + Tab Nhân vật)
     const futureFullAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
     await page.route('**/api/genshin/accounts', async (route) => {
       await route.fulfill({
@@ -851,7 +880,9 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
                 resinDiscountNumLimit: 3,
                 currentExpeditionNum: 5,
                 maxExpeditionNum: 5,
-                expeditions: [{ avatarSideIcon: null, status: 'Finished', remainedSec: 0, finishAt: null }],
+                expeditions: [
+                  { avatarSideIcon: null, status: 'Finished', remainedSec: 0, finishAt: null }
+                ],
                 transformer: { obtained: true, ready: true, recoveryLabel: 'Sẵn sàng dùng ngay' },
                 fetchedAt: new Date().toISOString()
               },
@@ -874,7 +905,13 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
                   fetter: 10,
                   constellation: 2,
                   icon: null,
-                  weapon: { name: 'Sắc Nước Lộng Lẫy', rarity: 5, level: 90, refinement: 1, icon: null }
+                  weapon: {
+                    name: 'Sắc Nước Lộng Lẫy',
+                    rarity: 5,
+                    level: 90,
+                    refinement: 1,
+                    icon: null
+                  }
                 },
                 {
                   id: 10000032,
@@ -885,7 +922,13 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
                   fetter: 10,
                   constellation: 6,
                   icon: null,
-                  weapon: { name: 'Phong Ưng Kiếm', rarity: 5, level: 90, refinement: 1, icon: null }
+                  weapon: {
+                    name: 'Phong Ưng Kiếm',
+                    rarity: 5,
+                    level: 90,
+                    refinement: 1,
+                    icon: null
+                  }
                 }
               ],
               syncStatus: 'ok',
@@ -902,13 +945,18 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.goto('/genshin');
     await expect(page.getByRole('heading', { level: 1, name: 'Genshin Impact' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Nhựa Nguyên Chất' })).toBeVisible();
+    await page.screenshot({
+      path: path.join(FINAL_SHOT_DIR, 'genshin-populated-1440.png'),
+      fullPage: false
+    });
+
+    // Chuyển sang tab Nhân vật -> hiện Furina & Bennett, lọc Thủy chỉ còn Furina
+    await page.getByRole('tab', { name: /Nhân vật/ }).click();
     await expect(page.getByText('Furina')).toBeVisible();
     await expect(page.getByText('Bennett')).toBeVisible();
-    await page.screenshot({ path: path.join(FINAL_SHOT_DIR, 'genshin-populated-1440.png'), fullPage: false });
 
-    // Lọc theo nguyên tố Thủy -> chỉ còn Furina
     await page
-      .getByRole('group', { name: 'Lọc nhân vật theo nguyên tố và độ hiếm' })
+      .getByRole('group', { name: 'Lọc nhân vật' })
       .getByRole('button', { name: 'Thủy', exact: true })
       .click();
     await expect(page.getByText('Furina')).toBeVisible();
@@ -1029,9 +1077,12 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expect(page.getByText('hung.main@gmail.com')).toBeVisible();
     await expect(page.getByText('hung.stream@gmail.com')).toBeVisible();
     await expect(page.getByText('VOD Stream 2026')).toBeVisible();
-    await page.screenshot({ path: path.join(FINAL_SHOT_DIR, 'drive-populated-1440.png'), fullPage: false });
+    await page.screenshot({
+      path: path.join(FINAL_SHOT_DIR, 'drive-populated-1440.png'),
+      fullPage: false
+    });
 
-    await page.getByRole('button', { name: 'Top tệp nặng nhất' }).click();
+    await page.getByRole('tab', { name: 'Top tệp nặng nhất' }).click();
     await expect(page.getByText('stream-raw-4k.mkv')).toBeVisible();
 
     await expectNoHorizontalOverflow(page, 'drive-1440');
@@ -1067,7 +1118,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { path: '/styleguide', slug: 'styleguide' }
     ];
 
-    // 6a. Desktop 1440 × Light & Dark — all 11 routes: Axe AA + zero overflow + screenshots
+    // 6a. Desktop 1440 × Light & Dark — all 16 routes: Axe AA + zero overflow + screenshots
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const mode of ['light', 'dark'] as const) {
       await setTheme(page, mode);
@@ -1086,7 +1137,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       }
     }
 
-    // 6b. Mobile 375 × Light & Dark — all 11 routes: Axe AA + zero overflow + screenshots
+    // 6b. Mobile 375 × Light & Dark — all 16 routes: Axe AA + zero overflow + screenshots
     await page.setViewportSize({ width: 375, height: 812 });
     for (const mode of ['light', 'dark'] as const) {
       await setTheme(page, mode);

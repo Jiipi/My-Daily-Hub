@@ -21,16 +21,18 @@ import {
   type DragPayload,
   type DropTargetData
 } from '@/lib/dnd-adapter';
-import { usePreferences, useUpdatePreferences } from '@/features/preferences/queries';
+import { usePreferences } from '@/features/preferences/queries';
 import { useTrackerDocs } from '@/features/tracker/queries';
 import { useTasks, useUpdateTask } from '@/features/tasks/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
+import { parseVietnameseQuickAdd } from '../../../shared/nl-parse';
 import {
   addMinutesVnDateTime,
   minutesToHHmm,
@@ -84,7 +86,13 @@ function formatAgendaEventTime(ev: UnifiedCalendarItem, dateVn: string): string 
   return `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`;
 }
 
-function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
+function DraggableUnscheduledTask({
+  task,
+  onQuickSchedule
+}: {
+  task: PlannerTask;
+  onQuickSchedule: (task: PlannerTask) => void;
+}) {
   const { ref, handleRef, isDragging } = useDraggable<DragPayload>({
     id: `unscheduled-task:${task.id}`,
     data: {
@@ -105,15 +113,27 @@ function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
 
   return (
     <div
-      ref={mergedRef}
-      data-testid={`cal-draggable-task-${task.id}`}
       className={cn(
-        'rounded-lg border border-border bg-bg px-2.5 py-2 text-xs flex items-center gap-2 cursor-grab active:cursor-grabbing select-none touch-none hover:border-border-strong transition-colors',
+        'rounded-lg border border-border bg-bg flex items-center gap-1 hover:border-border-strong transition-colors',
         isDragging && 'opacity-45 ring-2 ring-accent'
       )}
     >
-      <GripVertical className="size-3.5 text-ink-muted shrink-0" />
-      <span className="truncate flex-1 font-medium text-ink">{task.title}</span>
+      <div
+        ref={mergedRef}
+        data-testid={`cal-draggable-task-${task.id}`}
+        className="flex-1 min-w-0 px-2.5 py-2 text-xs flex items-center gap-1.5 cursor-grab active:cursor-grabbing select-none touch-none"
+      >
+        <GripVertical className="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+        <span className="truncate flex-1 font-medium text-ink">{task.title}</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => onQuickSchedule(task)}
+        title="Xếp nhanh vào ngày đang xem (09:00–10:00)"
+        className="shrink-0 mr-1.5 rounded border border-border bg-surface px-1.5 py-1 text-[10px] font-medium text-ink-secondary hover:border-accent hover:text-accent cursor-pointer"
+      >
+        + Xếp
+      </button>
     </div>
   );
 }
@@ -121,7 +141,7 @@ function DraggableUnscheduledTask({ task }: { task: PlannerTask }) {
 export function CalendarPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { preferences } = usePreferences();
-  const updatePrefs = useUpdatePreferences();
+  const [showTemplateOnCalendar, setShowTemplateOnCalendar] = useState(false);
   const { state: trackerState } = useTrackerDocs();
 
   const todayVn = useTodayVn();
@@ -205,6 +225,103 @@ export function CalendarPage() {
   // Dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
   const [draft, setDraft] = useState<EventDialogDraft | null>(null);
+  const [quickEventText, setQuickEventText] = useState('');
+
+  const handleQuickEventSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = quickEventText.trim();
+    if (!raw || createEvent.isPending) return;
+    const parsed = parseVietnameseQuickAdd(raw, selectedDate);
+    if (!parsed.title) return;
+
+    const targetDate = parsed.dueDateVn ?? selectedDate;
+    const startAt = parsed.scheduledStart ?? `${targetDate}T09:00`;
+    const endAt = parsed.scheduledEnd ?? addMinutesVnDateTime(startAt, 60);
+    const lower = parsed.title.toLowerCase();
+    const isGym = /gym|tập|chạy bộ|cầu lông|thể thao/.test(lower);
+    const isMeet = /họp|phỏng vấn|meeting|báo cáo/.test(lower);
+    const isStream = /stream|quay|dựng|code|tập trung/.test(lower);
+    const isOut = /cà phê|cafe|đi chơi|ra ngoài|grab/.test(lower);
+
+    createEvent.mutate(
+      {
+        title: parsed.title,
+        notes: '',
+        startAt,
+        endAt,
+        allDay: false,
+        color: isGym ? 'sage' : isStream ? 'plum' : isOut ? 'amber' : 'cobalt',
+        category: isGym
+          ? 'workout'
+          : isMeet
+            ? 'work_meeting'
+            : isStream
+              ? 'deep_work'
+              : isOut
+                ? 'outdoor_errand'
+                : 'general',
+        locationMode: isOut ? 'outdoor' : 'indoor',
+        formality: isGym ? 'sporty' : isMeet ? 'smart_casual' : 'casual'
+      },
+      {
+        onSuccess: () => {
+          setQuickEventText('');
+          setSelectedDate(targetDate);
+        }
+      }
+    );
+  };
+
+  const openQuickPresetEvent = (preset: {
+    title: string;
+    startMin: number;
+    durationMin: number;
+    color: EventDialogDraft['color'];
+    category: EventDialogDraft['category'];
+    locationMode: EventDialogDraft['locationMode'];
+    formality: EventDialogDraft['formality'];
+  }) => {
+    const startHHmm = minutesToHHmm(preset.startMin);
+    const endIso = addMinutesVnDateTime(`${selectedDate}T${startHHmm}`, preset.durationMin);
+    setDraft({
+      title: preset.title,
+      notes: '',
+      dateVn: selectedDate,
+      startTime: startHHmm,
+      endTime: endIso.slice(11, 16),
+      allDay: false,
+      color: preset.color,
+      category: preset.category,
+      locationMode: preset.locationMode,
+      formality: preset.formality
+    });
+    setDialogOpen(true);
+  };
+
+  const handleQuickScheduleTask = (task: PlannerTask) => {
+    const startAt = `${selectedDate}T09:00`;
+    const endAt = `${selectedDate}T10:00`;
+    updateTask.mutate(
+      {
+        id: task.id,
+        payload: { dueDateVn: selectedDate, scheduledStart: startAt, scheduledEnd: endAt }
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Đã xếp "${task.title}" vào ${formatDdMmVn(selectedDate)} 09:00–10:00`, {
+            action: {
+              label: 'Hoàn tác',
+              onClick: () =>
+                updateTask.mutate({
+                  id: task.id,
+                  payload: { scheduledStart: null, scheduledEnd: null }
+                })
+            }
+          });
+        }
+      }
+    );
+  };
 
   const openNewEvent = (dateVn = selectedDate, startMin = 9 * 60) => {
     const startHHmm = minutesToHHmm(startMin);
@@ -429,12 +546,12 @@ export function CalendarPage() {
     >
       <div className="space-y-5">
         {/* Calendar Toolbar */}
-        <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-ink mr-1">
+        <section className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <h1 className="font-display text-xl sm:text-3xl font-semibold tracking-tight text-ink truncate">
               {rangeTitle}
             </h1>
-            <div className="inline-flex items-center rounded-md border border-border bg-surface p-0.5">
+            <div className="inline-flex items-center rounded-md border border-border bg-surface p-0.5 shrink-0">
               <Button
                 type="button"
                 variant="ghost"
@@ -453,7 +570,7 @@ export function CalendarPage() {
                   setSelectedDate(todayVn);
                   setScrollToNowNonce((n) => n + 1);
                 }}
-                className="min-h-11 sm:min-h-7 px-2.5 text-xs"
+                className="min-h-11 sm:min-h-7 px-2 text-xs"
               >
                 Hôm nay
               </Button>
@@ -470,17 +587,17 @@ export function CalendarPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 h-9 text-xs font-medium text-ink-secondary cursor-pointer">
-              <Switch
-                size="sm"
-                checked={preferences.showTemplateSchedule}
-                onCheckedChange={(v) =>
-                  updatePrefs.mutate({ showTemplateSchedule: Boolean(v) })
-                }
-              />
-              <span>Khung mẫu</span>
-            </label>
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            {(view === 'week' || view === 'day') && (
+              <label className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 h-9 text-xs font-medium text-ink-secondary cursor-pointer">
+                <Switch
+                  size="sm"
+                  checked={showTemplateOnCalendar}
+                  onCheckedChange={(v) => setShowTemplateOnCalendar(Boolean(v))}
+                />
+                <span>Khung mẫu</span>
+              </label>
+            )}
 
             <div
               role="group"
@@ -501,7 +618,7 @@ export function CalendarPage() {
                   onClick={() => changeView(mode)}
                   aria-pressed={view === mode}
                   className={cn(
-                    'px-2.5 h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
+                    'px-2 sm:px-2.5 h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
                     view === mode
                       ? 'bg-surface text-ink shadow-[var(--shadow-sm)] font-semibold'
                       : 'text-ink-muted hover:text-ink'
@@ -516,6 +633,85 @@ export function CalendarPage() {
               <Plus className="size-4" />
               <span>Sự kiện</span>
             </Button>
+          </div>
+        </section>
+
+        {/* Thanh tạo lịch 1 dòng chống lười: gõ "mai 19h30 gym" + Enter hoặc bấm mẫu nhanh */}
+        <section
+          aria-label="Thêm nhanh sự kiện lịch"
+          className="flex flex-col gap-2 sm:flex-row sm:items-center rounded-xl border border-border bg-surface p-2.5"
+        >
+          <form onSubmit={handleQuickEventSubmit} className="flex flex-1 items-center gap-1.5 min-w-0">
+            <Input
+              aria-label="Gõ nhanh sự kiện lịch"
+              value={quickEventText}
+              onChange={(e) => setQuickEventText(e.target.value)}
+              placeholder='Gõ nhanh lịch rồi Enter: "19h30 tập gym", "mai 14h stream", "thứ 6 9h họp"…'
+              className="h-9 bg-bg text-xs sm:text-sm"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={createEvent.isPending || !quickEventText.trim()}
+              className="h-9 shrink-0 px-3"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Thêm</span>
+            </Button>
+          </form>
+
+          <div className="flex flex-wrap items-center gap-1 shrink-0" role="group" aria-label="Mẫu sự kiện nhanh">
+            <button
+              type="button"
+              onClick={() =>
+                openQuickPresetEvent({
+                  title: 'Tập gym',
+                  startMin: 18 * 60,
+                  durationMin: 60,
+                  color: 'sage',
+                  category: 'workout',
+                  locationMode: 'indoor',
+                  formality: 'sporty'
+                })
+              }
+              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink cursor-pointer"
+            >
+              + Gym 1g
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                openQuickPresetEvent({
+                  title: 'Stream tối',
+                  startMin: 20 * 60,
+                  durationMin: 120,
+                  color: 'plum',
+                  category: 'deep_work',
+                  locationMode: 'indoor',
+                  formality: 'casual'
+                })
+              }
+              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink cursor-pointer"
+            >
+              + Stream 2g
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                openQuickPresetEvent({
+                  title: 'Tập trung sâu',
+                  startMin: 9 * 60,
+                  durationMin: 90,
+                  color: 'cobalt',
+                  category: 'deep_work',
+                  locationMode: 'indoor',
+                  formality: 'casual'
+                })
+              }
+              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink cursor-pointer"
+            >
+              + Làm việc 1g30
+            </button>
           </div>
         </section>
 
@@ -549,7 +745,11 @@ export function CalendarPage() {
               ) : (
                 <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
                   {unscheduledTasks.slice(0, 12).map((t) => (
-                    <DraggableUnscheduledTask key={t.id} task={t} />
+                    <DraggableUnscheduledTask
+                      key={t.id}
+                      task={t}
+                      onQuickSchedule={handleQuickScheduleTask}
+                    />
                   ))}
                 </div>
               )}
@@ -573,7 +773,7 @@ export function CalendarPage() {
                     scrollToNowNonce={scrollToNowNonce}
                     items={items}
                     trackerState={trackerState}
-                    showTemplateSchedule={preferences.showTemplateSchedule}
+                    showTemplateSchedule={showTemplateOnCalendar}
                     deepWorkWindow={dnaQuery.data?.boundaries.deepWorkWindow}
                     timeFormat={preferences.timeFormat}
                     onClickSlot={(d, m) => openNewEvent(d, m)}

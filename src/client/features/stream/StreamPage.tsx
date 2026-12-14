@@ -4,15 +4,14 @@ import {
   AlertTriangle,
   Archive,
   Check,
-  CheckCircle2,
+  ChevronDown,
   Cpu,
   Download,
   ExternalLink,
   FolderArchive,
   Gauge,
-  Layers,
   Loader2,
-  Mic,
+  MoreHorizontal,
   Plus,
   Radio,
   RotateCcw,
@@ -28,11 +27,20 @@ import { cn } from '@/lib/cn';
 import { useDirtyFormGuard } from '@/lib/use-today-vn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDdMmVn, getVnDateParts } from '../../../shared/date-vn';
 import {
@@ -95,7 +103,9 @@ function readSavedChecklist(): Record<string, boolean> {
     const raw = sessionStorage.getItem(CHECKLIST_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, boolean>) : {};
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, boolean>)
+      : {};
   } catch {
     return {};
   }
@@ -110,13 +120,15 @@ export function StreamPage() {
 
   const [tab, setTab] = useState<StreamTab>('quick');
 
-  // Session overrides for Quick Setup tab (pre-filled from saved config)
+  // Session overrides for Quick Setup tab
   const [quickPlatform, setQuickPlatform] = useState<StreamPlatform>(config.activePlatform);
   const [quickEncoder, setQuickEncoder] = useState<StreamEncoder>(config.encoder);
   const [quickResolution, setQuickResolution] = useState<StreamResolution>(config.resolution);
   const [quickFps, setQuickFps] = useState<30 | 60>(config.fps);
   const [quickBitrate, setQuickBitrate] = useState<number>(config.videoBitrateKbps);
-  const [quickAudioBitrate, setQuickAudioBitrate] = useState<128 | 160 | 192>(config.audioBitrateKbps);
+  const [quickAudioBitrate, setQuickAudioBitrate] = useState<128 | 160 | 192>(
+    config.audioBitrateKbps
+  );
   const [quickQuality, setQuickQuality] = useState<StreamEncoderQuality>(config.encoderQuality);
   const [quickScaleFilter, setQuickScaleFilter] = useState<StreamScaleFilter>(config.scaleFilter);
   const [quickOverlayFps, setQuickOverlayFps] = useState<30 | 60>(config.overlayFps);
@@ -131,14 +143,16 @@ export function StreamPage() {
   const prevSavedJsonRef = useRef<string>('');
   const [draftHydrated, setDraftHydrated] = useState(false);
 
-  // New overlay mini-form inside Customize tab
+  // New overlay form toggle inside Customize tab
+  const [overlayFormOpen, setOverlayFormOpen] = useState(false);
   const [ovName, setOvName] = useState('');
   const [ovKind, setOvKind] = useState<StreamOverlayKind>('alert');
   const [ovUrl, setOvUrl] = useState('');
   const [ovWidth, setOvWidth] = useState('800');
   const [ovHeight, setOvHeight] = useState('450');
 
-  // Backup upload form
+  // Backup upload dialog
+  const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [bkName, setBkName] = useState('');
@@ -150,7 +164,7 @@ export function StreamPage() {
   // Session checklist
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(readSavedChecklist);
 
-  // Auto-check hardware & upload probe
+  // Hardware & upload probe
   const [probeStage, setProbeStage] = useState<ProbeStage>('idle');
   const [probeResult, setProbeResult] = useState<StreamHardwareProbe | null>(null);
   const recommendation: StreamRecommendation | null = useMemo(
@@ -164,7 +178,7 @@ export function StreamPage() {
     setProbeResult(res);
   };
 
-  const applyRecommendation = (rec: StreamRecommendation, downloadNow: boolean) => {
+  const applyRecommendation = (rec: StreamRecommendation) => {
     setQuickEncoder(rec.encoder);
     setQuickResolution(rec.resolution);
     setQuickFps(rec.fps);
@@ -175,28 +189,9 @@ export function StreamPage() {
     setQuickOverlayFps(rec.overlayFps);
     setQuickHighPriority(rec.highPriority);
     const encLabel = STREAM_ENCODER_META[rec.encoder].shortLabel;
-    if (downloadNow) {
-      const qs = new URLSearchParams({
-        platform: rec.platform,
-        encoder: rec.encoder,
-        resolution: rec.resolution,
-        fps: String(rec.fps),
-        bitrate: String(rec.videoBitrateKbps),
-        audioBitrate: String(rec.audioBitrateKbps),
-        quality: rec.encoderQuality,
-        scale: rec.scaleFilter,
-        overlayFps: String(rec.overlayFps),
-        highPriority: rec.highPriority ? '1' : '0'
-      }).toString();
-      triggerStreamDownload(`/api/stream/download/setup-bat?${qs}`);
-      toast.success(
-        `Đã áp dụng (${encLabel} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps) và tải file Setup OBS (.bat).`
-      );
-    } else {
-      toast.success(
-        `Đã áp dụng cấu hình đề xuất: ${encLabel} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps · Audio ${rec.audioBitrateKbps} kbps.`
-      );
-    }
+    toast.success(
+      `Đã áp dụng: ${encLabel} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps.`
+    );
   };
 
   const savedConfigNoTs = useMemo(() => {
@@ -221,7 +216,9 @@ export function StreamPage() {
       setQuickHighPriority(config.highPriority);
     }
     const hadUnsavedEdits =
-      draftHydrated && prevSavedJsonRef.current !== '' && JSON.stringify(draft) !== prevSavedJsonRef.current;
+      draftHydrated &&
+      prevSavedJsonRef.current !== '' &&
+      JSON.stringify(draft) !== prevSavedJsonRef.current;
     prevSavedJsonRef.current = savedConfigJson;
     if (!hadUnsavedEdits) {
       setDraft(savedConfigNoTs);
@@ -300,19 +297,21 @@ export function StreamPage() {
   const enabledOverlayCount = config.overlays.filter((o) => o.enabled).length;
   const defaultBackup = backups.find((b) => b.isDefault) ?? backups[0] ?? null;
 
-  const completedChecklistCount = STREAM_CHECKLIST_ITEMS.filter((item) => Boolean(checkedMap[item.id])).length;
+  const completedChecklistCount = STREAM_CHECKLIST_ITEMS.filter((item) =>
+    Boolean(checkedMap[item.id])
+  ).length;
 
   const handleAddOverlay = () => {
     const name = ovName.trim();
     const url = ovUrl.trim();
     if (!name) {
-      toast.error('Nhập tên cho Overlay (VD: Alert Box, Khung Chat).');
+      toast.error('Nhập tên Overlay.');
       return;
     }
     try {
       const parsed = new URL(url);
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        toast.error('Link overlay phải bắt đầu bằng https:// hoặc http://.');
+        toast.error('Link overlay cần bắt đầu bằng https:// hoặc http://.');
         return;
       }
     } catch {
@@ -337,6 +336,7 @@ export function StreamPage() {
     setDraft((prev) => ({ ...prev, overlays: [...prev.overlays, item] }));
     setOvName('');
     setOvUrl('');
+    setOverlayFormOpen(false);
   };
 
   const handleSaveCustomize = (e: FormEvent) => {
@@ -360,11 +360,11 @@ export function StreamPage() {
   const handleUploadBackup = (e: FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
-      toast.error('Hãy chọn tệp .zip backup OBS.');
+      toast.error('Chọn tệp .zip backup OBS.');
       return;
     }
     if (selectedFile.size > MAX_BACKUP_BYTES) {
-      toast.error('Tệp vượt quá 4 MB. Chỉ nén thư mục profiles và scenes, không nén cả phần mềm OBS.');
+      toast.error('Tệp vượt quá 4 MB.');
       return;
     }
     const name = bkName.trim() || selectedFile.name.replace(/\.zip$/i, '') || 'Backup OBS';
@@ -382,65 +382,27 @@ export function StreamPage() {
           setBkName('');
           setBkNote('');
           if (fileInputRef.current) fileInputRef.current.value = '';
+          setUploadDialogOpen(false);
         }
       }
     );
   };
 
+  const showResolutionWarning =
+    (quickResolution === '1440p' || quickResolution === '2160p') && quickPlatform !== 'youtube';
+
   return (
     <div className="space-y-6">
-      <section className="space-y-2 border-b border-border pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-              Stream Tiệm Net
-            </h1>
-            <p className="text-sm text-ink-secondary">
-              Dựng trọn bộ OBS Portable (không cần quyền Admin), khử ồn mic quán net và bung lại cấu hình cá nhân trong 2–3 phút.
-            </p>
-          </div>
-          {isDirty && (
-            <Badge className="border border-status-warning/30 bg-status-warning-soft text-status-warning-fg">
-              Cấu hình OBS chưa lưu
-            </Badge>
-          )}
-        </div>
-
-        <div
-          className="flex flex-wrap gap-1.5 pt-2"
-          role="tablist"
-          aria-label="Khu vực thiết lập Stream"
-        >
-          {(
-            [
-              { id: 'quick', label: 'Dựng máy nhanh', icon: Radio },
-              { id: 'customize', label: 'Tuỳ chỉnh OBS', icon: Sliders },
-              { id: 'backups', label: `Kho Backup (${backups.length})`, icon: FolderArchive }
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(item.id)}
-                className={cn(
-                  'inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium transition-colors',
-                  active
-                    ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                    : 'border-border bg-surface text-ink-secondary hover:text-ink'
-                )}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-5">
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+          Stream Tiệm Net
+        </h1>
+        {isDirty && (
+          <Badge className="border border-status-warning/30 bg-status-warning-soft text-status-warning-fg">
+            Cấu hình chưa lưu
+          </Badge>
+        )}
+      </header>
 
       {isError && (
         <div
@@ -449,7 +411,7 @@ export function StreamPage() {
         >
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">
-            {error instanceof Error ? error.message : 'Không tải được dữ liệu cấu hình Stream.'}
+            {error instanceof Error ? error.message : 'Không tải được dữ liệu Stream.'}
           </span>
           <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
             Thử lại
@@ -457,1198 +419,1160 @@ export function StreamPage() {
         </div>
       )}
 
-      {/* TAB 1: DỰNG MÁY NHANH */}
-      {tab === 'quick' && (
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="min-w-0 space-y-5 lg:col-span-7">
-            <Card className="min-w-0">
-              <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-2.5">
-                  <div className="space-y-1">
-                    <CardTitle className="flex items-center gap-2 text-lg">
-                      <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-xs font-semibold text-accent-soft-fg">
-                        1
-                      </span>
-                      Chọn cấu hình buổi live hôm nay
-                    </CardTitle>
-                    <CardDescription>
-                      Bấm tự kiểm tra để chọn đúng cấu hình cho máy & mạng này (OBS luôn dùng bản mới nhất).
-                    </CardDescription>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={probeStage === 'hardware' || probeStage === 'network'}
-                    onClick={() => void handleRunProbe()}
-                    className="h-auto min-h-9 whitespace-normal py-1.5 text-xs font-medium"
-                  >
-                    {probeStage === 'hardware' || probeStage === 'network' ? (
-                      <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Gauge className="size-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    {probeStage === 'hardware'
-                      ? 'Đang đọc phần cứng…'
-                      : probeStage === 'network'
-                        ? 'Đang đo mạng Upload…'
-                        : probeResult
-                          ? 'Kiểm tra lại máy'
-                          : 'Tự kiểm tra cấu hình máy'}
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {probeResult && recommendation && (
-                  <div
-                    className="rounded-xl border border-accent/40 bg-accent-soft/35 p-3.5 space-y-3"
-                    aria-live="polite"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-soft-fg">
-                        <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
-                        Đề xuất cho máy này ({STREAM_PLATFORM_META[recommendation.platform].shortLabel})
-                      </p>
-                      <Badge className="bg-accent text-accent-fg text-[11px]">
-                        {recommendation.tierLabel}
-                      </Badge>
-                    </div>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as StreamTab)} className="space-y-5">
+        <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-nowrap overflow-x-auto justify-start gap-1 p-1 bg-surface-2">
+          <TabsTrigger value="quick" className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm">
+            <Radio className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Dựng nhanh</span>
+          </TabsTrigger>
+          <TabsTrigger value="customize" className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm">
+            <Sliders className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Tuỳ chỉnh OBS</span>
+          </TabsTrigger>
+          <TabsTrigger value="backups" className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm">
+            <FolderArchive className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Kho Backup ({backups.length})</span>
+          </TabsTrigger>
+        </TabsList>
 
-                    <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                      <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
-                        <span className="block text-[11px] text-ink-muted">Card đồ hoạ</span>
-                        <span className="block truncate font-medium text-ink" title={recommendation.gpu.raw ?? undefined}>
-                          {recommendation.gpu.displayName}
-                        </span>
-                      </div>
-                      <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
-                        <span className="block text-[11px] text-ink-muted">CPU · RAM · Màn hình</span>
-                        <span className="block font-mono text-[11px] font-medium tabular-nums text-ink">
-                          {probeResult.cpuCores} luồng ·{' '}
-                          {probeResult.ramGb !== null
-                            ? probeResult.ramGb >= 8
-                              ? '≥ 8 GB RAM'
-                              : `${probeResult.ramGb} GB RAM`
-                            : 'RAM ẩn'}{' '}
-                          · {probeResult.screenWidth}×{probeResult.screenHeight}
-                        </span>
-                      </div>
-                      <div className="rounded-lg border border-border bg-surface px-2.5 py-2 sm:col-span-2">
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <span className="text-[11px] text-ink-muted">Tốc độ Upload (đo tới máy chủ Nhịp)</span>
-                          <span className="font-mono text-xs font-semibold tabular-nums text-ink">
-                            {probeResult.uploadMbps !== null
-                              ? `${probeResult.uploadMbps.toFixed(1)} Mbps${probeResult.pingMs ? ` · Ping ${probeResult.pingMs} ms` : ''}`
-                              : 'Chưa đo được'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1.5">
-                      <p className="font-mono text-sm font-semibold tabular-nums text-ink">
-                        {STREAM_ENCODER_META[recommendation.encoder].shortLabel} ·{' '}
-                        {recommendation.resolution} {recommendation.fps} FPS · {recommendation.videoBitrateKbps} kbps
-                      </p>
-                      <p className="font-mono text-[11px] tabular-nums text-ink-muted">
-                        Audio {recommendation.audioBitrateKbps} kbps ·{' '}
-                        {recommendation.scaleFilter === 'lanczos' ? 'Lanczos' : 'Bicubic'} ·{' '}
-                        {STREAM_QUALITY_LABELS[recommendation.encoderQuality]} · Overlay {recommendation.overlayFps} FPS
-                      </p>
-                      {recommendation.reasons.length > 0 && (
-                        <ul className="space-y-0.5 text-xs text-ink-secondary">
-                          {recommendation.reasons.map((r) => (
-                            <li key={r}>• {r}</li>
-                          ))}
-                        </ul>
-                      )}
-                      {recommendation.warnings.length > 0 && (
-                        <ul className="space-y-1 pt-1 text-xs text-status-warning-fg">
-                          {recommendation.warnings.map((w) => (
-                            <li key={w} className="flex items-start gap-1.5">
-                              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                              <span>{w}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-auto min-h-9 whitespace-normal py-1.5 text-xs"
-                        onClick={() => applyRecommendation(recommendation, true)}
-                      >
-                        <Download className="size-3.5 shrink-0" aria-hidden="true" />
-                        Áp dụng & Tải Setup OBS (.bat)
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-auto min-h-9 whitespace-normal py-1.5 text-xs"
-                        onClick={() => applyRecommendation(recommendation, false)}
-                      >
-                        <Check className="size-3.5 shrink-0" aria-hidden="true" />
-                        Áp dụng vào Bước 1
-                      </Button>
-                    </div>
-                  </div>
+        {/* TAB 1: DỰNG NHANH */}
+        <TabsContent value="quick" className="space-y-5">
+          <Card className="min-w-0">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">Cấu hình buổi live</CardTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={probeStage === 'hardware' || probeStage === 'network'}
+                onClick={() => void handleRunProbe()}
+                className="min-h-9 text-xs"
+              >
+                {probeStage === 'hardware' || probeStage === 'network' ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Gauge className="size-3.5 shrink-0" aria-hidden="true" />
                 )}
-                <div className="grid gap-2.5 sm:grid-cols-3" role="group" aria-label="Chọn nền tảng stream">
-                  {PLATFORMS.map((p) => {
-                    const meta = STREAM_PLATFORM_META[p];
-                    const selected = quickPlatform === p;
-                    return (
+                <span>
+                  {probeStage === 'hardware'
+                    ? 'Đang đọc phần cứng…'
+                    : probeStage === 'network'
+                      ? 'Đang đo Upload…'
+                      : probeResult
+                        ? 'Kiểm tra lại'
+                        : 'Kiểm tra máy'}
+                </span>
+              </Button>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              {/* Compact Hardware Probe Result */}
+              {probeResult && recommendation && (
+                <div
+                  className="rounded-xl border border-accent/40 bg-accent-soft/30 p-3 space-y-2"
+                  aria-live="polite"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-ink">
+                        <Cpu className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+                        <span>{recommendation.gpu.displayName}</span>
+                        <span className="font-mono font-normal text-ink-muted">
+                          · {probeResult.cpuCores} luồng
+                          {probeResult.uploadMbps !== null
+                            ? ` · Upload ${probeResult.uploadMbps.toFixed(1)} Mbps`
+                            : ''}
+                        </span>
+                      </p>
+                      <p className="font-mono text-xs tabular-nums text-accent-soft-fg">
+                        Đề xuất: {STREAM_ENCODER_META[recommendation.encoder].shortLabel} ·{' '}
+                        {recommendation.resolution} {recommendation.fps} FPS ·{' '}
+                        {recommendation.videoBitrateKbps} kbps
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => applyRecommendation(recommendation)}
+                      className="min-h-9 shrink-0"
+                    >
+                      <Check className="size-3.5" aria-hidden="true" />
+                      <span>Áp dụng</span>
+                    </Button>
+                  </div>
+
+                  {recommendation.warnings.length > 0 && (
+                    <ul className="space-y-1 text-xs text-status-warning-fg">
+                      {recommendation.warnings.map((w) => (
+                        <li key={w} className="flex items-start gap-1.5">
+                          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                          <span>{w}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {/* Platform selector */}
+              <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Chọn nền tảng">
+                {PLATFORMS.map((p) => {
+                  const meta = STREAM_PLATFORM_META[p];
+                  const selected = quickPlatform === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => selectQuickPlatform(p)}
+                      className={cn(
+                        'flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors',
+                        selected
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-surface hover:border-border-strong'
+                      )}
+                    >
+                      <span className="text-sm font-semibold">{meta.shortLabel}</span>
+                      <span className="text-[11px] opacity-80">{meta.orientation}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Encoder + Resolution */}
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-ink-muted">Encoder</span>
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    role="group"
+                    aria-label="Chọn Encoder"
+                  >
+                    {quickEncodersForPlatform.map((enc) => (
                       <button
-                        key={p}
+                        key={enc}
                         type="button"
-                        aria-pressed={selected}
-                        onClick={() => selectQuickPlatform(p)}
+                        aria-pressed={quickEncoder === enc}
+                        title={STREAM_ENCODER_META[enc].description}
+                        onClick={() => setQuickEncoder(enc)}
                         className={cn(
-                          'flex min-h-20 cursor-pointer flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors',
-                          selected
+                          'min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
+                          quickEncoder === enc
                             ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                            : 'border-border bg-surface hover:border-border-strong'
+                            : 'border-border bg-surface text-ink-secondary hover:text-ink'
                         )}
                       >
-                        <span className="text-sm font-semibold">{meta.shortLabel}</span>
-                        <span className="text-xs opacity-80">{meta.orientation}</span>
+                        {STREAM_ENCODER_META[enc].shortLabel}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-medium text-ink-muted">Bộ mã hoá (Encoder)</span>
-                    <div
-                      className={cn(
-                        'grid gap-1.5',
-                        quickEncodersForPlatform.length > 3 ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-3'
-                      )}
-                      role="group"
-                      aria-label="Chọn Encoder"
-                    >
-                      {quickEncodersForPlatform.map((enc) => (
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-ink-muted">Độ phân giải &amp; FPS</span>
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    role="group"
+                    aria-label="Chọn độ phân giải"
+                  >
+                    {(
+                      [
+                        { res: '720p', fps: 60, label: '720p60' },
+                        { res: '1080p', fps: 30, label: '1080p30' },
+                        { res: '1080p', fps: 60, label: '1080p60' },
+                        { res: '1440p', fps: 60, label: '2K 60' },
+                        { res: '2160p', fps: 60, label: '4K 60' }
+                      ] as const
+                    ).map((opt) => {
+                      const active = quickResolution === opt.res && quickFps === opt.fps;
+                      return (
                         <button
-                          key={enc}
+                          key={opt.label}
                           type="button"
-                          aria-pressed={quickEncoder === enc}
-                          title={STREAM_ENCODER_META[enc].description}
-                          onClick={() => setQuickEncoder(enc)}
+                          aria-pressed={active}
+                          onClick={() => selectQuickQuality(opt.res, opt.fps)}
                           className={cn(
-                            'min-h-10 cursor-pointer rounded-lg border px-2 text-xs font-medium transition-colors',
-                            quickEncoder === enc
+                            'min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
+                            active
                               ? 'border-accent bg-accent-soft text-accent-soft-fg'
                               : 'border-border bg-surface text-ink-secondary hover:text-ink'
                           )}
                         >
-                          {STREAM_ENCODER_META[enc].shortLabel}
+                          {opt.label}
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-medium text-ink-muted">Độ phân giải & FPS</span>
-                    <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5" role="group" aria-label="Chọn độ phân giải">
-                      {(
-                        [
-                          { res: '720p', fps: 60, label: '720p60' },
-                          { res: '1080p', fps: 30, label: '1080p30' },
-                          { res: '1080p', fps: 60, label: '1080p60' },
-                          { res: '1440p', fps: 60, label: '2K 60' },
-                          { res: '2160p', fps: 60, label: '4K 60' }
-                        ] as const
-                      ).map((opt) => {
-                        const active = quickResolution === opt.res && quickFps === opt.fps;
-                        return (
-                          <button
-                            key={opt.label}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => selectQuickQuality(opt.res, opt.fps)}
-                            className={cn(
-                              'min-h-10 cursor-pointer rounded-lg border px-2 text-xs font-medium transition-colors',
-                              active
-                                ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                                : 'border-border bg-surface text-ink-secondary hover:text-ink'
-                            )}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                      );
+                    })}
                   </div>
                 </div>
+              </div>
 
-                <div className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-ink-secondary space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-ink">
-                    <span>
-                      Khung: {quickDims.outputWidth}×{quickDims.outputHeight} · {quickFps} FPS
-                    </span>
-                    <span className="text-ink-muted">·</span>
-                    <span>Video {quickBitrate} kbps</span>
-                    <span className="text-ink-muted">·</span>
-                    <span>Mạng cần ≥ {minUploadMbpsFor(quickBitrate)} Mbps upload</span>
-                  </div>
-                  <p>
-                    {quickResolution === '1440p' || quickResolution === '2160p'
-                      ? quickPlatform === 'youtube'
-                        ? 'Xuất 2K/4K giúp YouTube mở khoá bộ mã hoá VP9 — hình game sắc nét hơn hẳn 1080p (nên dùng card RTX & mạng khoẻ).'
-                        : 'Lưu ý: Facebook và TikTok thường giới hạn luồng ở 1080p60; chọn 2K/4K có thể bị nền tảng nén xuống 1080p.'
-                      : quickMeta.note}
+              {/* Single mono spec strip */}
+              <div className="rounded-lg border border-border bg-surface-2/60 px-3 py-2 space-y-1">
+                <p className="font-mono text-xs tabular-nums text-ink">
+                  {quickDims.outputWidth}×{quickDims.outputHeight} · {quickFps} FPS ·{' '}
+                  {quickBitrate} kbps · ≥{minUploadMbpsFor(quickBitrate)} Mbps · Audio{' '}
+                  {quickAudioBitrate} · {activeMicFilterCount}/4 lọc mic · {activeSceneCount} scene
+                  {enabledOverlayCount > 0 ? ` · ${enabledOverlayCount} overlay` : ''}
+                </p>
+                {showResolutionWarning && (
+                  <p className="text-xs text-status-warning-fg">
+                    Facebook / TikTok thường giới hạn luồng ở 1080p60.
                   </p>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <Badge variant="outline" className="text-[11px]">
-                      {quickScaleFilter === 'lanczos' ? 'Lanczos (sắc nét)' : 'Bicubic'}
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px]">
-                      Audio {quickAudioBitrate} kbps
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px]">
-                      {quickQuality === 'quality' ? 'Preset cao (p6)' : quickQuality === 'performance' ? 'Preset nhẹ (p4)' : 'Preset cân bằng (p5)'}
-                    </Badge>
-                    {quickHighPriority && (
-                      <Badge variant="outline" className="text-[11px]">
-                        Ưu tiên OBS cao
-                      </Badge>
-                    )}
-                    <Badge variant="outline" className="text-[11px]">
-                      <Mic className="mr-1 size-3" aria-hidden="true" />
-                      {activeMicFilterCount}/4 bộ lọc khử ồn quán net
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px]">
-                      <Layers className="mr-1 size-3" aria-hidden="true" />
-                      {activeSceneCount} Scene dựng sẵn
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px]">
-                      {enabledOverlayCount} Overlay ({quickOverlayFps} FPS)
-                    </Badge>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                )}
+              </div>
 
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft font-mono text-xs font-semibold text-accent-soft-fg">
-                    2
-                  </span>
-                  Tải và chạy 1 chạm trên máy tiệm net
-                </CardTitle>
-                <CardDescription>
-                  Tải file về rồi bấm đúp — tự kiểm tra hoặc tải OBS Portable chính chủ (không cần Admin), bung Profile + Scene + lọc Mic và mở OBS luôn.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
+              {/* Primary Download Actions */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button
                   type="button"
                   size="lg"
-                  className="h-auto min-h-12 w-full whitespace-normal py-3 text-center text-sm font-semibold leading-snug"
+                  className="min-h-11 flex-1 sm:flex-none"
                   disabled={isLoading}
                   onClick={() => {
                     triggerStreamDownload(`/api/stream/download/setup-bat?${quickQueryString}`);
-                    toast.success('Đã tải file Setup OBS (.bat). Bấm đúp để chạy trên máy tiệm net.');
+                    toast.success('Đã tải Setup OBS (.bat).');
                   }}
                 >
                   <Download className="size-4 shrink-0" aria-hidden="true" />
                   <span>
-                    Tải file Setup OBS (.bat) — {quickMeta.shortLabel} {quickResolution}
+                    Tải Setup OBS (.bat) — {quickMeta.shortLabel} {quickResolution}
                     {quickFps}
                   </span>
                 </Button>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-auto min-h-10 whitespace-normal py-2 text-center"
-                    onClick={() => {
-                      triggerStreamDownload(`/api/stream/download/config-zip?${quickQueryString}`);
-                      toast.success('Đã tải gói cấu hình (.zip) gồm cả hướng dẫn nhập tay.');
-                    }}
-                  >
-                    <Archive className="size-4 shrink-0" aria-hidden="true" />
-                    Tải gói cấu hình (.zip)
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-auto min-h-10 whitespace-normal py-2 text-center"
-                    onClick={() => {
-                      triggerStreamDownload('/api/stream/download/cleanup-bat');
-                      toast.success('Đã tải file DON-DEP-KHI-VE.bat.');
-                    }}
-                  >
-                    <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
-                    Tải file Dọn máy khi về (.bat)
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => {
+                    triggerStreamDownload('/api/stream/download/cleanup-bat');
+                    toast.success('Đã tải DON-DEP-KHI-VE.bat.');
+                  }}
+                >
+                  <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Dọn máy (.bat)</span>
+                </Button>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-ink-muted">
-                  <span>Windows SmartScreen hỏi? Chọn “More info → Run anyway”.</span>
-                  <a
-                    href="https://obsproject.com/download"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
-                  >
-                    Tải OBS chính chủ
-                    <ExternalLink className="size-3" aria-hidden="true" />
-                  </a>
-                </div>
-
-                {defaultBackup && (
-                  <div className="mt-2 rounded-xl border border-accent/30 bg-accent-soft/50 p-3.5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-semibold text-accent-soft-fg">
-                          Hoặc bung gói Backup OBS cá nhân của bạn
-                        </p>
-                        <p className="text-sm font-medium text-ink">
-                          {defaultBackup.name}{' '}
-                          <span className="font-mono text-xs font-normal text-ink-muted">
-                            ({formatFileSize(defaultBackup.sizeBytes)} · {BACKUP_PLATFORM_LABELS[defaultBackup.platform]})
-                          </span>
-                        </p>
-                      </div>
+                <Popover>
+                  <PopoverTrigger
+                    render={
                       <Button
                         type="button"
-                        size="sm"
-                        className="min-h-9"
-                        onClick={() => {
-                          triggerStreamDownload(`/api/stream/backups/${encodeURIComponent(defaultBackup.id)}/download?mode=bundle`);
-                          toast.success(`Đã tải bộ cài từ backup "${defaultBackup.name}". Giải nén rồi bấm đúp file 1-BUNG-BACKUP.`);
-                        }}
+                        variant="outline"
+                        className="min-h-11"
+                        aria-label="Tải xuống khác"
                       >
-                        <Download className="size-3.5" aria-hidden="true" />
-                        Tải bộ cài Backup (.zip)
+                        <MoreHorizontal className="size-4" aria-hidden="true" />
+                        <span>Khác</span>
                       </Button>
-                    </div>
+                    }
+                  />
+                  <PopoverContent align="end" className="w-64 space-y-1.5 p-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerStreamDownload(
+                          `/api/stream/download/config-zip?${quickQueryString}`
+                        );
+                        toast.success('Đã tải gói cấu hình (.zip).');
+                      }}
+                      className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-ink hover:bg-surface-2"
+                    >
+                      <Archive className="size-3.5 text-ink-muted" aria-hidden="true" />
+                      <span>Tải gói cấu hình (.zip)</span>
+                    </button>
+                    <a
+                      href="https://obsproject.com/download"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-xs font-medium text-ink hover:bg-surface-2"
+                    >
+                      <ExternalLink className="size-3.5 text-ink-muted" aria-hidden="true" />
+                      <span>Tải OBS chính chủ</span>
+                    </a>
+                    <p className="border-t border-border px-2.5 pt-2 text-[11px] text-ink-muted">
+                      Windows SmartScreen: chọn &ldquo;More info → Run anyway&rdquo;.
+                    </p>
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              {defaultBackup && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent-soft/30 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-ink truncate">
+                      Backup mặc định: {defaultBackup.name}{' '}
+                      <span className="font-mono font-normal text-ink-muted">
+                        ({formatFileSize(defaultBackup.sizeBytes)})
+                      </span>
+                    </p>
                   </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="min-w-0 space-y-5 lg:col-span-5">
-            <Card className="min-w-0">
-              <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-accent-soft font-mono text-xs font-semibold text-accent-soft-fg">
-                      3
-                    </span>
-                    Checklist 60 giây tại quán
-                  </CardTitle>
-                  <span className="font-mono text-xs tabular-nums text-ink-muted">
-                    {completedChecklistCount}/{STREAM_CHECKLIST_ITEMS.length}
-                  </span>
-                </div>
-                <CardDescription>
-                  Soát nhanh trước khi bấm Bắt đầu Live và trước khi đứng dậy trả máy.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <ul className="space-y-2.5">
-                  {STREAM_CHECKLIST_ITEMS.map((item) => {
-                    const checked = Boolean(checkedMap[item.id]);
-                    return (
-                      <li key={item.id}>
-                        <label
-                          className={cn(
-                            'flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 transition-colors',
-                            item.phase === 'after'
-                              ? 'border-status-warning/30 bg-status-warning-soft/40'
-                              : 'border-border bg-surface',
-                            checked && 'opacity-70'
-                          )}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(val) =>
-                              setCheckedMap((prev) => ({ ...prev, [item.id]: Boolean(val) }))
-                            }
-                            className="mt-0.5"
-                          />
-                          <span className="min-w-0 flex-1 space-y-0.5">
-                            <span
-                              className={cn(
-                                'block text-sm font-medium leading-snug text-ink',
-                                checked && 'line-through text-ink-muted'
-                              )}
-                            >
-                              {item.label}
-                            </span>
-                            <span className="block text-xs text-ink-muted">{item.hint}</span>
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <a
-                    href="https://www.speedtest.net/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-9 shrink-0"
+                    onClick={() => {
+                      triggerStreamDownload(
+                        `/api/stream/backups/${encodeURIComponent(defaultBackup.id)}/download?mode=bundle`
+                      );
+                      toast.success(`Đã tải bộ cài "${defaultBackup.name}".`);
+                    }}
                   >
-                    Đo tốc độ mạng (Speedtest)
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
-                  </a>
+                    <Download className="size-3.5" aria-hidden="true" />
+                    <span>Tải bộ cài Backup (.zip)</span>
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Collapsible Checklist */}
+          <details className="group rounded-xl border border-border bg-surface">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink">
+              <span className="flex items-center gap-2">
+                <span>Checklist tại quán</span>
+                <span className="font-mono text-xs font-normal tabular-nums text-ink-muted">
+                  {completedChecklistCount}/{STREAM_CHECKLIST_ITEMS.length}
+                </span>
+              </span>
+              <ChevronDown
+                className="size-4 text-ink-muted transition-transform duration-180 group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+
+            <div className="space-y-3 border-t border-border p-4">
+              <ul className="space-y-2">
+                {STREAM_CHECKLIST_ITEMS.map((item) => {
+                  const checked = Boolean(checkedMap[item.id]);
+                  return (
+                    <li key={item.id}>
+                      <label
+                        className={cn(
+                          'flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 transition-colors',
+                          item.phase === 'after'
+                            ? 'border-status-warning/30 bg-status-warning-soft/35'
+                            : 'border-border bg-bg',
+                          checked && 'opacity-70'
+                        )}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(val) =>
+                            setCheckedMap((prev) => ({ ...prev, [item.id]: Boolean(val) }))
+                          }
+                          className="mt-0.5"
+                        />
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span
+                            className={cn(
+                              'block text-sm font-medium leading-snug text-ink',
+                              checked && 'line-through text-ink-muted'
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                          <span className="block text-xs text-ink-muted">{item.hint}</span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {completedChecklistCount > 0 && (
+                <div className="flex justify-end">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => setCheckedMap({})}
-                    disabled={completedChecklistCount === 0}
                     className="text-xs text-ink-muted"
                   >
                     <RotateCcw className="size-3.5" aria-hidden="true" />
-                    Đặt lại cho buổi sau
+                    <span>Đặt lại</span>
                   </Button>
                 </div>
+              )}
+            </div>
+          </details>
 
-                {config.notes.trim() && (
-                  <div className="rounded-lg border border-border bg-surface-2/60 p-3 text-xs text-ink-secondary">
-                    <p className="mb-1 font-medium text-ink">Ghi chú cá nhân của bạn</p>
-                    <p className="whitespace-pre-line">{config.notes}</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      )}
+          {config.notes.trim() && (
+            <div className="rounded-xl border border-border bg-surface-2/50 p-3.5 text-xs text-ink-secondary">
+              <p className="mb-1 font-medium text-ink">Ghi chú cá nhân</p>
+              <p className="whitespace-pre-line">{config.notes}</p>
+            </div>
+          )}
+        </TabsContent>
 
-      {/* TAB 2: TUỲ CHỈNH OBS */}
-      {tab === 'customize' && (
-        <form onSubmit={handleSaveCustomize} className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Thông số mặc định & Encoder</CardTitle>
-                <CardDescription>
-                  Lưu 1 lần trên máy chủ riêng — lần sau mở trang Dựng máy nhanh sẽ nạp sẵn đúng thông số này.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-platform">Nền tảng chính</Label>
-                    <select
-                      id="st-platform"
-                      value={draft.activePlatform}
-                      onChange={(e) => {
-                        const p = e.target.value as StreamPlatform;
-                        const rec = recommendedBitrateFor(p, draft.resolution, draft.fps);
-                        setDraft((prev) => ({ ...prev, activePlatform: p, videoBitrateKbps: rec }));
-                      }}
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      {PLATFORMS.map((p) => (
-                        <option key={p} value={p}>
-                          {STREAM_PLATFORM_META[p].label} ({STREAM_PLATFORM_META[p].orientation})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-encoder">Bộ mã hoá (Encoder)</Label>
-                    <select
-                      id="st-encoder"
-                      value={draft.encoder}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, encoder: e.target.value as StreamEncoder }))}
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="nvenc">{STREAM_ENCODER_META.nvenc.label}</option>
-                      <option value="nvenc_hevc">{STREAM_ENCODER_META.nvenc_hevc.label}</option>
-                      <option value="nvenc_av1">{STREAM_ENCODER_META.nvenc_av1.label}</option>
-                      <option value="amd">{STREAM_ENCODER_META.amd.label}</option>
-                      <option value="x264">{STREAM_ENCODER_META.x264.label}</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-resolution">Độ phân giải xuất</Label>
-                    <select
-                      id="st-resolution"
-                      value={draft.resolution}
-                      onChange={(e) => {
-                        const res = e.target.value as StreamResolution;
-                        setDraft((prev) => ({
-                          ...prev,
-                          resolution: res,
-                          videoBitrateKbps: recommendedBitrateFor(prev.activePlatform, res, prev.fps)
-                        }));
-                      }}
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="720p">720p (HD nhẹ mạng)</option>
-                      <option value="1080p">1080p (Full HD)</option>
-                      <option value="1440p">1440p (2K — mở khoá VP9 nét trên YouTube)</option>
-                      <option value="2160p">2160p (4K Ultra HD)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-fps">Khung hình (FPS)</Label>
-                    <select
-                      id="st-fps"
-                      value={String(draft.fps)}
-                      onChange={(e) => {
-                        const fps = (e.target.value === '30' ? 30 : 60) as 30 | 60;
-                        setDraft((prev) => ({
-                          ...prev,
-                          fps,
-                          videoBitrateKbps: recommendedBitrateFor(prev.activePlatform, prev.resolution, fps)
-                        }));
-                      }}
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="60">60 FPS (Mượt cho game)</option>
-                      <option value="30">30 FPS (Trò chuyện / mạng yếu)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-vbitrate">Video Bitrate (kbps)</Label>
-                    <Input
-                      id="st-vbitrate"
-                      type="number"
-                      min={1500}
-                      max={35000}
-                      step={100}
-                      value={draft.videoBitrateKbps}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          videoBitrateKbps: Math.max(1500, Math.min(35000, Number.parseInt(e.target.value, 10) || 4500))
-                        }))
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-abitrate">Audio Bitrate (kbps)</Label>
-                    <select
-                      id="st-abitrate"
-                      value={String(draft.audioBitrateKbps)}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          audioBitrateKbps: Number(e.target.value) as 128 | 160 | 192
-                        }))
-                      }
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="128">128 kbps</option>
-                      <option value="160">160 kbps (Chuẩn)</option>
-                      <option value="192">192 kbps (Nhạc / giọng rõ)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-quality">Mức Preset chất lượng Encoder</Label>
-                    <select
-                      id="st-quality"
-                      value={draft.encoderQuality}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          encoderQuality: e.target.value as StreamEncoderQuality
-                        }))
-                      }
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="performance">{STREAM_QUALITY_LABELS.performance}</option>
-                      <option value="balanced">{STREAM_QUALITY_LABELS.balanced}</option>
-                      <option value="quality">{STREAM_QUALITY_LABELS.quality}</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-scale">Bộ lọc thu phóng (Downscale)</Label>
-                    <select
-                      id="st-scale"
-                      value={draft.scaleFilter}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          scaleFilter: e.target.value as StreamScaleFilter
-                        }))
-                      }
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="bicubic">Bicubic (16 mẫu — nhẹ)</option>
-                      <option value="lanczos">Lanczos (36 mẫu — sắc nét cho máy mạnh)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="st-ov-fps">FPS cho Browser Overlay</Label>
-                    <select
-                      id="st-ov-fps"
-                      value={String(draft.overlayFps)}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          overlayFps: (e.target.value === '60' ? 60 : 30) as 30 | 60
-                        }))
-                      }
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      <option value="30">30 FPS (Tiết kiệm CPU)</option>
-                      <option value="60">60 FPS (Alert mượt cho máy mạnh)</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-end">
-                    <label className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border px-3 text-sm text-ink">
-                      <span>Ưu tiên tiến trình OBS (AboveNormal)</span>
-                      <Switch
-                        checked={draft.highPriority}
-                        onCheckedChange={(checked) =>
-                          setDraft((prev) => ({ ...prev, highPriority: checked }))
-                        }
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="st-rtmp">Máy chủ RTMP tuỳ chọn (cho TikTok Live RTMP, không bắt buộc)</Label>
-                  <Input
-                    id="st-rtmp"
-                    type="url"
-                    value={draft.customRtmpServer}
-                    placeholder="rtmp://push-rtmp-l11-sg.tiktokcdn.com/game/"
-                    onChange={(e) => setDraft((prev) => ({ ...prev, customRtmpServer: e.target.value }))}
-                  />
-                  <p className="text-xs text-ink-muted">
-                    Chỉ lưu địa chỉ máy chủ RTMP — tuyệt đối không lưu Stream Key bí mật vào file cài đặt tiệm net.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="st-notes">Ghi chú cá nhân hiện trên trang Dựng máy nhanh</Label>
-                  <Textarea
-                    id="st-notes"
-                    rows={3}
-                    maxLength={500}
-                    value={draft.notes}
-                    placeholder="VD: Chỉnh mic Windows 85%, tắt tăng âm +20dB, đặt webcam góc phải dưới..."
-                    onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="space-y-5">
+        {/* TAB 2: TUỲ CHỈNH OBS */}
+        <TabsContent value="customize">
+          <form onSubmit={handleSaveCustomize} className="space-y-5">
+            <div className="grid gap-5 lg:grid-cols-2">
               <Card>
                 <CardHeader>
-                  <CardTitle>Bộ lọc Mic quán net & Scene mẫu</CardTitle>
-                  <CardDescription>
-                    Tự nhúng sẵn vào Scene OBS để triệt tiếng ồn quạt, tiếng nói xung quanh và bàn phím cơ.
-                  </CardDescription>
+                  <CardTitle className="text-base">Thông số mặc định</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                      Bộ lọc Mic (4 lớp chuẩn quán net)
-                    </p>
-                    {(
-                      [
-                        { key: 'rnnoise', label: 'Khử ồn AI (RNNoise)', desc: 'Lọc tiếng quạt, máy lạnh và tiếng nói xung quanh' },
-                        { key: 'noiseGate', label: 'Noise Gate (-42dB / -34dB)', desc: 'Chặn tiếng gõ bàn phím cơ khi không nói' },
-                        { key: 'compressor', label: 'Compressor (4:1)', desc: 'Giữ giọng nói đều, không lúc nhỏ lúc to' },
-                        { key: 'limiter', label: 'Limiter (-1.5dB)', desc: 'Chống vỡ tiếng khi cười lớn hoặc giao tranh' }
-                      ] as const
-                    ).map((item) => (
-                      <label
-                        key={item.key}
-                        className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border border-border px-3 py-2"
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="st-platform">Nền tảng</Label>
+                      <select
+                        id="st-platform"
+                        value={draft.activePlatform}
+                        onChange={(e) => {
+                          const p = e.target.value as StreamPlatform;
+                          const rec = recommendedBitrateFor(p, draft.resolution, draft.fps);
+                          setDraft((prev) => ({
+                            ...prev,
+                            activePlatform: p,
+                            videoBitrateKbps: rec
+                          }));
+                        }}
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
                       >
-                        <span className="min-w-0">
-                          <span className="block text-sm font-medium text-ink">{item.label}</span>
-                          <span className="block text-xs text-ink-muted">{item.desc}</span>
-                        </span>
-                        <Switch
-                          checked={draft.micFilters[item.key]}
-                          onCheckedChange={(checked) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              micFilters: { ...prev.micFilters, [item.key]: checked }
-                            }))
-                          }
-                        />
-                      </label>
-                    ))}
+                        {PLATFORMS.map((p) => (
+                          <option key={p} value={p}>
+                            {STREAM_PLATFORM_META[p].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="st-encoder">Encoder</Label>
+                      <select
+                        id="st-encoder"
+                        value={draft.encoder}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            encoder: e.target.value as StreamEncoder
+                          }))
+                        }
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                      >
+                        <option value="nvenc">{STREAM_ENCODER_META.nvenc.label}</option>
+                        <option value="nvenc_hevc">{STREAM_ENCODER_META.nvenc_hevc.label}</option>
+                        <option value="nvenc_av1">{STREAM_ENCODER_META.nvenc_av1.label}</option>
+                        <option value="amd">{STREAM_ENCODER_META.amd.label}</option>
+                        <option value="x264">{STREAM_ENCODER_META.x264.label}</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="st-resolution">Độ phân giải</Label>
+                      <select
+                        id="st-resolution"
+                        value={draft.resolution}
+                        onChange={(e) => {
+                          const res = e.target.value as StreamResolution;
+                          setDraft((prev) => ({
+                            ...prev,
+                            resolution: res,
+                            videoBitrateKbps: recommendedBitrateFor(
+                              prev.activePlatform,
+                              res,
+                              prev.fps
+                            )
+                          }));
+                        }}
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                      >
+                        <option value="720p">720p</option>
+                        <option value="1080p">1080p</option>
+                        <option value="1440p">1440p (2K)</option>
+                        <option value="2160p">2160p (4K)</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="st-fps">FPS</Label>
+                      <select
+                        id="st-fps"
+                        value={String(draft.fps)}
+                        onChange={(e) => {
+                          const fps = (e.target.value === '30' ? 30 : 60) as 30 | 60;
+                          setDraft((prev) => ({
+                            ...prev,
+                            fps,
+                            videoBitrateKbps: recommendedBitrateFor(
+                              prev.activePlatform,
+                              prev.resolution,
+                              fps
+                            )
+                          }));
+                        }}
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                      >
+                        <option value="60">60 FPS</option>
+                        <option value="30">30 FPS</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="st-vbitrate">Video Bitrate (kbps)</Label>
+                      <Input
+                        id="st-vbitrate"
+                        type="number"
+                        min={1500}
+                        max={35000}
+                        step={100}
+                        value={draft.videoBitrateKbps}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            videoBitrateKbps: Math.max(
+                              1500,
+                              Math.min(35000, Number.parseInt(e.target.value, 10) || 4500)
+                            )
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="st-abitrate">Audio Bitrate</Label>
+                      <select
+                        id="st-abitrate"
+                        value={String(draft.audioBitrateKbps)}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            audioBitrateKbps: Number(e.target.value) as 128 | 160 | 192
+                          }))
+                        }
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                      >
+                        <option value="128">128 kbps</option>
+                        <option value="160">160 kbps</option>
+                        <option value="192">192 kbps</option>
+                      </select>
+                    </div>
                   </div>
 
-                  <div className="space-y-2 border-t border-border pt-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                      Các Scene tự dựng sẵn trong OBS
-                    </p>
+                  {/* Advanced encoder settings collapsed */}
+                  <details className="group rounded-lg border border-border bg-surface-2/40">
+                    <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3 text-xs font-medium text-ink-secondary hover:text-ink">
+                      <span>Thông số nâng cao</span>
+                      <ChevronDown
+                        className="size-3.5 transition-transform duration-180 group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+
+                    <div className="space-y-3 border-t border-border p-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="st-quality" className="text-xs">
+                            Preset Encoder
+                          </Label>
+                          <select
+                            id="st-quality"
+                            value={draft.encoderQuality}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                encoderQuality: e.target.value as StreamEncoderQuality
+                              }))
+                            }
+                            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-ink"
+                          >
+                            <option value="performance">{STREAM_QUALITY_LABELS.performance}</option>
+                            <option value="balanced">{STREAM_QUALITY_LABELS.balanced}</option>
+                            <option value="quality">{STREAM_QUALITY_LABELS.quality}</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label htmlFor="st-scale" className="text-xs">
+                            Downscale
+                          </Label>
+                          <select
+                            id="st-scale"
+                            value={draft.scaleFilter}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                scaleFilter: e.target.value as StreamScaleFilter
+                              }))
+                            }
+                            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-ink"
+                          >
+                            <option value="bicubic">Bicubic</option>
+                            <option value="lanczos">Lanczos</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label htmlFor="st-ov-fps" className="text-xs">
+                            FPS Overlay
+                          </Label>
+                          <select
+                            id="st-ov-fps"
+                            value={String(draft.overlayFps)}
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                overlayFps: (e.target.value === '60' ? 60 : 30) as 30 | 60
+                              }))
+                            }
+                            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-ink"
+                          >
+                            <option value="30">30 FPS</option>
+                            <option value="60">60 FPS</option>
+                          </select>
+                        </div>
+
+                        <div className="flex items-end">
+                          <label className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border bg-surface px-2.5 text-xs text-ink">
+                            <span>Ưu tiên OBS (AboveNormal)</span>
+                            <Switch
+                              checked={draft.highPriority}
+                              onCheckedChange={(checked) =>
+                                setDraft((prev) => ({ ...prev, highPriority: checked }))
+                              }
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label htmlFor="st-rtmp" className="text-xs">
+                          RTMP tuỳ chọn (không lưu Stream Key)
+                        </Label>
+                        <Input
+                          id="st-rtmp"
+                          type="url"
+                          value={draft.customRtmpServer}
+                          placeholder="rtmp://..."
+                          onChange={(e) =>
+                            setDraft((prev) => ({ ...prev, customRtmpServer: e.target.value }))
+                          }
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </details>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="st-notes">Ghi chú cá nhân</Label>
+                    <Textarea
+                      id="st-notes"
+                      rows={2}
+                      maxLength={500}
+                      value={draft.notes}
+                      placeholder="VD: Chỉnh mic Windows 85%, đặt webcam góc phải dưới…"
+                      onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-5">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Lọc Mic &amp; Scene mẫu</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
                     <div className="grid gap-2 sm:grid-cols-2">
                       {(
                         [
-                          { key: 'startingSoon', label: '1. Sắp lên sóng' },
-                          { key: 'gameplayCam', label: '2. Chơi Game + Cam' },
-                          { key: 'justChatting', label: '3. Trò chuyện (Full Cam)' },
-                          { key: 'beRightBack', label: '4. Tạm nghỉ' }
+                          { key: 'rnnoise', label: 'RNNoise (khử ồn)' },
+                          { key: 'noiseGate', label: 'Noise Gate (-42dB)' },
+                          { key: 'compressor', label: 'Compressor (4:1)' },
+                          { key: 'limiter', label: 'Limiter (-1.5dB)' }
                         ] as const
-                      ).map((sc) => (
+                      ).map((item) => (
                         <label
-                          key={sc.key}
-                          className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm text-ink"
+                          key={item.key}
+                          className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-ink"
                         >
-                          <span>{sc.label}</span>
+                          <span>{item.label}</span>
                           <Switch
-                            checked={draft.scenes[sc.key]}
+                            checked={draft.micFilters[item.key]}
                             onCheckedChange={(checked) =>
                               setDraft((prev) => ({
                                 ...prev,
-                                scenes: { ...prev.scenes, [sc.key]: checked }
+                                micFilters: { ...prev.micFilters, [item.key]: checked }
                               }))
                             }
                           />
                         </label>
                       ))}
                     </div>
-                  </div>
-                </CardContent>
-              </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Link Overlay (Browser Source)</CardTitle>
-                  <CardDescription>
-                    Dán link Alert Box, Khung Chat, Donate/QR từ StreamElements / Streamlabs / PlayerDuo — tự gắn thẳng vào các Scene.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {draft.overlays.length > 0 && (
-                    <ul className="space-y-2">
-                      {draft.overlays.map((ov) => (
-                        <li
-                          key={ov.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/50 px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-ink">
-                              {ov.name}{' '}
-                              <span className="font-mono text-xs font-normal text-ink-muted">
-                                ({ov.width}×{ov.height})
-                              </span>
-                            </p>
-                            <p className="truncate text-xs text-ink-muted">
-                              {STREAM_OVERLAY_KIND_LABEL[ov.kind]} · {ov.url}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <p className="text-xs font-medium text-ink-muted">Scene dựng sẵn</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            { key: 'startingSoon', label: 'Sắp lên sóng' },
+                            { key: 'gameplayCam', label: 'Game + Cam' },
+                            { key: 'justChatting', label: 'Trò chuyện' },
+                            { key: 'beRightBack', label: 'Tạm nghỉ' }
+                          ] as const
+                        ).map((sc) => (
+                          <label
+                            key={sc.key}
+                            className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-ink"
+                          >
+                            <span>{sc.label}</span>
                             <Switch
-                              aria-label={`Bật/tắt overlay ${ov.name}`}
-                              checked={ov.enabled}
+                              checked={draft.scenes[sc.key]}
                               onCheckedChange={(checked) =>
                                 setDraft((prev) => ({
                                   ...prev,
-                                  overlays: prev.overlays.map((x) =>
-                                    x.id === ov.id ? { ...x, enabled: checked } : x
-                                  )
+                                  scenes: { ...prev.scenes, [sc.key]: checked }
                                 }))
                               }
                             />
-                            <button
-                              type="button"
-                              aria-label={`Xoá overlay ${ov.name}`}
-                              onClick={() =>
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  overlays: prev.overlays.filter((x) => x.id !== ov.id)
-                                }))
-                              }
-                              className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-status-danger-soft hover:text-status-danger-fg"
-                            >
-                              <Trash2 className="size-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <Label htmlFor="st-ov-name" className="text-xs">
-                        Tên Overlay
-                      </Label>
-                      <Input
-                        id="st-ov-name"
-                        value={ovName}
-                        maxLength={60}
-                        placeholder="VD: Alert Box"
-                        onChange={(e) => setOvName(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="st-ov-kind" className="text-xs">
-                        Loại vị trí
-                      </Label>
-                      <select
-                        id="st-ov-kind"
-                        value={ovKind}
-                        onChange={(e) => setOvKind(e.target.value as StreamOverlayKind)}
-                        className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-ink"
-                      >
-                        <option value="alert">Alert Box (Giữa trên)</option>
-                        <option value="chat">Khung Chat (Góc phải)</option>
-                        <option value="donate">Donate / QR (Góc trái dưới)</option>
-                        <option value="custom">Overlay khác</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <Label htmlFor="st-ov-url" className="text-xs">
-                        Link Browser Source (https://...)
-                      </Label>
-                      <Input
-                        id="st-ov-url"
-                        type="url"
-                        value={ovUrl}
-                        placeholder="https://streamelements.com/overlay/..."
-                        onChange={(e) => setOvUrl(e.target.value)}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <Label htmlFor="st-ov-w" className="text-xs">
-                          Rộng (px)
-                        </Label>
-                        <Input
-                          id="st-ov-w"
-                          type="number"
-                          min={100}
-                          max={3840}
-                          value={ovWidth}
-                          onChange={(e) => setOvWidth(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="st-ov-h" className="text-xs">
-                          Cao (px)
-                        </Label>
-                        <Input
-                          id="st-ov-h"
-                          type="number"
-                          min={60}
-                          max={2160}
-                          value={ovHeight}
-                          onChange={(e) => setOvHeight(e.target.value)}
-                        />
+                          </label>
+                        ))}
                       </div>
                     </div>
-                    <div className="flex items-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 w-full"
-                        onClick={handleAddOverlay}
-                      >
-                        <Plus className="size-4" aria-hidden="true" />
-                        Thêm Overlay
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
+                  </CardContent>
+                </Card>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!isDirty || updateConfig.isPending}
-              onClick={() => setDraft(savedConfigNoTs)}
-            >
-              Hoàn tác chỉnh sửa
-            </Button>
-            <Button type="submit" disabled={!isReady || updateConfig.isPending} className="min-h-10">
-              {updateConfig.isPending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Save className="size-4" aria-hidden="true" />
-              )}
-              {updateConfig.isPending ? 'Đang lưu…' : 'Lưu cấu hình OBS'}
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {/* TAB 3: KHO BACKUP OBS CÁ NHÂN */}
-      {tab === 'backups' && (
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="min-w-0 space-y-5 lg:col-span-5">
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle>Tạo & tải lên gói Backup OBS</CardTitle>
-                <CardDescription>
-                  Khi đã chỉnh được bộ OBS ưng ý (khung cam, hiệu ứng, vị trí đẹp), xuất thành file .zip gọn nhẹ (≤ 4 MB) rồi lưu ở đây để ra tiệm net nào cũng bung lại y hệt.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="rounded-xl border border-border bg-surface-2/60 p-3 space-y-2">
-                  <p className="text-xs font-medium text-ink">
-                    Cách tạo file backup gọn nhẹ trong 5 giây (đã tự xoá Stream Key):
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="min-h-9 w-full"
-                    onClick={() => {
-                      triggerStreamDownload('/api/stream/download/export-bat');
-                      toast.success('Đã tải SAO-LUU-OBS-HIEN-TAI.bat. Chạy trên máy đang có OBS đẹp để tạo file .zip trên Desktop.');
-                    }}
-                  >
-                    <Download className="size-3.5" aria-hidden="true" />
-                    Tải script Sao lưu OBS hiện tại (.bat)
-                  </Button>
-                </div>
-
-                <form onSubmit={handleUploadBackup} className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bk-file">Chọn tệp Backup (.zip, tối đa 4 MB)</Label>
-                    <Input
-                      ref={fileInputRef}
-                      id="bk-file"
-                      type="file"
-                      accept=".zip,application/zip"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        setSelectedFile(file);
-                        if (file && !bkName.trim()) {
-                          setBkName(file.name.replace(/\.zip$/i, '').slice(0, 80));
-                        }
-                      }}
-                    />
-                    {selectedFile && (
-                      <p className="text-xs text-ink-muted">
-                        Đã chọn: <span className="font-medium text-ink">{selectedFile.name}</span> (
-                        {formatFileSize(selectedFile.size)})
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bk-name">Tên gói Backup</Label>
-                    <Input
-                      id="bk-name"
-                      value={bkName}
-                      maxLength={80}
-                      placeholder="VD: Bộ OBS Valorant + Cam góc phải"
-                      onChange={(e) => setBkName(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bk-platform">Áp dụng cho nền tảng</Label>
-                    <select
-                      id="bk-platform"
-                      value={bkPlatform}
-                      onChange={(e) => setBkPlatform(e.target.value as StreamBackupPlatform)}
-                      className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between gap-2">
+                    <CardTitle className="text-base">
+                      Overlay ({draft.overlays.length})
+                    </CardTitle>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setOverlayFormOpen((v) => !v)}
+                      className="min-h-9"
                     >
-                      <option value="all">Dùng chung nhiều nền tảng</option>
-                      <option value="youtube">YouTube 16:9</option>
-                      <option value="facebook">Facebook 16:9</option>
-                      <option value="tiktok">TikTok 9:16</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bk-note">Ghi chú (không bắt buộc)</Label>
-                    <Textarea
-                      id="bk-note"
-                      rows={2}
-                      maxLength={240}
-                      value={bkNote}
-                      placeholder="VD: Đã gắn sẵn Alert StreamElements + bộ lọc mic..."
-                      onChange={(e) => setBkNote(e.target.value)}
-                    />
-                  </div>
-
-                  <label className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border px-3 text-sm text-ink">
-                    <span>Đặt làm gói Backup mặc định</span>
-                    <Switch checked={bkDefault} onCheckedChange={setBkDefault} />
-                  </label>
-
-                  <Button
-                    type="submit"
-                    className="h-10 w-full"
-                    disabled={!selectedFile || uploadBackup.isPending}
-                  >
-                    {uploadBackup.isPending ? (
-                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Upload className="size-4" aria-hidden="true" />
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      <span>{overlayFormOpen ? 'Đóng' : 'Thêm Overlay'}</span>
+                    </Button>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {draft.overlays.length === 0 && !overlayFormOpen && (
+                      <p className="text-xs text-ink-muted">Chưa có link Browser Source nào.</p>
                     )}
-                    {uploadBackup.isPending ? 'Đang tải lên…' : 'Lưu gói Backup lên Nhịp'}
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-          </div>
 
-          <div className="space-y-4 lg:col-span-7">
-            <Card>
-              <CardHeader>
-                <CardTitle>Các gói Backup đã lưu ({backups.length}/10)</CardTitle>
-                <CardDescription>
-                  Bấm “Tải bộ cài 1 chạm” để nhận file .zip có sẵn script tự tải OBS Portable và bung đúng bộ cấu hình này.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {backups.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center space-y-1.5">
-                    <CheckCircle2 className="mx-auto size-7 text-ink-muted" aria-hidden="true" />
-                    <p className="text-sm font-medium text-ink">Chưa có gói Backup OBS cá nhân nào</p>
-                    <p className="text-xs text-ink-muted">
-                      Trước mắt bạn cứ dùng tab “Dựng máy nhanh” để có bộ OBS chuẩn trong 2 phút. Khi nào chỉnh đẹp hơn thì xuất .zip đẩy lên đây.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="space-y-3">
-                    {backups.map((bk) => {
-                      const createdLabel = formatDdMmVn(getVnDateParts(new Date(bk.createdAt)).dateVn);
-                      return (
-                        <li
-                          key={bk.id}
-                          className={cn(
-                            'rounded-xl border p-3.5 space-y-2.5',
-                            bk.isDefault ? 'border-accent/50 bg-accent-soft/30' : 'border-border bg-surface'
-                          )}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <h3 className="text-sm font-semibold text-ink">{bk.name}</h3>
-                                {bk.isDefault && (
-                                  <Badge className="bg-accent text-accent-fg text-[11px]">Mặc định</Badge>
-                                )}
-                                <Badge variant="outline" className="text-[11px]">
-                                  {BACKUP_PLATFORM_LABELS[bk.platform]}
-                                </Badge>
-                              </div>
-                              <p className="font-mono text-xs text-ink-muted tabular-nums">
-                                {bk.fileName} · {formatFileSize(bk.sizeBytes)} · Lưu ngày {createdLabel}
+                    {draft.overlays.length > 0 && (
+                      <ul className="space-y-2">
+                        {draft.overlays.map((ov) => (
+                          <li
+                            key={ov.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/50 px-3 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium text-ink">
+                                {ov.name}{' '}
+                                <span className="font-mono text-xs font-normal text-ink-muted">
+                                  ({ov.width}×{ov.height})
+                                </span>
                               </p>
-                              {bk.note && <p className="text-xs text-ink-secondary">{bk.note}</p>}
+                              <p className="truncate text-xs text-ink-muted">
+                                {STREAM_OVERLAY_KIND_LABEL[ov.kind]} · {ov.url}
+                              </p>
                             </div>
-                          </div>
+                            <div className="flex items-center gap-2">
+                              <Switch
+                                aria-label={`Bật/tắt overlay ${ov.name}`}
+                                checked={ov.enabled}
+                                onCheckedChange={(checked) =>
+                                  setDraft((prev) => ({
+                                    ...prev,
+                                    overlays: prev.overlays.map((x) =>
+                                      x.id === ov.id ? { ...x, enabled: checked } : x
+                                    )
+                                  }))
+                                }
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Xoá overlay ${ov.name}`}
+                                onClick={() =>
+                                  setDraft((prev) => ({
+                                    ...prev,
+                                    overlays: prev.overlays.filter((x) => x.id !== ov.id)
+                                  }))
+                                }
+                                className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-status-danger-soft hover:text-status-danger-fg"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
-                          <div className="flex flex-wrap items-center gap-2">
+                    {overlayFormOpen && (
+                      <div className="grid gap-2 rounded-lg border border-border bg-bg p-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="st-ov-name" className="text-xs">
+                            Tên Overlay
+                          </Label>
+                          <Input
+                            id="st-ov-name"
+                            value={ovName}
+                            maxLength={60}
+                            placeholder="VD: Alert Box"
+                            onChange={(e) => setOvName(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor="st-ov-kind" className="text-xs">
+                            Vị trí
+                          </Label>
+                          <select
+                            id="st-ov-kind"
+                            value={ovKind}
+                            onChange={(e) => setOvKind(e.target.value as StreamOverlayKind)}
+                            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-ink"
+                          >
+                            <option value="alert">Alert Box</option>
+                            <option value="chat">Khung Chat</option>
+                            <option value="donate">Donate / QR</option>
+                            <option value="custom">Khác</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label htmlFor="st-ov-url" className="text-xs">
+                            Link Browser Source
+                          </Label>
+                          <Input
+                            id="st-ov-url"
+                            type="url"
+                            value={ovUrl}
+                            placeholder="https://streamelements.com/overlay/…"
+                            onChange={(e) => setOvUrl(e.target.value)}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label htmlFor="st-ov-w" className="text-xs">
+                              Rộng (px)
+                            </Label>
+                            <Input
+                              id="st-ov-w"
+                              type="number"
+                              min={100}
+                              max={3840}
+                              value={ovWidth}
+                              onChange={(e) => setOvWidth(e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="st-ov-h" className="text-xs">
+                              Cao (px)
+                            </Label>
+                            <Input
+                              id="st-ov-h"
+                              type="number"
+                              min={60}
+                              max={2160}
+                              value={ovHeight}
+                              onChange={(e) => setOvHeight(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-end">
+                          <Button
+                            type="button"
+                            className="h-9 w-full"
+                            onClick={handleAddOverlay}
+                          >
+                            <Plus className="size-4" aria-hidden="true" />
+                            <span>Thêm</span>
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!isDirty || updateConfig.isPending}
+                onClick={() => setDraft(savedConfigNoTs)}
+              >
+                Hoàn tác
+              </Button>
+              <Button
+                type="submit"
+                disabled={!isReady || updateConfig.isPending}
+                className="min-h-10"
+              >
+                {updateConfig.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="size-4" aria-hidden="true" />
+                )}
+                <span>{updateConfig.isPending ? 'Đang lưu…' : 'Lưu cấu hình OBS'}</span>
+              </Button>
+            </div>
+          </form>
+        </TabsContent>
+
+        {/* TAB 3: KHO BACKUP */}
+        <TabsContent value="backups">
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+              <CardTitle className="text-base">Gói Backup đã lưu ({backups.length}/10)</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9"
+                  onClick={() => {
+                    triggerStreamDownload('/api/stream/download/export-bat');
+                    toast.success('Đã tải SAO-LUU-OBS-HIEN-TAI.bat.');
+                  }}
+                >
+                  <Download className="size-3.5" aria-hidden="true" />
+                  <span>Script sao lưu (.bat)</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="min-h-9"
+                  onClick={() => setUploadDialogOpen(true)}
+                >
+                  <Upload className="size-3.5" aria-hidden="true" />
+                  <span>Tải gói backup</span>
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              {backups.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center space-y-2">
+                  <p className="text-sm text-ink-secondary">Chưa có gói backup OBS nào.</p>
+                </div>
+              ) : (
+                <ul className="space-y-3">
+                  {backups.map((bk) => {
+                    const createdLabel = formatDdMmVn(
+                      getVnDateParts(new Date(bk.createdAt)).dateVn
+                    );
+                    return (
+                      <li
+                        key={bk.id}
+                        className={cn(
+                          'rounded-xl border p-3.5 space-y-2.5',
+                          bk.isDefault
+                            ? 'border-accent/50 bg-accent-soft/30'
+                            : 'border-border bg-surface'
+                        )}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="text-sm font-semibold text-ink">{bk.name}</h3>
+                            {bk.isDefault && (
+                              <Badge className="bg-accent text-accent-fg text-[11px]">
+                                Mặc định
+                              </Badge>
+                            )}
+                            <Badge variant="outline" className="text-[11px]">
+                              {BACKUP_PLATFORM_LABELS[bk.platform]}
+                            </Badge>
+                          </div>
+                          <p className="font-mono text-xs text-ink-muted tabular-nums">
+                            {bk.fileName} · {formatFileSize(bk.sizeBytes)} · {createdLabel}
+                          </p>
+                          {bk.note && <p className="text-xs text-ink-secondary">{bk.note}</p>}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="min-h-9"
+                            onClick={() => {
+                              triggerStreamDownload(
+                                `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=bundle`
+                              );
+                              toast.success(`Đã tải bộ cài "${bk.name}".`);
+                            }}
+                          >
+                            <Download className="size-3.5" aria-hidden="true" />
+                            <span>Tải bộ cài (.zip)</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-9"
+                            onClick={() =>
+                              triggerStreamDownload(
+                                `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=raw`
+                              )
+                            }
+                          >
+                            Tải file gốc
+                          </Button>
+                          {!bk.isDefault && (
                             <Button
                               type="button"
+                              variant="ghost"
                               size="sm"
-                              className="min-h-9"
-                              onClick={() => {
-                                triggerStreamDownload(
-                                  `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=bundle`
-                                );
-                                toast.success(`Đã tải bộ cài 1 chạm cho "${bk.name}".`);
-                              }}
-                            >
-                              <Download className="size-3.5" aria-hidden="true" />
-                              Tải bộ cài 1 chạm (.zip)
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="min-h-9"
+                              className="min-h-9 text-xs"
+                              disabled={updateBackup.isPending}
                               onClick={() =>
-                                triggerStreamDownload(
-                                  `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=raw`
-                                )
+                                updateBackup.mutate({ id: bk.id, patch: { isDefault: true } })
                               }
                             >
-                              Tải file gốc
+                              <Star className="size-3.5" aria-hidden="true" />
+                              Đặt mặc định
                             </Button>
-                            {!bk.isDefault && (
+                          )}
+                          {confirmDeleteId === bk.id ? (
+                            <div className="ml-auto flex items-center gap-1.5">
                               <Button
                                 type="button"
-                                variant="ghost"
                                 size="sm"
+                                variant="destructive"
                                 className="min-h-9 text-xs"
-                                disabled={updateBackup.isPending}
-                                onClick={() =>
-                                  updateBackup.mutate({ id: bk.id, patch: { isDefault: true } })
-                                }
+                                disabled={deleteBackup.isPending}
+                                onClick={() => {
+                                  deleteBackup.mutate(bk.id, {
+                                    onSuccess: () => setConfirmDeleteId(null)
+                                  });
+                                }}
                               >
-                                <Star className="size-3.5" aria-hidden="true" />
-                                Đặt mặc định
+                                <Check className="size-3.5" aria-hidden="true" />
+                                Xác nhận xoá
                               </Button>
-                            )}
-                            {confirmDeleteId === bk.id ? (
-                              <div className="ml-auto flex items-center gap-1.5">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="destructive"
-                                  className="min-h-9 text-xs"
-                                  disabled={deleteBackup.isPending}
-                                  onClick={() => {
-                                    deleteBackup.mutate(bk.id, {
-                                      onSuccess: () => setConfirmDeleteId(null)
-                                    });
-                                  }}
-                                >
-                                  <Check className="size-3.5" aria-hidden="true" />
-                                  Xác nhận xoá
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  className="min-h-9 text-xs"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                >
-                                  Huỷ
-                                </Button>
-                              </div>
-                            ) : (
                               <Button
                                 type="button"
-                                variant="ghost"
                                 size="sm"
-                                className="ml-auto min-h-9 text-xs text-status-danger-fg hover:bg-status-danger-soft"
-                                onClick={() => setConfirmDeleteId(bk.id)}
+                                variant="ghost"
+                                className="min-h-9 text-xs"
+                                onClick={() => setConfirmDeleteId(null)}
                               >
-                                <Trash2 className="size-3.5" aria-hidden="true" />
-                                Xoá
+                                Huỷ
                               </Button>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="ml-auto min-h-9 text-xs text-status-danger-fg hover:bg-status-danger-soft"
+                              onClick={() => setConfirmDeleteId(bk.id)}
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                              Xoá
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Upload Backup Dialog */}
+      <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tải gói Backup OBS</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleUploadBackup} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="bk-file">Tệp Backup (.zip, ≤ 4 MB)</Label>
+              <Input
+                ref={fileInputRef}
+                id="bk-file"
+                type="file"
+                accept=".zip,application/zip"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  setSelectedFile(file);
+                  if (file && !bkName.trim()) {
+                    setBkName(file.name.replace(/\.zip$/i, '').slice(0, 80));
+                  }
+                }}
+              />
+              {selectedFile && (
+                <p className="text-xs text-ink-muted">
+                  {selectedFile.name} ({formatFileSize(selectedFile.size)})
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bk-name">Tên gói Backup</Label>
+              <Input
+                id="bk-name"
+                value={bkName}
+                maxLength={80}
+                placeholder="VD: OBS Valorant + Cam góc phải"
+                onChange={(e) => setBkName(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bk-platform">Nền tảng</Label>
+              <select
+                id="bk-platform"
+                value={bkPlatform}
+                onChange={(e) => setBkPlatform(e.target.value as StreamBackupPlatform)}
+                className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-ink"
+              >
+                <option value="all">Dùng chung</option>
+                <option value="youtube">YouTube 16:9</option>
+                <option value="facebook">Facebook 16:9</option>
+                <option value="tiktok">TikTok 9:16</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bk-note">Ghi chú (tuỳ chọn)</Label>
+              <Textarea
+                id="bk-note"
+                rows={2}
+                maxLength={240}
+                value={bkNote}
+                placeholder="Ghi chú ngắn…"
+                onChange={(e) => setBkNote(e.target.value)}
+              />
+            </div>
+
+            <label className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border px-3 text-sm text-ink">
+              <span>Đặt làm mặc định</span>
+              <Switch checked={bkDefault} onCheckedChange={setBkDefault} />
+            </label>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setUploadDialogOpen(false)}
+              >
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={!selectedFile || uploadBackup.isPending}>
+                {uploadBackup.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Upload className="size-4" aria-hidden="true" />
                 )}
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      )}
+                <span>{uploadBackup.isPending ? 'Đang tải…' : 'Lưu Backup'}</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

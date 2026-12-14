@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Repeat, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Repeat, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,7 +15,11 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
-import { shiftEndTimePreservingDuration } from '../../../shared/event-layout';
+import {
+  addMinutesVnDateTime,
+  parseLocalTimeMinutes,
+  shiftEndTimePreservingDuration
+} from '../../../shared/event-layout';
 import {
   formatRecurrenceSummary,
   normalizeRecurrenceDays,
@@ -75,6 +79,36 @@ export function calendarItemToDraft(item: UnifiedCalendarItem): EventDialogDraft
   };
 }
 
+const QUICK_DURATIONS_MIN = [
+  { label: '30p', mins: 30 },
+  { label: '1g', mins: 60 },
+  { label: '1g30', mins: 90 },
+  { label: '2g', mins: 120 },
+  { label: '3g', mins: 180 }
+] as const;
+
+function inferEventDefaultsFromTitle(rawTitle: string): {
+  category: CalendarCategory;
+  locationMode: LocationMode;
+  formality: FormalityLevel;
+  color: EventColor;
+} {
+  const lower = rawTitle.toLowerCase();
+  if (/gym|tập|chạy bộ|cầu lông|đá bóng|bơi|thể thao/.test(lower)) {
+    return { category: 'workout', locationMode: 'indoor', formality: 'sporty', color: 'sage' };
+  }
+  if (/họp|phỏng vấn|gặp khách|meeting|review|báo cáo/.test(lower)) {
+    return { category: 'work_meeting', locationMode: 'indoor', formality: 'smart_casual', color: 'cobalt' };
+  }
+  if (/stream|quay|dựng|code|học|làm việc|tập trung/.test(lower)) {
+    return { category: 'deep_work', locationMode: 'indoor', formality: 'casual', color: 'plum' };
+  }
+  if (/cà phê|cafe|ăn tối|đi chơi|grab|ra ngoài|mua|chạy xe/.test(lower)) {
+    return { category: 'outdoor_errand', locationMode: 'outdoor', formality: 'casual', color: 'amber' };
+  }
+  return { category: 'general', locationMode: 'indoor', formality: 'casual', color: 'cobalt' };
+}
+
 export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const createEvent = useCreateEvent();
   const updateEvent = useUpdateEvent();
@@ -93,6 +127,8 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const [repeatWeekly, setRepeatWeekly] = useState(false);
   const [recurrenceDays, setRecurrenceDays] = useState<number[]>([]);
   const [recurrenceUntil, setRecurrenceUntil] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [manualStyleTouched, setManualStyleTouched] = useState(false);
 
   useEffect(() => {
     if (!draft) return;
@@ -110,6 +146,8 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     setRepeatWeekly(normalized.length > 0);
     setRecurrenceDays(normalized);
     setRecurrenceUntil(draft.recurrenceUntil ?? '');
+    setShowAdvanced(Boolean(draft.id && draft.notes.trim()));
+    setManualStyleTouched(Boolean(draft.id));
   }, [draft]);
 
   const isEdit = Boolean(draft?.id);
@@ -146,22 +184,36 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     setEndTime(shiftedEnd);
   };
 
+  const applyQuickDuration = (mins: number) => {
+    const refDate = isValidDate ? dateVn : '2026-01-01';
+    const nextEnd = addMinutesVnDateTime(`${refDate}T${startTime}`, mins).slice(11, 16);
+    setEndTime(nextEnd);
+  };
+
+  const currentDurationMin = (() => {
+    const s = parseLocalTimeMinutes(startTime);
+    const e = parseLocalTimeMinutes(endTime);
+    if (s === null || e === null) return 60;
+    return e > s ? e - s : 1440 - s + e;
+  })();
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !isValidDate || isZeroDuration || missingRepeatDays || invalidUntil) return;
 
     const endDateVn = crossesMidnight ? addDaysVn(dateVn, 1) : dateVn;
     const activeRepeatDays = repeatWeekly ? normalizeRecurrenceDays(recurrenceDays) : null;
+    const autoStyle = !manualStyleTouched ? inferEventDefaultsFromTitle(title) : null;
     const payload = {
       title: title.trim(),
       notes: notes.trim(),
       startAt: allDay ? `${dateVn}T00:00` : `${dateVn}T${startTime}`,
       endAt: allDay ? `${dateVn}T23:59` : `${endDateVn}T${endTime}`,
       allDay,
-      color,
-      category,
-      locationMode,
-      formality,
+      color: autoStyle ? autoStyle.color : color,
+      category: autoStyle ? autoStyle.category : category,
+      locationMode: autoStyle ? autoStyle.locationMode : locationMode,
+      formality: autoStyle ? autoStyle.formality : formality,
       recurrenceDays: activeRepeatDays && activeRepeatDays.length > 0 ? activeRepeatDays : null,
       recurrenceUntil:
         activeRepeatDays && activeRepeatDays.length > 0 && recurrenceUntil
@@ -269,6 +321,28 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                   />
                 </div>
               </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5" role="group" aria-label="Chọn nhanh thời lượng">
+                <span className="text-[11px] text-ink-muted mr-0.5">Thời lượng:</span>
+                {QUICK_DURATIONS_MIN.map((d) => {
+                  const active = currentDurationMin === d.mins;
+                  return (
+                    <button
+                      key={d.mins}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyQuickDuration(d.mins)}
+                      className={cn(
+                        'min-h-7 px-2 rounded-md border text-[11px] font-mono font-medium cursor-pointer transition-colors',
+                        active
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-surface text-ink-secondary hover:text-ink'
+                      )}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
               {crossesMidnight && isValidDate && (
                 <p className="text-xs font-medium text-accent">
                   Kết thúc ngày hôm sau ({formatDdMmVn(addDaysVn(dateVn, 1))})
@@ -356,88 +430,121 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-ink">Màu sự kiện</span>
-            <div className="flex flex-wrap gap-2">
-              {EVENT_COLOR_LIST.map((c) => {
-                const meta = EVENT_COLOR_META[c];
-                const active = color === c;
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setColor(c)}
-                    aria-pressed={active}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                      active
-                        ? `${meta.bg} ${meta.fg} ${meta.border}`
-                        : 'border-border bg-surface text-ink-secondary hover:bg-surface-2'
-                    )}
-                  >
-                    <span className={cn('size-2.5 rounded-full', meta.dot)} aria-hidden="true" />
-                    <span>{meta.label.split(' · ')[0]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {/* Tuỳ chọn thêm (thu gọn mặc định để tạo lịch gọn nhẹ trong 2 giây) */}
+          <div className="rounded-lg border border-border bg-bg/40">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-expanded={showAdvanced}
+              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
+            >
+              <span>Tuỳ chọn thêm (Màu sắc, ngữ cảnh phối đồ, ghi chú)</span>
+              {showAdvanced ? (
+                <ChevronUp className="size-3.5 text-ink-muted" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-3.5 text-ink-muted" aria-hidden="true" />
+              )}
+            </button>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div className="space-y-1">
-              <Label htmlFor="ev-dlg-cat" className="text-xs">Nhóm</Label>
-              <select
-                id="ev-dlg-cat"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as CalendarCategory)}
-                className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-              >
-                <option value="work_meeting">Họp</option>
-                <option value="deep_work">Tập trung sâu</option>
-                <option value="outdoor_errand">Ngoài trời</option>
-                <option value="social">Gặp gỡ</option>
-                <option value="workout">Thể thao</option>
-                <option value="general">Chung</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="ev-dlg-loc" className="text-xs">Không gian</Label>
-              <select
-                id="ev-dlg-loc"
-                value={locationMode}
-                onChange={(e) => setLocationMode(e.target.value as LocationMode)}
-                className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-              >
-                <option value="indoor">Trong nhà</option>
-                <option value="outdoor">Ngoài trời</option>
-                <option value="transit">Di chuyển</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="ev-dlg-form" className="text-xs">Trang phục</Label>
-              <select
-                id="ev-dlg-form"
-                value={formality}
-                onChange={(e) => setFormality(e.target.value as FormalityLevel)}
-                className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-              >
-                <option value="casual">Thoải mái</option>
-                <option value="smart_casual">Lịch sự gọn</option>
-                <option value="formal">Trang trọng</option>
-                <option value="sporty">Thể thao</option>
-              </select>
-            </div>
-          </div>
+            {showAdvanced && (
+              <div className="space-y-3 border-t border-border p-3">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-ink">Màu sự kiện</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EVENT_COLOR_LIST.map((c) => {
+                      const meta = EVENT_COLOR_META[c];
+                      const active = color === c;
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => {
+                            setManualStyleTouched(true);
+                            setColor(c);
+                          }}
+                          aria-pressed={active}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors cursor-pointer',
+                            active
+                              ? `${meta.bg} ${meta.fg} ${meta.border}`
+                              : 'border-border bg-surface text-ink-secondary hover:bg-surface-2'
+                          )}
+                        >
+                          <span className={cn('size-2.5 rounded-full', meta.dot)} aria-hidden="true" />
+                          <span>{meta.label.split(' · ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="ev-dlg-notes">Ghi chú</Label>
-            <Textarea
-              id="ev-dlg-notes"
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Địa điểm, tài liệu chuẩn bị…"
-            />
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="ev-dlg-cat" className="text-xs">Nhóm</Label>
+                    <select
+                      id="ev-dlg-cat"
+                      value={category}
+                      onChange={(e) => {
+                        setManualStyleTouched(true);
+                        setCategory(e.target.value as CalendarCategory);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                    >
+                      <option value="work_meeting">Họp</option>
+                      <option value="deep_work">Tập trung sâu</option>
+                      <option value="outdoor_errand">Ngoài trời</option>
+                      <option value="social">Gặp gỡ</option>
+                      <option value="workout">Thể thao</option>
+                      <option value="general">Chung</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ev-dlg-loc" className="text-xs">Không gian</Label>
+                    <select
+                      id="ev-dlg-loc"
+                      value={locationMode}
+                      onChange={(e) => {
+                        setManualStyleTouched(true);
+                        setLocationMode(e.target.value as LocationMode);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                    >
+                      <option value="indoor">Trong nhà</option>
+                      <option value="outdoor">Ngoài trời</option>
+                      <option value="transit">Di chuyển</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ev-dlg-form" className="text-xs">Trang phục</Label>
+                    <select
+                      id="ev-dlg-form"
+                      value={formality}
+                      onChange={(e) => {
+                        setManualStyleTouched(true);
+                        setFormality(e.target.value as FormalityLevel);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                    >
+                      <option value="casual">Thoải mái</option>
+                      <option value="smart_casual">Lịch sự gọn</option>
+                      <option value="formal">Trang trọng</option>
+                      <option value="sporty">Thể thao</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="ev-dlg-notes">Ghi chú</Label>
+                  <Textarea
+                    id="ev-dlg-notes"
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Địa điểm, tài liệu chuẩn bị…"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">

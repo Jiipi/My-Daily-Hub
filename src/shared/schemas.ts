@@ -133,6 +133,14 @@ export const GasCalendarWebhookSchema = v.object({
   events: v.pipe(v.array(CalendarEventInputSchema), v.maxLength(30))
 });
 
+export const UpdateWeatherLocationSchema = v.object({
+  locationName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  latitude: v.pipe(v.number(), v.finite(), v.minValue(-90), v.maxValue(90)),
+  longitude: v.pipe(v.number(), v.finite(), v.minValue(-180), v.maxValue(180)),
+  locationSource: v.optional(v.picklist(['preset', 'gps', 'search']), 'search'),
+  city: v.optional(v.picklist(['danang', 'hcm']))
+});
+
 export const WeatherOverrideSchema = v.object({
   preset: v.picklist([
     'live',
@@ -146,6 +154,10 @@ export const WeatherOverrideSchema = v.object({
 export const ProfileDnaSchema = v.object({
   climatePrefs: v.object({
     city: v.optional(v.picklist(['danang', 'hcm']), 'danang'),
+    locationName: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80)))),
+    latitude: v.optional(v.nullable(v.pipe(v.number(), v.finite(), v.minValue(-90), v.maxValue(90)))),
+    longitude: v.optional(v.nullable(v.pipe(v.number(), v.finite(), v.minValue(-180), v.maxValue(180)))),
+    locationSource: v.optional(v.picklist(['preset', 'gps', 'search'])),
     commuteMode: v.picklist(['motorbike', 'car', 'walk_bus']),
     heatSensitivity: v.picklist(['normal', 'high_sweat', 'cold_sensitive']),
     preferWaterproofOuter: v.boolean()
@@ -408,7 +420,9 @@ export const UserPreferencesSchema = v.object({
   timeFormat: v.optional(v.picklist(['24h', '12h'])),
   defaultCalendarView: v.optional(v.picklist(['day', 'week', 'month', 'agenda'])),
   reducedMotion: v.optional(v.picklist(['system', 'always', 'never'])),
-  showTemplateSchedule: v.optional(v.boolean())
+  showTemplateSchedule: v.optional(v.boolean()),
+  wallpaperEnabled: v.optional(v.boolean()),
+  wallpaperOpacity: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0.1), v.maxValue(0.65)))
 });
 
 const TrackerDayDocEntries = {

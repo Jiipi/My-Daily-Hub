@@ -1,16 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import { Camera, ChevronDown, Loader2, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle
-} from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { processWardrobePhoto, type ProcessedClothingImage } from '@/lib/image-pipeline';
 import type { WardrobeCategory } from '../../../shared/types';
@@ -98,7 +92,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!processedImg) {
-      toast.error('Vui lòng chọn hoặc chụp ảnh món đồ trước khi lưu.');
+      toast.error('Chọn hoặc chụp ảnh món đồ trước khi lưu.');
       return;
     }
 
@@ -128,11 +122,8 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
       >
         <SheetHeader className="border-b border-border pb-3">
           <SheetTitle className="font-display text-xl font-semibold text-ink">
-            Thêm món đồ mới
+            Thêm món đồ
           </SheetTitle>
-          <SheetDescription className="text-ink-secondary">
-            Ảnh được tự động tối ưu dung lượng và xoá sạch thông tin vị trí ngay trên thiết bị trước khi lưu.
-          </SheetDescription>
         </SheetHeader>
 
         <form onSubmit={handleSubmit} className="px-4 pb-6 space-y-4">
@@ -159,9 +150,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                 <div className="py-5 flex flex-col items-center justify-center gap-2 text-center">
                   <Loader2 className="size-5 animate-spin text-accent" aria-hidden="true" />
                   <p className="text-xs font-medium text-ink-secondary">
-                    {enableAiCutout
-                      ? 'Đang tối ưu ảnh, xoá thông tin vị trí và tách nền tự động…'
-                      : 'Đang tối ưu ảnh và xoá thông tin vị trí…'}
+                    {enableAiCutout ? 'Đang xử lý & tách nền…' : 'Đang xử lý ảnh…'}
                   </p>
                 </div>
               ) : processedImg ? (
@@ -177,14 +166,14 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                     <div className="inline-flex items-center gap-1 rounded-full bg-status-success-soft text-status-success-fg px-2 py-0.5 text-[11px] font-medium">
                       <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
                       <span className="font-mono tabular-nums">
-                        Đã xoá vị trí · {Math.round(processedImg.sizeBytes / 1024)} KB
+                        {Math.round(processedImg.sizeBytes / 1024)} KB
                       </span>
                     </div>
                     <p className="text-xs text-ink-secondary truncate">
-                      Màu chủ đạo: <strong className="text-ink">{processedImg.dominantColorVi}</strong>
+                      Màu: <strong className="text-ink">{processedImg.dominantColorVi}</strong>
                       {processedImg.bgRemoved ? ' · Đã tách nền' : ''}
                     </p>
-                    <p className="text-[11px] text-ink-muted">Chạm để chọn hoặc chụp ảnh khác</p>
+                    <p className="text-[11px] text-ink-muted">Chạm để đổi ảnh</p>
                   </div>
                 </div>
               ) : (
@@ -192,125 +181,132 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                   <div className="size-10 rounded-[var(--radius-md)] bg-surface border border-border flex items-center justify-center text-ink-secondary">
                     <Camera className="size-5" aria-hidden="true" />
                   </div>
-                  <p className="text-sm font-medium text-ink">
-                    Chạm để mở Camera hoặc chọn ảnh
-                  </p>
+                  <p className="text-sm font-medium text-ink">Chụp hoặc chọn ảnh</p>
                   <p className="text-xs text-ink-muted">
-                    Ảnh nhẹ dưới 100 KB · Tự xoá toàn bộ dữ liệu vị trí
+                    Ảnh được nén &amp; xoá vị trí trên thiết bị
                   </p>
                 </div>
               )}
             </label>
           </div>
 
-          {/* Optional local AI background removal toggle */}
-          <label
-            htmlFor="wardrobe-ai-cutout"
-            className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface-2/60 px-3 py-2.5 cursor-pointer min-h-11"
-          >
-            <div className="min-w-0 space-y-0.5">
-              <span className="text-xs font-medium text-ink flex items-center gap-1.5">
-                <Sparkles className="size-3.5 text-accent shrink-0" aria-hidden="true" />
-                <span>Tự động tách nền ảnh</span>
-              </span>
-              <span className="block text-[11px] text-ink-muted">
-                Chạy trực tiếp trên thiết bị của bạn (lần đầu tải gói xử lý ~40 MB, tự giữ ảnh gốc nếu chậm).
-              </span>
-            </div>
-            <Switch
-              id="wardrobe-ai-cutout"
-              checked={enableAiCutout}
-              onCheckedChange={(v) => setEnableAiCutout(Boolean(v))}
-            />
-          </label>
-
           {/* Name */}
           <div className="space-y-1.5">
-            <Label htmlFor="wardrobe-item-name">Tên gợi nhớ (tùy chọn)</Label>
+            <Label htmlFor="wardrobe-item-name">Tên món (để trống để tự nhận diện)</Label>
             <Input
               id="wardrobe-item-name"
               value={itemName}
               onChange={(e) => setItemName(e.target.value)}
               maxLength={120}
-              placeholder="VD: Áo polo linen trắng, Giày da lộn nâu, Quần short…"
+              placeholder="VD: Áo polo linen trắng, Quần short…"
             />
-            <p className="text-[11px] text-ink-muted">
-              Để trống nếu muốn hệ thống tự đặt tên và gắn thẻ từ ảnh.
-            </p>
           </div>
 
-          {/* Category & Material */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <Label htmlFor="wardrobe-category">Phân loại</Label>
-              <select
-                id="wardrobe-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as WardrobeCategory | 'auto')}
-                className={SELECT_CLS}
-              >
-                <option value="auto">Tự động nhận diện</option>
-                <option value="top">Áo</option>
-                <option value="bottom">Quần</option>
-                <option value="outerwear">Áo khoác</option>
-                <option value="shoes">Giày</option>
-                <option value="onepiece">Nguyên bộ</option>
-                <option value="accessory">Phụ kiện</option>
-              </select>
-            </div>
+          {/* Collapsed optional overrides */}
+          <details className="group rounded-[var(--radius-md)] border border-border bg-surface-2/40">
+            <summary className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer list-none min-h-10">
+              <span>Tuỳ chỉnh thêm (phân loại, chất liệu, tách nền)</span>
+              <ChevronDown
+                className="size-3.5 transition-transform duration-180 group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
 
-            <div className="space-y-1.5 min-w-0">
-              <Label htmlFor="wardrobe-material">Chất liệu</Label>
-              <select
-                id="wardrobe-material"
-                value={material}
-                onChange={(e) => setMaterial(e.target.value)}
-                className={SELECT_CLS}
+            <div className="px-3 pb-3 pt-1 space-y-3 border-t border-border">
+              <label
+                htmlFor="wardrobe-ai-cutout"
+                className="flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2 cursor-pointer min-h-10"
               >
-                <option value="auto">Tự động nhận diện</option>
-                <option value="cotton">Cotton thoáng</option>
-                <option value="linen">Linen / Đũi mát</option>
-                <option value="synthetic">Thể thao nhanh khô</option>
-                <option value="waterproof">Dù / Trượt nước</option>
-                <option value="leather">Da trơn</option>
-                <option value="suede">Da lộn (kỵ mưa)</option>
-              </select>
-            </div>
-          </div>
+                <span className="text-xs font-medium text-ink">Tách nền ảnh trên máy</span>
+                <Switch
+                  id="wardrobe-ai-cutout"
+                  checked={enableAiCutout}
+                  onCheckedChange={(v) => setEnableAiCutout(Boolean(v))}
+                />
+              </label>
 
-          {/* Water safe & Hem clearance */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5 min-w-0">
-              <Label htmlFor="wardrobe-water-safe">Chịu nước / Đi mưa</Label>
-              <select
-                id="wardrobe-water-safe"
-                value={waterSafeMode}
-                onChange={(e) => setWaterSafeMode(e.target.value as 'auto' | '1' | '0')}
-                className={SELECT_CLS}
-              >
-                <option value="auto">Tự động</option>
-                <option value="1">Chịu nước thoải mái</option>
-                <option value="0">Tránh dầm mưa</option>
-              </select>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="wardrobe-category" className="text-xs">
+                    Phân loại
+                  </Label>
+                  <select
+                    id="wardrobe-category"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as WardrobeCategory | 'auto')}
+                    className={SELECT_CLS}
+                  >
+                    <option value="auto">Tự động</option>
+                    <option value="top">Áo</option>
+                    <option value="bottom">Quần</option>
+                    <option value="outerwear">Áo khoác</option>
+                    <option value="shoes">Giày</option>
+                    <option value="onepiece">Nguyên bộ</option>
+                    <option value="accessory">Phụ kiện</option>
+                  </select>
+                </div>
 
-            <div className="space-y-1.5 min-w-0">
-              <Label htmlFor="wardrobe-hem-clearance">Độ cao gấu quần / ống</Label>
-              <select
-                id="wardrobe-hem-clearance"
-                value={hemClearance}
-                onChange={(e) =>
-                  setHemClearance(e.target.value as 'auto' | 'high' | 'normal' | 'floor_drag')
-                }
-                className={SELECT_CLS}
-              >
-                <option value="auto">Tự động</option>
-                <option value="high">Short / Trên gối</option>
-                <option value="normal">Gấu gọn trên mắt cá</option>
-                <option value="floor_drag">Ống rộng chạm đất (kỵ mưa)</option>
-              </select>
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="wardrobe-material" className="text-xs">
+                    Chất liệu
+                  </Label>
+                  <select
+                    id="wardrobe-material"
+                    value={material}
+                    onChange={(e) => setMaterial(e.target.value)}
+                    className={SELECT_CLS}
+                  >
+                    <option value="auto">Tự động</option>
+                    <option value="cotton">Cotton</option>
+                    <option value="linen">Linen</option>
+                    <option value="synthetic">Thể thao</option>
+                    <option value="waterproof">Trượt nước</option>
+                    <option value="leather">Da trơn</option>
+                    <option value="suede">Da lộn</option>
+                    <option value="denim">Denim / Jean</option>
+                    <option value="knit">Len / Dệt kim</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="wardrobe-water-safe" className="text-xs">
+                    Chịu nước
+                  </Label>
+                  <select
+                    id="wardrobe-water-safe"
+                    value={waterSafeMode}
+                    onChange={(e) => setWaterSafeMode(e.target.value as 'auto' | '1' | '0')}
+                    className={SELECT_CLS}
+                  >
+                    <option value="auto">Tự động</option>
+                    <option value="1">Chịu nước</option>
+                    <option value="0">Tránh mưa</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="wardrobe-hem-clearance" className="text-xs">
+                    Độ cao gấu
+                  </Label>
+                  <select
+                    id="wardrobe-hem-clearance"
+                    value={hemClearance}
+                    onChange={(e) =>
+                      setHemClearance(e.target.value as 'auto' | 'high' | 'normal' | 'floor_drag')
+                    }
+                    className={SELECT_CLS}
+                  >
+                    <option value="auto">Tự động</option>
+                    <option value="high">Cao / ngắn</option>
+                    <option value="normal">Vừa gọn</option>
+                    <option value="floor_drag">Dài quét đất (kỵ mưa)</option>
+                  </select>
+                </div>
+              </div>
             </div>
-          </div>
+          </details>
 
           <div className="pt-2 flex items-center gap-2">
             <Button
@@ -329,10 +325,10 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
               {uploadMutation.isPending ? (
                 <>
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  <span>Đang lưu vào tủ đồ…</span>
+                  <span>Đang lưu…</span>
                 </>
               ) : (
-                <span>Lưu món đồ vào tủ</span>
+                <span>Lưu vào tủ</span>
               )}
             </Button>
           </div>

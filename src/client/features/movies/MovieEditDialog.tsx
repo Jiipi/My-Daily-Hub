@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle
@@ -151,8 +150,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
   const formBusy = createMovie.isPending || updateMovie.isPending || posterBusy;
 
   const currentPosterPreview =
-    pendingPreviewUrl ??
-    (editingMovie ? editingMovie.posterUrl : candidate?.posterUrl ?? null);
+    pendingPreviewUrl ?? (editingMovie ? editingMovie.posterUrl : (candidate?.posterUrl ?? null));
 
   const handleSelectRegion = (nextRegion: MovieRegion) => {
     const prevSuggestions = MOVIE_REGION_META[region].suggestedNetworks;
@@ -169,7 +167,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
 
   const handleImageBlob = async (blob: Blob) => {
     if (!blob.type.startsWith('image/')) {
-      toast.error('Hãy chọn một file ảnh (JPG, PNG hoặc WebP).');
+      toast.error('Chọn file ảnh JPG, PNG hoặc WebP.');
       return;
     }
     setProcessingPoster(true);
@@ -184,7 +182,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
         toast.success('Đã chọn ảnh poster.');
       }
     } catch {
-      toast.error('Không đọc được ảnh này. Hãy thử một ảnh khác.');
+      toast.error('Không đọc được ảnh này.');
     } finally {
       setProcessingPoster(false);
     }
@@ -208,9 +206,9 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
           return;
         }
       }
-      toast.info('Bộ nhớ tạm chưa có ảnh. Hãy sao chép ảnh poster rồi bấm lại.');
+      toast.info('Bộ nhớ tạm chưa có ảnh.');
     } catch {
-      toast.info('Hãy bấm vào khung poster rồi nhấn Ctrl+V, hoặc chọn file ảnh từ máy.');
+      toast.info('Bấm vào khung poster rồi nhấn Ctrl+V, hoặc chọn file ảnh.');
     }
   };
 
@@ -288,7 +286,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
       if (created.duplicate) {
         toast.info(`"${finalMovie.title}" đã có sẵn trong tủ phim.`);
       } else {
-        toast.success(`Đã lưu "${finalMovie.title}" vào mục ${MOVIE_REGION_META[region].label}.`);
+        toast.success(`Đã lưu "${finalMovie.title}".`);
       }
       onSaved?.(finalMovie);
       onOpenChange(false);
@@ -302,19 +300,12 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {editingMovie
-              ? 'Chỉnh thông tin phim & đài phát sóng'
-              : candidate
-                ? 'Kiểm tra phân loại trước khi lưu'
-                : 'Thêm phim thủ công'}
+            {editingMovie ? 'Sửa thông tin phim' : 'Thêm phim thủ công'}
           </DialogTitle>
-          <DialogDescription>
-            Chọn đúng khu vực quốc gia và đài truyền hình / nền tảng tương ứng để lọc nhanh trong tủ phim.
-          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          {/* Khu vực Ảnh Poster 2:3 + Tên phim */}
+          {/* Ảnh Poster 2:3 + Tên phim */}
           <div
             ref={posterSectionRef}
             onPaste={handlePasteEvent}
@@ -361,7 +352,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                   variant="outline"
                   disabled={posterBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-7 flex-1 px-2 text-[11px]"
+                  className="min-h-9 flex-1 px-2 text-[11px]"
                 >
                   <ImagePlus className="size-3" aria-hidden="true" />
                   Ảnh
@@ -372,8 +363,8 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                   variant="outline"
                   disabled={posterBusy}
                   onClick={() => void pasteFromClipboard()}
-                  title="Dán ảnh từ bộ nhớ tạm (Ctrl+V)"
-                  className="h-7 px-2 text-[11px]"
+                  title="Dán ảnh (Ctrl+V)"
+                  className="min-h-9 px-2 text-[11px]"
                 >
                   <ClipboardPaste className="size-3" aria-hidden="true" />
                   Dán
@@ -387,9 +378,9 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                     onClick={() => removePoster.mutate(editingMovie.id)}
                     aria-label="Gỡ ảnh poster hiện tại"
                     title="Gỡ ảnh poster"
-                    className="h-7 px-1.5 text-status-danger-fg hover:bg-status-danger-soft"
+                    className="min-h-9 px-2 text-status-danger-fg hover:bg-status-danger-soft"
                   >
-                    <Trash2 className="size-3" aria-hidden="true" />
+                    <Trash2 className="size-3.5" aria-hidden="true" />
                   </Button>
                 )}
               </div>
@@ -398,7 +389,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
             <div className="min-w-0 flex-1 space-y-2.5">
               <div className="space-y-1">
                 <Label htmlFor="movie-title-input" className="text-xs font-medium">
-                  Tên phim hiển thị
+                  Tên phim
                 </Label>
                 <Input
                   id="movie-title-input"
@@ -413,7 +404,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-2">
                   <Label htmlFor="movie-orig-title-input" className="text-xs font-medium">
-                    Tên gốc / tiếng Anh
+                    Tên gốc
                   </Label>
                   <Input
                     id="movie-orig-title-input"
@@ -450,7 +441,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                         aria-pressed={active}
                         onClick={() => setKind(k)}
                         className={cn(
-                          'min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
+                          'min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
                           active
                             ? 'border-accent bg-accent-soft text-accent-soft-fg'
                             : 'border-border bg-surface text-ink-secondary hover:text-ink'
@@ -478,7 +469,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                     aria-pressed={active}
                     onClick={() => handleSelectRegion(r.id)}
                     className={cn(
-                      'inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors',
+                      'inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors',
                       active
                         ? 'border-accent bg-accent-soft text-accent-soft-fg'
                         : 'border-border bg-surface text-ink-secondary hover:text-ink'
@@ -492,17 +483,15 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
             </div>
           </fieldset>
 
-          {/* Đài truyền hình / Nền tảng tương ứng theo Quốc gia */}
+          {/* Đài truyền hình / Nền tảng */}
           <div className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor="movie-network-input" className="text-xs font-medium">
-                Truyền hình / Nền tảng phát sóng ({MOVIE_REGION_META[region].shortLabel})
-              </Label>
-            </div>
+            <Label htmlFor="movie-network-input" className="text-xs font-medium">
+              Đài / Nền tảng ({MOVIE_REGION_META[region].shortLabel})
+            </Label>
             <div
               className="flex flex-wrap gap-1.5"
               role="group"
-              aria-label={`Gợi ý đài truyền hình cho ${MOVIE_REGION_META[region].label}`}
+              aria-label={`Gợi ý đài cho ${MOVIE_REGION_META[region].label}`}
             >
               {suggestedNetworks.map((preset) => {
                 const active = network.trim().toLowerCase() === preset.toLowerCase();
@@ -513,7 +502,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                     aria-pressed={active}
                     onClick={() => setNetwork(preset)}
                     className={cn(
-                      'min-h-7 cursor-pointer rounded-md border px-2 text-xs font-medium transition-colors',
+                      'min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
                       active
                         ? 'border-accent bg-accent-soft text-accent-soft-fg'
                         : 'border-border bg-surface-2 text-ink-secondary hover:border-accent hover:text-ink'
@@ -528,7 +517,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
               id="movie-network-input"
               value={network}
               maxLength={80}
-              placeholder="Hoặc tự nhập tên đài / kênh phát sóng…"
+              placeholder="Hoặc nhập tên đài / nền tảng…"
               onChange={(e) => setNetwork(e.target.value)}
             />
           </div>
@@ -547,7 +536,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                       aria-pressed={active}
                       onClick={() => setWatchStatus(st)}
                       className={cn(
-                        'min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
+                        'min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
                         active
                           ? 'border-accent bg-accent-soft text-accent-soft-fg'
                           : 'border-border bg-surface text-ink-secondary hover:text-ink'
@@ -576,7 +565,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <Label htmlFor="movie-note-input" className="text-xs font-medium">
-                Ghi chú cá nhân (tuỳ chọn)
+                Ghi chú (tuỳ chọn)
               </Label>
               <span className="font-mono text-[11px] text-ink-muted">
                 {note.length}/{NOTE_MAX}
@@ -587,7 +576,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
               rows={2}
               maxLength={NOTE_MAX}
               value={note}
-              placeholder="VD: Đang xem tới tập 8, nhạc phim cực hay…"
+              placeholder="VD: Đang xem tới tập 8…"
               onChange={(e) => setNote(e.target.value)}
             />
           </div>

@@ -33,7 +33,7 @@ export const STREAM_PLATFORM_META: Record<
     minUploadMbps: 12,
     rtmpServiceName: 'YouTube - RTMPS',
     defaultRtmpServer: 'rtmps://a.rtmps.youtube.com:443/live2',
-    note: 'Ổn định nhất ở 1080p60 (6.500 kbps) với NVENC trên máy tiệm net.'
+    note: 'Ổn định ở 1080p60 (6.500 kbps) với NVENC.'
   },
   facebook: {
     label: 'Facebook Gaming / Live',
@@ -46,7 +46,7 @@ export const STREAM_PLATFORM_META: Record<
     minUploadMbps: 10,
     rtmpServiceName: 'Facebook Live',
     defaultRtmpServer: 'rtmps://live-api-s.facebook.com:443/rtmp/',
-    note: 'Facebook giới hạn trần phổ biến ở 6.000 kbps (1080p60) hoặc 4.000 kbps (720p60).'
+    note: 'Facebook giới hạn phổ biến ở 6.000 kbps (1080p60).'
   },
   tiktok: {
     label: 'TikTok Live',
@@ -59,7 +59,7 @@ export const STREAM_PLATFORM_META: Record<
     minUploadMbps: 8,
     rtmpServiceName: 'Custom',
     defaultRtmpServer: '',
-    note: 'Khung dọc 1080×1920. Dùng RTMP tuỳ chọn (nếu có Stream Key) hoặc bật Virtual Camera đưa vào TikTok Live Studio.'
+    note: 'Khung dọc 1080×1920. Dùng RTMP hoặc Virtual Camera vào TikTok Live Studio.'
   }
 };
 
@@ -70,29 +70,29 @@ export const STREAM_ENCODER_META: Record<
   nvenc: {
     label: 'NVIDIA NVENC (H.264)',
     shortLabel: 'NVENC H.264',
-    description: 'Tương thích mọi nền tảng (YouTube, Facebook, TikTok), stream mượt không tụt FPS game.'
+    description: 'Tương thích mọi nền tảng, nhẹ CPU.'
   },
   nvenc_hevc: {
     label: 'NVIDIA NVENC HEVC (H.265)',
     shortLabel: 'NVENC HEVC',
     youtubeOnly: true,
-    description: 'Chỉ YouTube · GTX 16xx / RTX 20–50xx — nét hơn H.264 khoảng 30% cùng mức bitrate.'
+    description: 'Chỉ YouTube · GTX 16xx / RTX 20–50xx.'
   },
   nvenc_av1: {
     label: 'NVIDIA NVENC AV1',
     shortLabel: 'NVENC AV1',
     youtubeOnly: true,
-    description: 'Chỉ YouTube · RTX 40xx / 50xx — chất lượng sắc nét nhất, tiết kiệm băng thông ~45%.'
+    description: 'Chỉ YouTube · RTX 40xx / 50xx.'
   },
   amd: {
     label: 'AMD AMF (H.264)',
     shortLabel: 'AMD AMF',
-    description: 'Dành cho máy quán dùng card rời AMD Radeon RX, nhẹ hơn nhiều so với CPU x264.'
+    description: 'Dành cho card rời AMD Radeon RX.'
   },
   x264: {
     label: 'CPU (x264)',
     shortLabel: 'CPU x264',
-    description: 'Dự phòng an toàn khi máy không có card rời hoặc dùng card đời quá cũ.'
+    description: 'Dự phòng khi không có card rời.'
   }
 };
 
@@ -103,7 +103,7 @@ export const STREAM_QUALITY_LABELS: Record<'performance' | 'balanced' | 'quality
 };
 
 export const STREAM_OVERLAY_KIND_LABEL: Record<StreamOverlayKind, string> = {
-  alert: 'Alert Box (Thông báo Sub/Donate)',
+  alert: 'Alert Box',
   chat: 'Khung Chat',
   donate: 'Donate / QR',
   custom: 'Overlay khác'
@@ -117,38 +117,32 @@ export const STREAM_CHECKLIST_ITEMS: Array<{
 }> = [
   {
     id: 'mic-check',
-    label: 'Chọn đúng Mic tai nghe quán net & thử nói (đèn xanh chạm -12dB đến -6dB)',
-    hint: 'Trong OBS → Audio Mixer → bấm bánh răng ở Mic quán net → Properties chọn tai nghe đang đeo.',
+    label: 'Chọn đúng Mic tai nghe & thử mức âm (-12dB đến -6dB)',
+    hint: 'Audio Mixer → bánh răng Mic → Properties chọn tai nghe đang đeo.',
     phase: 'before'
   },
   {
     id: 'game-audio',
-    label: 'Kéo âm lượng Game/Desktop xuống khoảng -12dB đến -18dB',
-    hint: 'Giữ giọng nói nổi hơn tiếng súng/nhạc game (bộ OBS dựng sẵn đã hạ mặc định xuống ~25%).',
+    label: 'Giữ âm lượng Game ở -12dB đến -18dB',
+    hint: 'Giữ giọng nói nổi hơn tiếng game.',
     phase: 'before'
   },
   {
     id: 'cam-game',
-    label: 'Bật game trước rồi kiểm tra Scene "Game + Cam" có lên hình & webcam chưa',
-    hint: 'Nếu game không lên ở Game Capture, bấm con mắt mở nguồn "Màn hình (Dự phòng)".',
-    phase: 'before'
-  },
-  {
-    id: 'speed-test',
-    label: 'Kiểm tra mạng Upload của máy quán đạt ít nhất 10–15 Mbps',
-    hint: 'Mở nhanh speedtest.net hoặc fast.com — mạng thấp hơn 8 Mbps nên hạ về 720p60 (4.000 kbps).',
+    label: 'Kiểm tra Scene "Game + Cam" lên hình game & webcam',
+    hint: 'Nếu Game Capture đen, bật nguồn "Màn hình (Dự phòng)".',
     phase: 'before'
   },
   {
     id: 'stream-key',
-    label: 'Dán Stream Key trực tiếp vào OBS (hoặc bật Virtual Camera cho TikTok Live Studio)',
-    hint: 'OBS → Settings → Stream → dán Stream Key. Không lưu Stream Key thành file chữ trên máy quán.',
+    label: 'Dán Stream Key vào OBS (hoặc bật Virtual Camera cho TikTok)',
+    hint: 'Không lưu Stream Key thành file trên máy quán.',
     phase: 'before'
   },
   {
     id: 'cleanup-leave',
-    label: 'Trước khi trả máy: chạy file DON-DEP-KHI-VE.bat & đăng xuất trình duyệt',
-    hint: 'Xoá sạch thư mục OBS-Nhip, profile trên máy, xoá bộ nhớ tạm (Clipboard) và đăng xuất Nhịp / Google.',
+    label: 'Trước khi trả máy: chạy DON-DEP-KHI-VE.bat & đăng xuất',
+    hint: 'Xoá thư mục OBS-Nhip, clipboard và đăng xuất trình duyệt.',
     phase: 'after'
   }
 ];

@@ -1,6 +1,11 @@
 import type { ProfileDna } from '../../shared/types';
 import type { HubDatabase } from './sqlite-adapter';
 import { getVnDateParts } from '../../shared/date-vn';
+import {
+  DANANG_STARTER_CLOSET,
+  renderStarterSvgGarment,
+  STARTER_SVG_VERSION
+} from '../domain/danang-outfit';
 
 let schemaInitializedDbs = new WeakSet<HubDatabase>();
 let demoCheckedDbs = new WeakSet<HubDatabase>();
@@ -630,6 +635,38 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
         nowIso
       )
       .run();
+
+    // Tự động nâng cấp hình minh họa mẫu tủ đồ cũ (file-seed-*) sang bản flat-lay mới (file-v2-seed-*)
+    const legacySeedItems = await db
+      .prepare(
+        `SELECT id, image_file_id FROM wardrobe_items
+         WHERE id LIKE 'seed-%' AND image_file_id = 'file-' || id`
+      )
+      .all<{ id: string; image_file_id: string }>();
+
+    if (legacySeedItems.results.length > 0) {
+      const enc = new TextEncoder();
+      const seedById = new Map(DANANG_STARTER_CLOSET.map((s) => [s.id, s]));
+      for (const row of legacySeedItems.results) {
+        const seed = seedById.get(row.id);
+        if (!seed) continue;
+        const nextFileId = `file-${STARTER_SVG_VERSION}-${seed.id}`;
+        const svgBytes = enc.encode(renderStarterSvgGarment(seed));
+        await db.batch([
+          db
+            .prepare(
+              `INSERT OR REPLACE INTO local_media_blobs (file_id, mime_type, data, created_at)
+               VALUES (?, 'image/svg+xml', ?, ?)`
+            )
+            .bind(nextFileId, svgBytes, nowIso),
+          db
+            .prepare(
+              `UPDATE wardrobe_items SET image_url = ?, image_file_id = ? WHERE id = ?`
+            )
+            .bind(`/api/media/${nextFileId}`, nextFileId, seed.id)
+        ]);
+      }
+    }
 
     schemaInitializedDbs.add(db);
   }

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import { startTransition } from 'react';
+import { startTransition, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertTriangle, CalendarDays, Lock, Plus, Repeat } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
@@ -63,7 +62,6 @@ export function TodayTimelineCard({
     [showTemplateSchedule, trackerState, dateVn, deepWorkWindow]
   );
 
-  // Lọc chính xác sự kiện thuộc ngày này (tránh sự kiện kết thúc đúng 00:00 bị tràn sang ngày hôm sau)
   const visibleItems = useMemo(() => {
     const nextD = addDaysVn(dateVn, 1);
     return items.filter((ev) => {
@@ -74,7 +72,6 @@ export function TodayTimelineCard({
     });
   }, [items, dateVn]);
 
-  // Phát hiện xung đột giữa sự kiện thực tế (lịch + việc đã xếp giờ) với từng khung mẫu
   const blockConflicts = useMemo(() => {
     const timedEvents = visibleItems
       .map((ev) => {
@@ -130,7 +127,6 @@ export function TodayTimelineCard({
       picked.add(0);
       if (templateBlocks.length > 1) picked.add(1);
     }
-    // Luôn hiện các khung cứng bị trùng lịch để người dùng không bỏ lỡ cảnh báo
     templateBlocks.forEach((b, idx) => {
       if (b.hard && (blockConflicts[idx]?.length ?? 0) > 0) picked.add(idx);
     });
@@ -139,19 +135,16 @@ export function TodayTimelineCard({
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2">
-            <CalendarDays className="size-4 text-accent shrink-0" aria-hidden="true" />
-            <span>Dòng thời gian hôm nay</span>
-          </CardTitle>
-          <CardDescription>
-            {isToday ? (
-              <span className="font-mono tabular-nums">Hiện tại {nowHHmm} · </span>
-            ) : null}
-            Sự kiện lịch, việc đã xếp giờ và khung mẫu
-          </CardDescription>
-        </div>
+      <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2">
+        <CardTitle className="flex items-center gap-2 min-w-0">
+          <CalendarDays className="size-4 text-accent shrink-0" aria-hidden="true" />
+          <span className="truncate">Dòng thời gian hôm nay</span>
+          {isToday && (
+            <span className="font-mono text-xs font-normal tabular-nums text-ink-muted shrink-0">
+              {nowHHmm}
+            </span>
+          )}
+        </CardTitle>
         <div className="flex items-center gap-1.5 shrink-0">
           <Button
             variant="ghost"
@@ -167,7 +160,7 @@ export function TodayTimelineCard({
             size="sm"
             onClick={() => startTransition(() => navigate('/calendar'))}
           >
-            Mở Lịch
+            Lịch
           </Button>
         </div>
       </CardHeader>
@@ -181,7 +174,6 @@ export function TodayTimelineCard({
           </div>
         ) : (
           <>
-            {/* Real Events & Scheduled Tasks */}
             {visibleItems.length > 0 && (
               <div className="space-y-2">
                 {visibleItems.map((ev) => {
@@ -222,13 +214,11 @@ export function TodayTimelineCard({
                             {ev.title}
                           </span>
                         </div>
-                        <div className="text-[11px]">
-                          {ev.source === 'google'
-                            ? 'Google Calendar · Chỉ đọc'
-                            : ev.source === 'task'
-                              ? 'Việc đã xếp lịch'
-                              : ev.notes || (ev.isRecurring ? 'Sự kiện lặp hằng tuần' : 'Sự kiện lịch')}
-                        </div>
+                        {(ev.source === 'google' || ev.notes) && (
+                          <div className="text-[11px] opacity-85 truncate">
+                            {ev.source === 'google' ? 'Google · Chỉ đọc' : ev.notes}
+                          </div>
+                        )}
                       </div>
                       <span className="font-mono text-xs tabular-nums shrink-0">{timeLabel}</span>
                     </div>
@@ -237,20 +227,20 @@ export function TodayTimelineCard({
               </div>
             )}
 
-            {/* Template Day Schedule Layer */}
+            {visibleItems.length === 0 && templateBlocks.length === 0 && (
+              <p className="text-xs text-ink-muted py-1">Chưa có sự kiện nào trong ngày.</p>
+            )}
+
             {templateBlocks.length > 0 && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted pt-1 flex-wrap">
-                  <span>Khung ngày mẫu</span>
+                  <span>Khung mẫu</span>
                   <div className="flex items-center gap-2">
                     {hardConflictCount > 0 && (
                       <span className="inline-flex items-center gap-1 text-status-warning-fg font-semibold normal-case tracking-normal">
                         <AlertTriangle className="size-3" aria-hidden="true" />
-                        {hardConflictCount} khung cứng trùng lịch
+                        {hardConflictCount} trùng lịch
                       </span>
-                    )}
-                    {isToday && (
-                      <span className="text-accent font-semibold">Vạch giờ {nowHHmm}</span>
                     )}
                     {templateBlocks.length > 2 && (
                       <button
@@ -258,7 +248,7 @@ export function TodayTimelineCard({
                         onClick={() => setShowAllTemplate((prev) => !prev)}
                         className="normal-case tracking-normal font-sans text-xs font-medium text-accent hover:underline cursor-pointer"
                       >
-                        {showAllTemplate ? 'Thu gọn' : `Xem cả ngày (${templateBlocks.length})`}
+                        {showAllTemplate ? 'Thu gọn' : `Cả ngày (${templateBlocks.length})`}
                       </button>
                     )}
                   </div>

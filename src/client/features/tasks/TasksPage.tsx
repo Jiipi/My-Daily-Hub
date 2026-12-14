@@ -1,29 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  ArrowUpRight,
   CalendarPlus,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flag,
-  FolderKanban,
   GripVertical,
   Inbox,
   MoreHorizontal,
   PauseCircle,
   PlayCircle,
   Plus,
-  Trash2,
-  CheckCircle2
+  Trash2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DragDropProvider, useSortable } from '@/lib/dnd-adapter';
 import { api } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -44,23 +51,36 @@ import {
   useReorderTasks,
   useTasks,
   useUpdateProject,
-  useUpdateTask
+  useUpdateTask,
+  useUpsertMit
 } from './queries';
 
 type TasksTab = 'today' | 'inbox' | 'upcoming' | 'projects';
 
 const PRIORITY_META: Record<TaskPriority, { label: string; cls: string }> = {
   0: { label: formatTaskPriorityLabel(0), cls: 'text-ink-muted border-border' },
-  1: { label: formatTaskPriorityLabel(1), cls: 'text-ev-cobalt-fg bg-ev-cobalt-bg border-ev-cobalt-border' },
-  2: { label: formatTaskPriorityLabel(2), cls: 'text-status-warning-fg bg-status-warning-soft border-status-warning/30' },
-  3: { label: formatTaskPriorityLabel(3), cls: 'text-status-danger-fg bg-status-danger-soft border-status-danger/35' }
+  1: {
+    label: formatTaskPriorityLabel(1),
+    cls: 'text-ev-cobalt-fg bg-ev-cobalt-bg border-ev-cobalt-border'
+  },
+  2: {
+    label: formatTaskPriorityLabel(2),
+    cls: 'text-status-warning-fg bg-status-warning-soft border-status-warning/30'
+  },
+  3: {
+    label: formatTaskPriorityLabel(3),
+    cls: 'text-status-danger-fg bg-status-danger-soft border-status-danger/35'
+  }
 };
 
 interface TaskRowBaseProps {
   task: PlannerTask;
   projectTitle?: string;
   todayVn: string;
+  canPromoteMit?: boolean;
   onToggleDone: (task: PlannerTask) => void;
+  onQuickSetDueDate?: (task: PlannerTask, targetDateVn: string, label: string) => void;
+  onPromoteToMit?: (task: PlannerTask) => void;
   onSchedule: (task: PlannerTask, dateVn: string, startHHmm: string, endHHmm: string) => void;
   onChangePriority: (task: PlannerTask, priority: TaskPriority) => void;
   onRequestDelete: (task: PlannerTask) => void;
@@ -74,7 +94,10 @@ function TaskRowInner({
   task,
   projectTitle,
   todayVn,
+  canPromoteMit = false,
   onToggleDone,
+  onQuickSetDueDate,
+  onPromoteToMit,
   onSchedule,
   onChangePriority,
   onRequestDelete,
@@ -103,7 +126,7 @@ function TaskRowInner({
       ref={containerRef}
       data-testid={`task-row-${task.id}`}
       className={cn(
-        'rounded-lg border border-border bg-surface px-3 py-2.5 flex items-start gap-2.5 transition-all duration-180',
+        'rounded-lg border border-border bg-surface px-3 py-2.5 flex items-start gap-2.5 transition-colors duration-180',
         isDragging && 'opacity-50 ring-2 ring-accent',
         isDone && 'bg-surface-2/50'
       )}
@@ -144,7 +167,10 @@ function TaskRowInner({
             task.scheduledStart) && (
             <span className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-1 flex-wrap">
               {task.priority > 0 && (
-                <Badge variant="outline" className={cn('text-[10px] h-5 px-1.5 font-medium', prio.cls)}>
+                <Badge
+                  variant="outline"
+                  className={cn('text-[10px] h-5 px-1.5 font-medium', prio.cls)}
+                >
                   {prio.label}
                 </Badge>
               )}
@@ -167,7 +193,9 @@ function TaskRowInner({
                 </Badge>
               )}
               {task.dueDateVn ? (
-                <span className={cn('font-mono', isOverdue && 'text-status-danger-fg font-semibold')}>
+                <span
+                  className={cn('font-mono', isOverdue && 'text-status-danger-fg font-semibold')}
+                >
                   {formatDdMmVn(task.dueDateVn)}
                 </span>
               ) : task.scheduledStart ? (
@@ -184,6 +212,31 @@ function TaskRowInner({
         </span>
       </label>
 
+      {/* Nút 1 chạm: Hôm nay / Mai trực tiếp trên hàng việc (không cần mở menu) */}
+      {!isDone && onQuickSetDueDate && (
+        <div className="flex items-center gap-1 shrink-0 pt-0.5">
+          {!task.dueDateVn || isOverdue || task.dueDateVn > todayVn ? (
+            <button
+              type="button"
+              onClick={() => onQuickSetDueDate(task, todayVn, 'hôm nay')}
+              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg cursor-pointer transition-colors"
+              title="Đưa vào danh sách Hôm nay"
+            >
+              Hôm nay
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onQuickSetDueDate(task, addDaysVn(todayVn, 1), 'ngày mai')}
+              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer transition-colors"
+              title="Dời sang ngày mai"
+            >
+              Mai
+            </button>
+          )}
+        </div>
+      )}
+
       <Popover open={menuOpen} onOpenChange={handleMenuOpenChange}>
         <PopoverTrigger
           render={
@@ -197,7 +250,10 @@ function TaskRowInner({
             </button>
           }
         />
-        <PopoverContent className={menuView === 'schedule' ? 'w-64 space-y-3' : 'w-56 p-2 space-y-2'} align="end">
+        <PopoverContent
+          className={menuView === 'schedule' ? 'w-64 space-y-3' : 'w-56 p-2 space-y-2'}
+          align="end"
+        >
           {menuView === 'actions' ? (
             <>
               <div className="space-y-1.5 px-1">
@@ -205,7 +261,11 @@ function TaskRowInner({
                   <Flag className="size-3" />
                   <span>Mức ưu tiên</span>
                 </p>
-                <div className="grid grid-cols-2 gap-1" role="group" aria-label={`Đổi ưu tiên ${task.title}`}>
+                <div
+                  className="grid grid-cols-2 gap-1"
+                  role="group"
+                  aria-label={`Đổi ưu tiên ${task.title}`}
+                >
                   {([3, 2, 1, 0] as const).map((level) => {
                     const meta = PRIORITY_META[level];
                     const active = task.priority === level;
@@ -219,7 +279,7 @@ function TaskRowInner({
                           setMenuOpen(false);
                         }}
                         className={cn(
-                          'min-h-9 sm:min-h-7 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
+                          'min-h-9 sm:min-h-8 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
                           active
                             ? cn(meta.cls, 'ring-1 ring-ink/30 font-semibold')
                             : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
@@ -233,6 +293,19 @@ function TaskRowInner({
               </div>
 
               <div className="border-t border-border pt-1.5 space-y-1">
+                {!isDone && canPromoteMit && !task.mitSlot && onPromoteToMit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onPromoteToMit(task);
+                    }}
+                    className="w-full min-h-10 sm:min-h-8 px-2 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left"
+                  >
+                    <ArrowUpRight className="size-3.5 text-accent shrink-0" />
+                    <span>Đưa lên việc trọng tâm (MIT)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setMenuView('schedule')}
@@ -269,9 +342,38 @@ function TaskRowInner({
                 </button>
                 <p className="text-xs font-semibold text-ink">Xếp vào Lịch</p>
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2.5">
+                {/* Chọn nhanh khung giờ 1 chạm */}
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['Sáng 9h', '09:00', '10:00'],
+                      ['Chiều 14h', '14:00', '15:00'],
+                      ['Tối 19h30', '19:30', '20:30']
+                    ] as const
+                  ).map(([lbl, st, en]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        setSchedStart(st);
+                        setSchedEnd(en);
+                      }}
+                      className={cn(
+                        'min-h-8 rounded-md border text-[11px] font-medium cursor-pointer transition-colors',
+                        schedStart === st
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-bg text-ink-secondary hover:text-ink'
+                      )}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
                 <div className="space-y-1">
-                  <Label htmlFor={`sc-d-${task.id}`} className="text-xs">Ngày</Label>
+                  <Label htmlFor={`sc-d-${task.id}`} className="text-xs">
+                    Ngày
+                  </Label>
                   <Input
                     id={`sc-d-${task.id}`}
                     type="date"
@@ -282,7 +384,9 @@ function TaskRowInner({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <Label htmlFor={`sc-s-${task.id}`} className="text-xs">Từ</Label>
+                    <Label htmlFor={`sc-s-${task.id}`} className="text-xs">
+                      Từ
+                    </Label>
                     <Input
                       id={`sc-s-${task.id}`}
                       type="time"
@@ -292,7 +396,9 @@ function TaskRowInner({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor={`sc-e-${task.id}`} className="text-xs">Đến</Label>
+                    <Label htmlFor={`sc-e-${task.id}`} className="text-xs">
+                      Đến
+                    </Label>
                     <Input
                       id={`sc-e-${task.id}`}
                       type="time"
@@ -321,7 +427,8 @@ function TaskRowInner({
   );
 }
 
-interface SortableTaskRowProps extends Omit<TaskRowBaseProps, 'containerRef' | 'handleRef' | 'isDragging' | 'sortable'> {
+interface SortableTaskRowProps
+  extends Omit<TaskRowBaseProps, 'containerRef' | 'handleRef' | 'isDragging' | 'sortable'> {
   index: number;
 }
 
@@ -376,7 +483,8 @@ export function TasksPage() {
     };
   }, []);
 
-  // New project form
+  // New project dialog
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const [projTitle, setProjTitle] = useState('');
   const [projDomain, setProjDomain] = useState<ProjectDomain>('work');
   const [projNotes, setProjNotes] = useState('');
@@ -391,6 +499,7 @@ export function TasksPage() {
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
   const reorderTasks = useReorderTasks();
+  const upsertMit = useUpsertMit();
   const createProject = useCreateProject();
   const updateProject = useUpdateProject();
   const deleteProject = useDeleteProject();
@@ -432,16 +541,28 @@ export function TasksPage() {
     if (tab === 'upcoming') {
       return byPrio.filter((t) => {
         if (t.dueDateVn && t.dueDateVn > todayVn) return true;
-        if (!t.dueDateVn && t.scheduledStart && t.scheduledStart.slice(0, 10) > todayVn) return true;
+        if (!t.dueDateVn && t.scheduledStart && t.scheduledStart.slice(0, 10) > todayVn)
+          return true;
         return false;
       });
     }
     return byPrio;
   }, [allTasks, priorityFilter, tab, todayVn]);
 
+  const todayMitTaskIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const m of briefingQuery.data?.mits ?? []) {
+      if (m.taskId) ids.add(m.taskId);
+    }
+    return ids;
+  }, [briefingQuery.data?.mits]);
+
   const todoTasks = useMemo(
-    () => filteredByTab.filter((t) => t.status === 'todo'),
-    [filteredByTab]
+    () =>
+      filteredByTab.filter(
+        (t) => t.status === 'todo' && !(tab === 'today' && todayMitTaskIds.has(t.id))
+      ),
+    [filteredByTab, tab, todayMitTaskIds]
   );
   const doneTasks = useMemo(
     () => filteredByTab.filter((t) => t.status === 'done'),
@@ -494,6 +615,57 @@ export function TasksPage() {
     });
   };
 
+  const handleQuickSetDueDate = (task: PlannerTask, targetDateVn: string, label: string) => {
+    const clearPastSched = Boolean(
+      task.scheduledStart && task.scheduledStart.slice(0, 10) !== targetDateVn
+    );
+    updateTask.mutate(
+      {
+        id: task.id,
+        payload: {
+          dueDateVn: targetDateVn,
+          ...(clearPastSched ? { scheduledStart: null, scheduledEnd: null } : {})
+        }
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Đã chuyển "${task.title}" sang ${label}`, {
+            action: {
+              label: 'Hoàn tác',
+              onClick: () =>
+                updateTask.mutate({
+                  id: task.id,
+                  payload: {
+                    dueDateVn: task.dueDateVn,
+                    scheduledStart: task.scheduledStart,
+                    scheduledEnd: task.scheduledEnd
+                  }
+                })
+            }
+          });
+        }
+      }
+    );
+  };
+
+  const handlePromoteTaskToMit = (task: PlannerTask) => {
+    const existingMits = briefingQuery.data?.mits ?? [];
+    const usedSlots = new Set(existingMits.map((m) => m.slot));
+    const freeSlot = ([1, 2, 3] as const).find((s) => !usedSlots.has(s));
+    if (!freeSlot) {
+      toast.info('Đã đủ 3 việc trọng tâm (MIT) hôm nay.');
+      return;
+    }
+    upsertMit.mutate({
+      slot: freeSlot,
+      title: task.title.slice(0, 160),
+      dateVn: todayVn,
+      projectId: task.projectId,
+      taskId: task.id,
+      autoCreateTask: false
+    });
+  };
+
   const handleSchedule = (
     task: PlannerTask,
     dateVn: string,
@@ -512,7 +684,9 @@ export function TasksPage() {
       },
       {
         onSuccess: () => {
-          toast.success(`Đã xếp "${task.title}" vào ${formatDdMmVn(dateVn)} ${startHHmm}–${endHHmm}`);
+          toast.success(
+            `Đã xếp "${task.title}" vào ${formatDdMmVn(dateVn)} ${startHHmm}–${endHHmm}`
+          );
         }
       }
     );
@@ -538,9 +712,7 @@ export function TasksPage() {
     const [moved] = reordered.splice(oldIdx, 1);
     reordered.splice(newIdx, 0, moved);
 
-    reorderTasks.mutate(
-      reordered.map((t, i) => ({ id: t.id, sortOrder: (i + 1) * 100 }))
-    );
+    reorderTasks.mutate(reordered.map((t, i) => ({ id: t.id, sortOrder: (i + 1) * 100 })));
   };
 
   const handleCreateProject = (e: React.FormEvent) => {
@@ -556,6 +728,7 @@ export function TasksPage() {
         onSuccess: () => {
           setProjTitle('');
           setProjNotes('');
+          setProjectDialogOpen(false);
         }
       }
     );
@@ -563,14 +736,21 @@ export function TasksPage() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-1">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-5">
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
           Việc &amp; Dự án
         </h1>
-        <p className="text-sm text-ink-secondary">
-          Ghi nhanh bằng câu tự nhiên, chốt 1–3 MITs mỗi ngày và giữ cứng tối đa 3 dự án mở cùng lúc.
-        </p>
-      </section>
+        {tab === 'projects' && (
+          <Button
+            type="button"
+            onClick={() => setProjectDialogOpen(true)}
+            className="min-h-10"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Dự án mới ({activeProjects.length}/3)</span>
+          </Button>
+        )}
+      </header>
 
       <QuickAddBar defaultDueDateVn={tab === 'today' ? todayVn : null} />
 
@@ -584,7 +764,11 @@ export function TasksPage() {
           </TabsList>
 
           {tab !== 'projects' && (
-            <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Lọc ưu tiên">
+            <div
+              className="flex items-center gap-1 flex-wrap"
+              role="group"
+              aria-label="Lọc ưu tiên"
+            >
               {(['all', 3, 2, 1, 0] as const).map((p) => (
                 <button
                   key={String(p)}
@@ -629,21 +813,20 @@ export function TasksPage() {
             ) : (
               <div className="space-y-3">
                 {todoTasks.length === 0 ? (
-                  <Card>
-                    <CardContent className="py-10 flex flex-col items-center text-center gap-2">
-                      <Inbox className="size-8 text-ink-muted" />
-                      <p className="text-sm font-semibold text-ink">
-                        {tKey === 'today'
-                          ? 'Không còn việc nào tồn đọng hôm nay'
-                          : tKey === 'inbox'
-                            ? 'Hộp thư đang gọn gàng'
-                            : 'Chưa có việc sắp tới nào'}
-                      </p>
-                      <p className="text-xs text-ink-muted">
-                        Gõ trực tiếp vào ô phía trên, ví dụ &ldquo;mai 9h họp&rdquo; hoặc &ldquo;15/12 nộp CV&rdquo;.
-                      </p>
-                    </CardContent>
-                  </Card>
+                  tKey === 'today' && (briefingQuery.data?.mits?.length ?? 0) > 0 ? null : (
+                    <Card>
+                      <CardContent className="py-10 flex flex-col items-center text-center gap-2">
+                        <Inbox className="size-7 text-ink-muted" />
+                        <p className="text-sm text-ink-secondary">
+                          {tKey === 'today'
+                            ? 'Không còn việc nào hôm nay.'
+                            : tKey === 'inbox'
+                              ? 'Hộp thư đang trống.'
+                              : 'Chưa có việc sắp tới.'}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  )
                 ) : (
                   <DragDropProvider onDragEnd={handleDragEnd}>
                     <div className="space-y-2">
@@ -654,7 +837,10 @@ export function TasksPage() {
                           index={idx}
                           projectTitle={task.projectId ? projectMap.get(task.projectId) : undefined}
                           todayVn={todayVn}
+                          canPromoteMit={(briefingQuery.data?.mits?.length ?? 0) < 3}
                           onToggleDone={handleToggleDone}
+                          onQuickSetDueDate={handleQuickSetDueDate}
+                          onPromoteToMit={handlePromoteTaskToMit}
                           onSchedule={handleSchedule}
                           onChangePriority={(t, p) =>
                             updateTask.mutate({ id: t.id, payload: { priority: p } })
@@ -707,201 +893,205 @@ export function TasksPage() {
           </TabsContent>
         ))}
 
-        {/* Projects WIP <= 3 */}
-        <TabsContent value="projects" className="pt-4 space-y-5">
-          <div className="grid gap-4 lg:grid-cols-12">
-            <Card className="lg:col-span-5">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <FolderKanban className="size-4 text-accent" />
-                  <span>Mở dự án mới (Khóa WIP {activeProjects.length}/3)</span>
-                </CardTitle>
-                <CardDescription>
-                  Cơ sở dữ liệu khóa cứng tối đa 3 dự án đang chạy cùng lúc để tránh dàn trải.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleCreateProject} className="space-y-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="proj-title">Tên dự án</Label>
-                    <Input
-                      id="proj-title"
-                      value={projTitle}
-                      onChange={(e) => setProjTitle(e.target.value)}
-                      placeholder="Ví dụ: Hoàn thiện portfolio IT Sài Gòn"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="proj-domain">Mảng</Label>
-                    <select
-                      id="proj-domain"
-                      value={projDomain}
-                      onChange={(e) => setProjDomain(e.target.value as ProjectDomain)}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
-                    >
-                      <option value="work">Công việc / IT</option>
-                      <option value="content">Sáng tạo nội dung</option>
-                      <option value="personal">Cá nhân</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="proj-notes">Ghi chú mục tiêu</Label>
-                    <Input
-                      id="proj-notes"
-                      value={projNotes}
-                      onChange={(e) => setProjNotes(e.target.value)}
-                      placeholder="Kết quả đầu ra rõ ràng…"
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={createProject.isPending || !projTitle.trim()}
-                  >
-                    <Plus className="size-4" />
-                    <span>Thêm dự án</span>
-                  </Button>
-                </form>
+        {/* Projects (WIP <= 3) */}
+        <TabsContent value="projects" className="pt-4 space-y-3">
+          {projects.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 flex flex-col items-center text-center gap-3">
+                <p className="text-sm text-ink-secondary">
+                  Chưa có dự án nào (tối đa 3 dự án chạy cùng lúc).
+                </p>
+                <Button type="button" onClick={() => setProjectDialogOpen(true)}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>Dự án mới</span>
+                </Button>
               </CardContent>
             </Card>
+          ) : (
+            projects.map((p) => {
+              const linkedTasks = allTasks.filter(
+                (t) => t.projectId === p.id && t.status !== 'archived'
+              );
+              return (
+                <Card key={p.id}>
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-ink">{p.title}</span>
+                          <Badge
+                            variant={p.status === 'active' ? 'default' : 'secondary'}
+                            className="text-[11px]"
+                          >
+                            {p.status === 'active'
+                              ? 'Đang chạy'
+                              : p.status === 'paused'
+                                ? 'Tạm dừng'
+                                : p.status === 'completed'
+                                  ? 'Hoàn thành'
+                                  : 'Lưu trữ'}
+                          </Badge>
+                          <Badge variant="outline" className="text-[11px]">
+                            {p.domain === 'work'
+                              ? 'Công việc'
+                              : p.domain === 'content'
+                                ? 'Nội dung'
+                                : 'Cá nhân'}
+                          </Badge>
+                          {linkedTasks.length > 0 && (
+                            <span className="text-[11px] font-mono text-ink-muted">
+                              {linkedTasks.filter((t) => t.status === 'done').length}/
+                              {linkedTasks.length} việc
+                            </span>
+                          )}
+                        </div>
+                        {p.notes && <p className="text-xs text-ink-muted">{p.notes}</p>}
+                      </div>
 
-            <div className="lg:col-span-7 space-y-3">
-              {projects.length === 0 ? (
-                <Card>
-                  <CardContent className="py-10 text-center text-sm text-ink-muted">
-                    Chưa có dự án nào. Tạo tối đa 3 dự án trọng tâm bên cạnh.
-                  </CardContent>
-                </Card>
-              ) : (
-                projects.map((p) => {
-                  const linkedTasks = allTasks.filter(
-                    (t) => t.projectId === p.id && t.status !== 'archived'
-                  );
-                  return (
-                    <Card key={p.id}>
-                      <CardContent className="p-4 space-y-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-sm font-semibold text-ink">{p.title}</span>
-                              <Badge
-                                variant={p.status === 'active' ? 'default' : 'secondary'}
-                                className="text-[11px]"
-                              >
-                                {p.status === 'active'
-                                  ? 'Đang chạy'
-                                  : p.status === 'paused'
-                                    ? 'Tạm dừng'
-                                    : p.status === 'completed'
-                                      ? 'Hoàn thành'
-                                      : 'Lưu trữ'}
-                              </Badge>
-                              <Badge variant="outline" className="text-[11px]">
-                                {p.domain === 'work'
-                                  ? 'Công việc'
-                                  : p.domain === 'content'
-                                    ? 'Nội dung'
-                                    : 'Cá nhân'}
-                              </Badge>
-                              {linkedTasks.length > 0 && (
-                                <span className="text-[11px] font-mono text-ink-muted">
-                                  {linkedTasks.filter((t) => t.status === 'done').length}/{linkedTasks.length} việc
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {p.status === 'active' ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              updateProject.mutate({ id: p.id, payload: { status: 'paused' } })
+                            }
+                          >
+                            <PauseCircle className="size-3.5" />
+                            <span>Tạm dừng</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              updateProject.mutate({ id: p.id, payload: { status: 'active' } })
+                            }
+                          >
+                            <PlayCircle className="size-3.5" />
+                            <span>Mở lại</span>
+                          </Button>
+                        )}
+                        {p.status !== 'completed' && (
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            onClick={() =>
+                              updateProject.mutate({ id: p.id, payload: { status: 'completed' } })
+                            }
+                          >
+                            <CheckCircle2 className="size-3.5" />
+                            <span>Xong</span>
+                          </Button>
+                        )}
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
+                          onClick={() => deleteProject.mutate(p.id)}
+                          aria-label={`Xoá dự án ${p.title}`}
+                        >
+                          <Trash2 className="size-3.5 text-status-danger" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {linkedTasks.length > 0 && (
+                      <div className="border-t border-border pt-2.5 space-y-1.5">
+                        {linkedTasks.map((t) => {
+                          const done = t.status === 'done';
+                          return (
+                            <div
+                              key={t.id}
+                              className="flex items-center justify-between gap-2 text-xs rounded-md bg-bg px-2.5 py-1.5 border border-border/70"
+                            >
+                              <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                <Checkbox
+                                  aria-label={`Hoàn thành việc ${t.title}`}
+                                  checked={done}
+                                  onCheckedChange={() => handleToggleDone(t)}
+                                />
+                                <span
+                                  className={cn(
+                                    'truncate font-medium',
+                                    done ? 'line-through text-ink-muted' : 'text-ink'
+                                  )}
+                                >
+                                  {t.title}
+                                </span>
+                              </label>
+                              {t.dueDateVn && (
+                                <span className="font-mono text-[11px] text-ink-muted shrink-0">
+                                  {t.dueDateVn}
                                 </span>
                               )}
                             </div>
-                            {p.notes && <p className="text-xs text-ink-muted">{p.notes}</p>}
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {p.status === 'active' ? (
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                onClick={() =>
-                                  updateProject.mutate({ id: p.id, payload: { status: 'paused' } })
-                                }
-                              >
-                                <PauseCircle className="size-3.5" />
-                                <span>Tạm dừng</span>
-                              </Button>
-                            ) : (
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                onClick={() =>
-                                  updateProject.mutate({ id: p.id, payload: { status: 'active' } })
-                                }
-                              >
-                                <PlayCircle className="size-3.5" />
-                                <span>Mở lại</span>
-                              </Button>
-                            )}
-                            {p.status !== 'completed' && (
-                              <Button
-                                size="xs"
-                                variant="secondary"
-                                onClick={() =>
-                                  updateProject.mutate({ id: p.id, payload: { status: 'completed' } })
-                                }
-                              >
-                                <CheckCircle2 className="size-3.5" />
-                                <span>Xong</span>
-                              </Button>
-                            )}
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              onClick={() => deleteProject.mutate(p.id)}
-                              aria-label={`Xoá dự án ${p.title}`}
-                            >
-                              <Trash2 className="size-3.5 text-status-danger" />
-                            </Button>
-                          </div>
-                        </div>
-
-                        {linkedTasks.length > 0 && (
-                          <div className="border-t border-border pt-2.5 space-y-1.5">
-                            {linkedTasks.map((t) => {
-                              const done = t.status === 'done';
-                              return (
-                                <div
-                                  key={t.id}
-                                  className="flex items-center justify-between gap-2 text-xs rounded-md bg-bg px-2.5 py-1.5 border border-border/70"
-                                >
-                                  <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
-                                    <Checkbox
-                                      aria-label={`Hoàn thành việc ${t.title}`}
-                                      checked={done}
-                                      onCheckedChange={() => handleToggleDone(t)}
-                                    />
-                                    <span
-                                      className={cn(
-                                        'truncate font-medium',
-                                        done ? 'line-through text-ink-muted' : 'text-ink'
-                                      )}
-                                    >
-                                      {t.title}
-                                    </span>
-                                  </label>
-                                  {t.dueDateVn && (
-                                    <span className="font-mono text-[11px] text-ink-muted shrink-0">
-                                      {t.dueDateVn}
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })
-              )}
-            </div>
-          </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
         </TabsContent>
       </Tabs>
+
+      {/* Create Project Dialog */}
+      <Dialog open={projectDialogOpen} onOpenChange={setProjectDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Dự án mới ({activeProjects.length}/3)</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreateProject} className="space-y-3.5">
+            <div className="space-y-1">
+              <Label htmlFor="proj-title">Tên dự án</Label>
+              <Input
+                id="proj-title"
+                value={projTitle}
+                onChange={(e) => setProjTitle(e.target.value)}
+                placeholder="VD: Hoàn thiện portfolio IT"
+                autoFocus
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="proj-domain">Mảng</Label>
+              <select
+                id="proj-domain"
+                value={projDomain}
+                onChange={(e) => setProjDomain(e.target.value as ProjectDomain)}
+                className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
+              >
+                <option value="work">Công việc / IT</option>
+                <option value="content">Nội dung</option>
+                <option value="personal">Cá nhân</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="proj-notes">Ghi chú (tuỳ chọn)</Label>
+              <Input
+                id="proj-notes"
+                value={projNotes}
+                onChange={(e) => setProjNotes(e.target.value)}
+                placeholder="Kết quả đầu ra…"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProjectDialogOpen(false)}
+              >
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={createProject.isPending || !projTitle.trim()}>
+                Thêm dự án
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

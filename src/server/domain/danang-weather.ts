@@ -2,10 +2,17 @@ import type { HubDatabase } from '../db/sqlite-adapter';
 import type {
   HourlyRainWindow,
   SupportedCity,
+  WeatherLocationOption,
   WeatherOverridePreset,
   WeatherSnapshot
 } from '../../shared/types';
-import { getCityConfig, normalizeCity } from '../../shared/city';
+import {
+  findNearestVietnamPreset,
+  getCityConfig,
+  normalizeCity,
+  type ResolvedWeatherLocation,
+  VIETNAM_AREA_PRESETS
+} from '../../shared/city';
 import { getVnDateParts } from '../../shared/date-vn';
 
 export function getCityWeatherCoords(city?: SupportedCity): {
@@ -23,15 +30,21 @@ export function getCityWeatherCoords(city?: SupportedCity): {
   };
 }
 
-export function buildOpenMeteoUrlForCity(city?: SupportedCity): string {
-  const { latitude, longitude } = getCityWeatherCoords(city);
+export function buildOpenMeteoUrlForCoords(latitude: number, longitude: number): string {
+  const lat = Number(latitude.toFixed(4));
+  const lon = Number(longitude.toFixed(4));
   return (
-    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m` +
     `&hourly=temperature_2m,precipitation_probability,precipitation` +
     `&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_sum` +
     `&timezone=Asia%2FHo_Chi_Minh&forecast_days=1`
   );
+}
+
+export function buildOpenMeteoUrlForCity(city?: SupportedCity): string {
+  const { latitude, longitude } = getCityWeatherCoords(city);
+  return buildOpenMeteoUrlForCoords(latitude, longitude);
 }
 
 const HCM_AFTERNOON_RAIN_SNAPSHOT: Omit<WeatherSnapshot, 'fetchedAt'> = {
@@ -156,9 +169,15 @@ export async function setWeatherOverridePreset(
 
 export async function fetchDaNangWeather(
   preset: WeatherOverridePreset = 'live',
-  city: SupportedCity = 'danang'
+  cityOrLocation: SupportedCity | ResolvedWeatherLocation = 'danang'
 ): Promise<WeatherSnapshot> {
-  const normalizedCity = normalizeCity(city);
+  const isResolved = typeof cityOrLocation === 'object' && cityOrLocation !== null;
+  const normalizedCity = isResolved ? cityOrLocation.city : normalizeCity(cityOrLocation);
+  const coords = isResolved
+    ? { latitude: cityOrLocation.latitude, longitude: cityOrLocation.longitude }
+    : getCityWeatherCoords(normalizedCity);
+  const isSouthern = isResolved ? cityOrLocation.isSouthern : normalizedCity === 'hcm';
+
   const nowIso = new Date().toISOString();
   if (preset !== 'live') {
     return {
@@ -167,7 +186,7 @@ export async function fetchDaNangWeather(
     };
   }
 
-  const url = buildOpenMeteoUrlForCity(normalizedCity);
+  const url = buildOpenMeteoUrlForCoords(coords.latitude, coords.longitude);
 
   try {
     const controller = new AbortController();
@@ -246,10 +265,8 @@ export async function fetchDaNangWeather(
       fetchedAt: nowIso
     };
   } catch {
-    // Dự phòng theo mùa thực tế của từng thành phố khi không lấy được dữ liệu trực tuyến
     const { month } = getVnDateParts();
-    if (normalizedCity === 'hcm') {
-      // TP.HCM: mùa mưa tháng 5–11 (mưa rào chiều), mùa khô tháng 12–4 (nắng ấm, không có đợt lạnh)
+    if (isSouthern) {
       if (month >= 5 && month <= 11) {
         return { ...HCM_AFTERNOON_RAIN_SNAPSHOT, source: 'fallback_seasonal', fetchedAt: nowIso };
       }
@@ -266,4 +283,137 @@ export async function fetchDaNangWeather(
     }
     return { ...PRESET_SNAPSHOTS.dry_warm_mar, source: 'fallback_seasonal', fetchedAt: nowIso };
   }
+}
+
+function normalizeAsciiSearch(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+/** Tìm kiếm khu vực (tỉnh/thành phố/quận/huyện tại Việt Nam) qua Open-Meteo Geocoding + danh sách nhanh */
+export async function searchVietnamLocations(query: string): Promise<WeatherLocationOption[]> {
+  const clean = query.trim();
+  if (clean.length < 2) return [...VIETNAM_AREA_PRESETS];
+
+  const qNorm = normalizeAsciiSearch(clean);
+  const presetMatches = VIETNAM_AREA_PRESETS.filter(
+    (p) =>
+      normalizeAsciiSearch(p.name).includes(qNorm) ||
+      normalizeAsciiSearch(p.admin1 ?? '').includes(qNorm)
+  );
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(clean)}&count=8&language=vi&format=json&countryCode=VN`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return presetMatches;
+
+    const json = (await res.json()) as {
+      results?: Array<{
+        id?: number;
+        name?: string;
+        admin1?: string;
+        admin2?: string;
+        latitude?: number;
+        longitude?: number;
+      }>;
+    };
+
+    const apiItems: WeatherLocationOption[] = (json.results ?? [])
+      .filter(
+        (r) =>
+          Boolean(r.name) &&
+          typeof r.latitude === 'number' &&
+          typeof r.longitude === 'number'
+      )
+      .map((r) => {
+        const sub = r.admin1 && r.admin1 !== r.name ? r.admin1 : r.admin2;
+        const displayName = sub ? `${r.name}, ${sub}` : String(r.name);
+        return {
+          id: `om-${r.id ?? `${r.latitude}-${r.longitude}`}`,
+          name: displayName.slice(0, 76),
+          admin1: sub,
+          latitude: Number(r.latitude!.toFixed(4)),
+          longitude: Number(r.longitude!.toFixed(4))
+        };
+      });
+
+    // Gộp danh sách nhanh lên trước nếu trùng tên, bỏ trùng tọa độ gần nhau
+    const merged: WeatherLocationOption[] = [...presetMatches];
+    for (const item of apiItems) {
+      const dup = merged.some(
+        (m) =>
+          normalizeAsciiSearch(m.name) === normalizeAsciiSearch(item.name) ||
+          (Math.abs(m.latitude - item.latitude) < 0.04 &&
+            Math.abs(m.longitude - item.longitude) < 0.04)
+      );
+      if (!dup) merged.push(item);
+    }
+    return merged.slice(0, 8);
+  } catch {
+    return presetMatches;
+  }
+}
+
+/** Chuyển tọa độ GPS (lat, lon) sang tên khu vực tiếng Việt chuẩn xác */
+export async function reverseGeocodeVietnamLocation(
+  latitude: number,
+  longitude: number
+): Promise<WeatherLocationOption> {
+  const lat = Number(latitude.toFixed(4));
+  const lon = Number(longitude.toFixed(4));
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=vi`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        locality?: string;
+        city?: string;
+        principalSubdivision?: string;
+      };
+      const city = data.city?.trim() || data.principalSubdivision?.trim() || '';
+      const locality = data.locality?.trim() || '';
+
+      let label = '';
+      if (locality && city && normalizeAsciiSearch(locality) !== normalizeAsciiSearch(city)) {
+        label = `${locality}, ${city}`;
+      } else {
+        label = city || locality;
+      }
+
+      if (label) {
+        return {
+          id: `gps-${lat}-${lon}`,
+          name: label.slice(0, 76),
+          admin1: data.principalSubdivision?.trim() || undefined,
+          latitude: lat,
+          longitude: lon
+        };
+      }
+    }
+  } catch {
+    // fallback về thành phố gần nhất bên dưới
+  }
+
+  const nearest = findNearestVietnamPreset(lat, lon);
+  return {
+    id: `gps-${lat}-${lon}`,
+    name: nearest.name,
+    admin1: nearest.admin1,
+    latitude: lat,
+    longitude: lon,
+    presetCity: nearest.presetCity
+  };
 }

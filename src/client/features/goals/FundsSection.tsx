@@ -8,7 +8,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle
@@ -80,7 +79,6 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
   const [editorOpen, setEditorOpen] = useState(!hasAnyTarget);
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  // Withdraw / spent dialog state
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [wdAmountRaw, setWdAmountRaw] = useState('');
   const [wdFundId, setWdFundId] = useState<'' | TrackerFundId>('');
@@ -94,7 +92,6 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
   const [draftStart, setDraftStart] = useState(() => vndToMillionsStr(state.prefs.start));
   const [draftDirty, setDraftDirty] = useState(false);
 
-  // Sync incoming prefs when loaded from SQLite (skip if user has unsaved edits)
   useEffect(() => {
     if (draftDirty) return;
     setDraftSg(vndToMillionsStr(state.prefs.targets.sg));
@@ -134,7 +131,11 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
     setWithdrawOpen(true);
   };
 
-  const persistWithdrawals = (nextList: TrackerFundWithdrawal[], successMessage: string, undoList?: TrackerFundWithdrawal[]) => {
+  const persistWithdrawals = (
+    nextList: TrackerFundWithdrawal[],
+    successMessage: string,
+    undoList?: TrackerFundWithdrawal[]
+  ) => {
     const { withdrawals: _oldWd, ...restPrefs } = state.prefs;
     const nextPrefs: TrackerPrefsDoc = {
       ...restPrefs,
@@ -172,12 +173,12 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
   const handleRecordWithdrawal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isReady) {
-      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể ghi nhận rút quỹ.');
+      toast.error('Dữ liệu Lộ trình chưa tải xong.');
       return;
     }
     const amount = parseDirectVnd(wdAmountRaw);
     if (amount <= 0) {
-      setWdError('Nhập số tiền hợp lệ lớn hơn 0.');
+      setWdError('Nhập số tiền lớn hơn 0.');
       return;
     }
     const chosenDate = isDayKey(wdDate) ? wdDate : todayVn;
@@ -208,7 +209,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
 
   const handleDeleteWithdrawal = (item: TrackerFundWithdrawal) => {
     if (!isReady) {
-      toast.error('Dữ liệu Lộ trình chưa tải xong — chưa thể xoá khoản rút.');
+      toast.error('Dữ liệu Lộ trình chưa tải xong.');
       return;
     }
     const previousList = state.prefs.withdrawals ?? [];
@@ -223,7 +224,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
   const handleSavePrefs = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isReady) {
-      toast.error('Dữ liệu Lộ trình chưa tải xong — đã chặn lưu để bảo vệ cài đặt quỹ cũ.');
+      toast.error('Dữ liệu Lộ trình chưa tải xong.');
       return;
     }
     const nextPrefs: TrackerPrefsDoc = {
@@ -241,7 +242,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
       {
         onSuccess: () => {
           setDraftDirty(false);
-          toast.success('Đã lưu mục tiêu 3 quỹ tiết kiệm');
+          toast.success('Đã lưu mục tiêu 3 quỹ');
         }
       }
     );
@@ -249,9 +250,9 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
 
   const summarySentence = current
     ? current.tg > 0
-      ? `Đang dồn cho ${current.name}, còn thiếu ${formatMoneyShort(Math.max(0, current.tg - current.got - current.spent))}.`
-      : `Nhập mục tiêu cho ${current.name} để tiền đổ tiếp vào quỹ này.`
-    : `Cả 3 quỹ đã đủ${leftover > 0 ? `, dư ${formatMoneyShort(leftover)}` : ''}.`;
+      ? `Đang dồn ${current.name} · thiếu ${formatMoneyShort(Math.max(0, current.tg - current.got - current.spent))}`
+      : `Chưa đặt mục tiêu cho ${current.name}`
+    : `Đủ cả 3 quỹ${leftover > 0 ? ` · dư ${formatMoneyShort(leftover)}` : ''}`;
 
   const parsedWdPreview = parseDirectVnd(wdAmountRaw);
 
@@ -273,7 +274,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div className="rounded-[var(--radius-md)] border border-border bg-bg px-3.5 py-2">
-            <div className="text-[11px] font-mono text-ink-muted">Tổng còn trong quỹ</div>
+            <div className="text-[11px] font-mono text-ink-muted">Còn trong quỹ</div>
             <NumberFlow
               value={Math.round(total)}
               locales="vi-VN"
@@ -282,7 +283,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
             />
             {withdrawn > 0 && (
               <div className="text-[11px] font-mono tabular-nums text-ink-muted">
-                Đã rút/chi {formatMoneyShort(withdrawn)}
+                Đã rút {formatMoneyShort(withdrawn)}
               </div>
             )}
           </div>
@@ -301,8 +302,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
       </CardHeader>
 
       <CardContent className="space-y-5">
-        {/* 3 Fund Progress Bars */}
-        <div className="space-y-4">
+        <div className="space-y-3">
           {funds.map((f) => {
             const isActive = Boolean(current && current.id === f.id);
             const achieved = f.got + f.spent;
@@ -314,15 +314,12 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                 key={f.id}
                 className={cn(
                   'rounded-[var(--radius-md)] border p-3.5 space-y-2.5 transition-colors duration-120 min-w-0',
-                  isActive
-                    ? 'border-accent/50 bg-accent-soft/35'
-                    : 'border-border bg-bg/60'
+                  isActive ? 'border-accent/50 bg-accent-soft/35' : 'border-border bg-bg/60'
                 )}
               >
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-semibold text-sm text-ink">{f.name}</span>
-                    <span className="text-xs text-ink-muted">· {f.note}</span>
                     {isDone ? (
                       <Badge className="bg-status-success-soft text-status-success-fg border-transparent">
                         {f.spent > 0 && f.got === 0 ? 'Đã chi đủ' : 'Đã đủ'}
@@ -337,11 +334,11 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                     {f.tg > 0
                       ? f.spent > 0
                         ? f.got > 0
-                          ? `Còn ${formatMoneyShort(f.got)} · Đã chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
-                          : `Đã chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
+                          ? `Còn ${formatMoneyShort(f.got)} · Chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
+                          : `Chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
                         : `${formatMoneyShort(f.got)} / ${formatMoneyShort(f.tg)}`
                       : f.spent > 0
-                        ? `Đã chi ${formatMoneyShort(f.spent)}`
+                        ? `Chi ${formatMoneyShort(f.spent)}`
                         : 'Chưa đặt mục tiêu'}
                   </span>
                 </div>
@@ -356,7 +353,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                 >
                   <div
                     className={cn(
-                      'h-full rounded-full transition-[width] duration-180',
+                      'h-full rounded-full',
                       isDone ? 'bg-status-success' : 'bg-accent'
                     )}
                     style={{ width: `${pct.toFixed(1)}%` }}
@@ -367,7 +364,6 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
           })}
         </div>
 
-        {/* Withdrawal / Spent history */}
         {withdrawals.length > 0 && (
           <div className="rounded-[var(--radius-md)] border border-border bg-bg/50 overflow-hidden">
             <button
@@ -378,7 +374,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
               className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-ink-secondary hover:bg-surface-2/60 transition-colors cursor-pointer min-h-10"
             >
               <span>
-                Lịch sử rút / đã chi ({withdrawals.length} khoản · tổng {formatMoneyShort(withdrawn)})
+                Lịch sử rút / chi ({withdrawals.length} · {formatMoneyShort(withdrawn)})
               </span>
               <ChevronDown
                 className={cn(
@@ -390,26 +386,27 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
             </button>
 
             {historyOpen && (
-              <div id="funds-withdrawal-history" className="border-t border-border divide-y divide-border">
+              <div
+                id="funds-withdrawal-history"
+                className="border-t border-border divide-y divide-border"
+              >
                 {withdrawals.map((item) => (
                   <div
                     key={item.id}
                     className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs min-w-0"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono tabular-nums text-ink-muted">
-                          {isDayKey(item.date) ? formatVnShortDate(item.date) : item.date}
-                        </span>
-                        {item.fundId && (
-                          <Badge variant="outline" className="text-[10px] h-5 px-1.5">
-                            {FUND_LABELS[item.fundId]}
-                          </Badge>
-                        )}
-                        <span className="font-medium text-ink break-words">
-                          {item.note || 'Khoản rút / đã chi'}
-                        </span>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="font-mono tabular-nums text-ink-muted">
+                        {isDayKey(item.date) ? formatVnShortDate(item.date) : item.date}
+                      </span>
+                      {item.fundId && (
+                        <Badge variant="outline" className="text-[10px] h-5 px-1.5">
+                          {FUND_LABELS[item.fundId]}
+                        </Badge>
+                      )}
+                      <span className="font-medium text-ink break-words">
+                        {item.note || 'Khoản rút / chi'}
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
@@ -435,7 +432,6 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
 
         <Separator />
 
-        {/* Collapsible Editor */}
         <div className="space-y-3">
           <button
             type="button"
@@ -444,7 +440,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
             aria-controls="funds-targets-editor"
             className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm font-medium text-ink hover:bg-surface-2 transition-colors duration-120 cursor-pointer min-h-11 sm:min-h-10"
           >
-            <span>Sửa mục tiêu và tiền đã có</span>
+            <span>Sửa mục tiêu &amp; số dư ban đầu</span>
             <ChevronDown
               className={cn(
                 'size-4 text-ink-muted transition-transform duration-180 shrink-0',
@@ -460,14 +456,12 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
               onSubmit={handleSavePrefs}
               className="space-y-4 rounded-[var(--radius-md)] border border-border bg-bg p-4"
             >
-              <p className="text-xs text-ink-secondary">
-                Nhập theo <strong>triệu đồng</strong>. Tiền ở ô &ldquo;Để dành hôm nay&rdquo; tự đổ vào quỹ đầu tiên chưa đủ, đầy thì tràn sang quỹ sau.
-              </p>
+              <p className="text-xs text-ink-muted">Đơn vị: triệu đồng.</p>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5 min-w-0">
                   <Label htmlFor="fund-tg-sg" className="text-ink">
-                    Quỹ xuống Sài Gòn (triệu đồng)
+                    Quỹ xuống Sài Gòn (triệu)
                   </Label>
                   <Input
                     id="fund-tg-sg"
@@ -480,14 +474,14 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                       setDraftDirty(true);
                       setDraftSg(e.target.value);
                     }}
-                    placeholder="Ví dụ: 15"
+                    placeholder="15"
                     className="bg-surface font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5 min-w-0">
                   <Label htmlFor="fund-tg-pc" className="text-ink">
-                    PC mới (triệu đồng)
+                    PC mới (triệu)
                   </Label>
                   <Input
                     id="fund-tg-pc"
@@ -500,14 +494,14 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                       setDraftDirty(true);
                       setDraftPc(e.target.value);
                     }}
-                    placeholder="Ví dụ: 25"
+                    placeholder="25"
                     className="bg-surface font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5 min-w-0">
                   <Label htmlFor="fund-tg-moto" className="text-ink">
-                    Xe côn (triệu đồng)
+                    Xe côn (triệu)
                   </Label>
                   <Input
                     id="fund-tg-moto"
@@ -520,14 +514,14 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                       setDraftDirty(true);
                       setDraftMoto(e.target.value);
                     }}
-                    placeholder="Ví dụ: 45"
+                    placeholder="45"
                     className="bg-surface font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5 min-w-0">
                   <Label htmlFor="fund-start" className="text-ink">
-                    Tiền đã có trước khi dùng web (triệu đồng)
+                    Số dư ban đầu (triệu)
                   </Label>
                   <Input
                     id="fund-start"
@@ -540,7 +534,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                       setDraftDirty(true);
                       setDraftStart(e.target.value);
                     }}
-                    placeholder="Ví dụ: 3.5"
+                    placeholder="3.5"
                     className="bg-surface font-mono tabular-nums"
                   />
                 </div>
@@ -568,9 +562,6 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
             <DialogTitle className="font-display text-lg font-semibold text-ink">
               Ghi khoản rút / đã chi
             </DialogTitle>
-            <DialogDescription className="text-ink-secondary">
-              Khoản này sẽ được trừ khỏi &ldquo;Tổng còn trong quỹ&rdquo; để tiền đã tiêu không còn bị tính vào tổng.
-            </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleRecordWithdrawal} noValidate className="space-y-4">
@@ -594,7 +585,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                   setWdAmountRaw(e.target.value);
                   if (wdError) setWdError('');
                 }}
-                placeholder="Ví dụ: 5000000"
+                placeholder="5000000"
                 autoFocus
                 aria-invalid={Boolean(wdError)}
                 className="bg-bg border-border text-ink font-mono tabular-nums"
@@ -639,7 +630,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                   onChange={(e) => setWdFundId(e.target.value as '' | TrackerFundId)}
                   className="h-10 w-full rounded-md border border-border bg-bg px-2.5 text-sm text-ink outline-none focus-visible:border-accent cursor-pointer"
                 >
-                  <option value="">Quỹ chung (trừ vào tổng)</option>
+                  <option value="">Quỹ chung</option>
                   <option value="sg">Quỹ xuống Sài Gòn</option>
                   <option value="pc">PC mới</option>
                   <option value="moto">Xe côn</option>
@@ -662,14 +653,14 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
 
             <div className="space-y-1.5">
               <Label htmlFor="wd-note" className="text-ink">
-                Ghi chú (tùy chọn)
+                Ghi chú (tuỳ chọn)
               </Label>
               <Input
                 id="wd-note"
                 value={wdNote}
                 onChange={(e) => setWdNote(e.target.value)}
                 maxLength={200}
-                placeholder="VD: Đặt cọc phòng trọ Sài Gòn, vé xe…"
+                placeholder="VD: Cọc phòng trọ…"
                 className="bg-bg border-border text-ink"
               />
             </div>
@@ -684,7 +675,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                 Huỷ
               </Button>
               <Button type="submit" disabled={putTrackerDoc.isPending || parsedWdPreview <= 0}>
-                {putTrackerDoc.isPending ? 'Đang lưu…' : 'Xác nhận trừ quỹ'}
+                {putTrackerDoc.isPending ? 'Đang lưu…' : 'Trừ quỹ'}
               </Button>
             </DialogFooter>
           </form>

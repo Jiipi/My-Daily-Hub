@@ -19,7 +19,7 @@ async function loginWithDevPin(page: Page) {
   const pinInput = page.getByLabel('Mã PIN');
   if (await pinInput.isVisible({ timeout: 2500 }).catch(() => false)) {
     await pinInput.fill('2026');
-    await page.getByRole('button', { name: /Vào không gian Nhịp/i }).click();
+    await page.getByRole('button', { name: /Mở khóa/i }).click();
   }
   await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
 }
@@ -134,6 +134,9 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
     // Legacy redirects
     await page.goto('/hub#wealth');
     await expect(page).toHaveURL(/\/wealth$/);
+
+    await page.goto('/wealth?tab=entertainment');
+    await expect(page).toHaveURL(/\/movies$/);
 
     await page.goto('/hub#content');
     await expect(page).toHaveURL(/\/content$/);

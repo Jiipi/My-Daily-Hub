@@ -61,6 +61,8 @@ import type {
   UserPreferences,
   WardrobeCategory,
   WardrobeItem,
+  WeatherLocationOption,
+  WeatherLocationSource,
   WeatherOverridePreset,
   YoutubeChannelItem,
   YoutubePainSignal
@@ -307,6 +309,27 @@ export const api = {
       body: JSON.stringify(payload)
     }),
 
+  uploadWallpaper: (image: Blob) => {
+    const form = new FormData();
+    const ext = image.type === 'image/png' ? 'png' : image.type === 'image/jpeg' ? 'jpg' : 'webp';
+    form.append('image', image, `wallpaper.${ext}`);
+    return requestJson<{ ok: boolean; preferences: UserPreferences; updatedAt: string }>(
+      '/api/preferences/wallpaper',
+      {
+        method: 'POST',
+        body: form
+      }
+    );
+  },
+
+  deleteWallpaper: () =>
+    requestJson<{ ok: boolean; preferences: UserPreferences; updatedAt: string }>(
+      '/api/preferences/wallpaper',
+      {
+        method: 'DELETE'
+      }
+    ),
+
   // --- Tracker SQLite Store ---
   getTrackerDocs: () =>
     requestJson<{
@@ -483,6 +506,46 @@ export const api = {
         body: JSON.stringify(payload)
       }
     ),
+
+  replaceWardrobeItemImage: (id: string, formData: FormData) =>
+    requestJson<{ ok: boolean; imageUrl: string; imageFileId: string }>(
+      `/api/wardrobe/items/${encodeURIComponent(id)}/image`,
+      {
+        method: 'POST',
+        body: formData
+      }
+    ),
+
+  searchWeatherLocations: (q: string) =>
+    requestJson<{ results: WeatherLocationOption[] }>(
+      `/api/location/search?q=${encodeURIComponent(q)}`
+    ),
+
+  reverseWeatherLocation: (lat: number, lon: number) =>
+    requestJson<{ location: WeatherLocationOption }>(
+      `/api/location/reverse?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`
+    ),
+
+  updateWeatherLocation: (payload: {
+    locationName: string;
+    latitude: number;
+    longitude: number;
+    locationSource: WeatherLocationSource;
+    city?: 'danang' | 'hcm';
+  }) =>
+    requestJson<{
+      ok: true;
+      location: {
+        name: string;
+        latitude: number;
+        longitude: number;
+        source: WeatherLocationSource;
+        city: 'danang' | 'hcm';
+      };
+    }>('/api/location', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
 
   markItemCleanEarly: (id: string) =>
     requestJson<{ ok: boolean }>(`/api/wardrobe/items/${encodeURIComponent(id)}/clean`, {

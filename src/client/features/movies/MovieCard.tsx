@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import {
+  Bookmark,
   Check,
   Clapperboard,
   Eye,
   ImagePlus,
   MoreHorizontal,
   Pencil,
-  Sparkles,
   Star,
   Trash2,
   Tv
@@ -18,11 +18,7 @@ import {
   MOVIE_REGION_META,
   MOVIE_WATCH_STATUS_LABELS
 } from '../../../shared/movie-catalog';
-import type {
-  MovieRegion,
-  MovieWatchStatus,
-  SavedMovie
-} from '../../../shared/types';
+import type { MovieRegion, MovieWatchStatus, SavedMovie } from '../../../shared/types';
 
 export type MovieEditSection = 'details' | 'poster';
 
@@ -87,11 +83,11 @@ export function MovieCard({
     <article
       id={`movie-${movie.id}`}
       className={cn(
-        'group flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]',
+        'group flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors duration-180 hover:border-border-strong',
         highlighted && 'ring-2 ring-accent ring-offset-2 ring-offset-bg'
       )}
     >
-      {/* Khung Poster chuẩn tỷ lệ 2:3 */}
+      {/* Khung Poster 2:3 */}
       <div className="relative aspect-[2/3] w-full overflow-hidden bg-surface-2">
         {showPoster ? (
           <img
@@ -101,7 +97,7 @@ export function MovieCard({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImageBroken(true)}
-            className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+            className="size-full object-cover transition-transform duration-180 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           />
         ) : (
           <button
@@ -117,23 +113,15 @@ export function MovieCard({
             <p className="line-clamp-3 font-display text-sm font-semibold leading-snug">
               {movie.title}
             </p>
-            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[10px] font-medium text-ink shadow-xs">
+            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[10px] font-medium text-ink">
               <ImagePlus className="size-3" aria-hidden="true" />
               Thêm poster
             </span>
           </button>
         )}
 
-        {/* Huy hiệu Đài truyền hình / Nền tảng góc trên trái (nền đặc đảm bảo tương phản chuẩn WCAG AA) */}
-        <span
-          className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-md border border-border bg-surface px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-ink shadow-xs"
-          title={`Truyền hình / Nền tảng: ${movie.network}`}
-        >
-          {movie.network}
-        </span>
-
-        {/* Huy hiệu Định dạng + Năm góc dưới trái */}
-        <span className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-tight text-ink-secondary shadow-xs">
+        {/* Định dạng + Năm góc dưới trái */}
+        <span className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-tight text-ink-secondary">
           {MOVIE_KIND_LABELS[movie.kind]}
           {movie.year ? ` · ${movie.year}` : ''}
         </span>
@@ -160,7 +148,7 @@ export function MovieCard({
           )}
         </div>
 
-        {/* Nhãn Khu vực Quốc gia & Truyền hình (bấm để lọc nhanh) */}
+        {/* Khu vực & Đài phát sóng */}
         <div className="mt-0.5 flex flex-wrap items-center gap-1">
           <button
             type="button"
@@ -174,19 +162,22 @@ export function MovieCard({
             <span className="truncate">{regionMeta.shortLabel}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onFilterNetwork(movie.network)}
-            title={`Lọc theo đài / nền tảng: ${movie.network}`}
-            className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
-          >
-            <Tv className="size-2.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{movie.network}</span>
-          </button>
+          {movie.network.trim() &&
+            movie.network.trim().toLowerCase() !== 'chưa rõ đài' && (
+              <button
+                type="button"
+                onClick={() => onFilterNetwork(movie.network)}
+                title={`Lọc theo đài / nền tảng: ${movie.network}`}
+                className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
+              >
+                <Tv className="size-2.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{movie.network}</span>
+              </button>
+            )}
         </div>
       </div>
 
-      {/* Thanh trạng thái xem + Yêu thích + Tuỳ chọn */}
+      {/* Trạng thái xem + Yêu thích + Tuỳ chọn */}
       <div className="mt-2 flex items-center justify-between gap-1 border-t border-border/60 px-2.5 py-1 sm:px-3">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger
@@ -195,7 +186,7 @@ export function MovieCard({
                 type="button"
                 aria-label={`Đổi trạng thái xem cho ${movie.title} (hiện tại: ${MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]})`}
                 className={cn(
-                  'inline-flex min-h-8 max-w-[120px] cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors sm:min-h-7',
+                  'inline-flex min-h-9 max-w-[120px] cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors sm:min-h-8',
                   WATCH_STATUS_TONE[movie.watchStatus]
                 )}
               >
@@ -204,7 +195,7 @@ export function MovieCard({
                 ) : movie.watchStatus === 'watching' ? (
                   <Eye className="size-3 shrink-0" aria-hidden="true" />
                 ) : (
-                  <Sparkles className="size-3 shrink-0" aria-hidden="true" />
+                  <Bookmark className="size-3 shrink-0" aria-hidden="true" />
                 )}
                 <span className="truncate">{MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]}</span>
               </button>
@@ -245,9 +236,9 @@ export function MovieCard({
             aria-label={
               movie.isFavorite ? `Bỏ yêu thích: ${movie.title}` : `Yêu thích: ${movie.title}`
             }
-            title={movie.isFavorite ? 'Bỏ yêu thích' : 'Đánh dấu yêu thích'}
+            title={movie.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
             className={cn(
-              'flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2 sm:min-h-8 sm:min-w-8',
+              'flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2 sm:min-h-8 sm:min-w-8',
               movie.isFavorite ? 'text-status-warning' : 'text-ink-muted hover:text-ink'
             )}
           >
@@ -261,7 +252,7 @@ export function MovieCard({
                   type="button"
                   aria-label={`Tuỳ chọn: ${movie.title}`}
                   title="Tuỳ chọn"
-                  className="flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink sm:min-h-8 sm:min-w-8"
+                  className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink sm:min-h-8 sm:min-w-8"
                 >
                   <MoreHorizontal className="size-4" aria-hidden="true" />
                 </button>
@@ -270,7 +261,7 @@ export function MovieCard({
             <PopoverContent className="w-48 space-y-1 p-1.5" align="end">
               <button type="button" className={MENU_ITEM} onClick={() => openEditor('details')}>
                 <Pencil className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-                <span>Sửa quốc gia & đài</span>
+                <span>Sửa thông tin</span>
               </button>
               <button type="button" className={MENU_ITEM} onClick={() => openEditor('poster')}>
                 <ImagePlus className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />

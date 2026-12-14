@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
-import { ClipboardPaste, ImagePlus, Loader2, Plus, RefreshCw, X } from 'lucide-react';
+import { ClipboardPaste, ImagePlus, Loader2, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { compressCoverImage } from '@/lib/image-pipeline';
@@ -18,7 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { SAVED_LINK_PLATFORM_LABEL } from '../../../shared/link-parse';
 import type { SavedLink, SavedLinkList } from '../../../shared/types';
-import { getUnusedSuggestedCategories } from './categories';
+import { CategoryPicker } from './CategoryPicker';
 import { PLATFORM_TONE, type SavedLinkEditSection } from './SavedLinkCard';
 import {
   useCreateSavedLinkList,
@@ -37,13 +37,17 @@ interface SavedLinkEditDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: SavedLinkEditDialogProps) {
+export function SavedLinkEditDialog({
+  link,
+  section,
+  lists,
+  onOpenChange
+}: SavedLinkEditDialogProps) {
   const open = link !== null;
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [listIds, setListIds] = useState<string[]>([]);
   const [isFavorite, setIsFavorite] = useState(false);
-  const [newListName, setNewListName] = useState('');
   const [processingCover, setProcessingCover] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const coverRef = useRef<HTMLDivElement | null>(null);
@@ -61,10 +65,12 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
     setNote(link.note ?? '');
     setListIds(link.listIds);
     setIsFavorite(link.isFavorite);
-    setNewListName('');
     const target = section === 'cover' ? coverRef : section === 'lists' ? listsRef : null;
     if (target) {
-      window.setTimeout(() => target.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 120);
+      window.setTimeout(
+        () => target.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+        120
+      );
     }
     // Chỉ nạp lại khi mở cho một mục khác, không ghi đè chữ đang gõ khi dữ liệu nền làm mới
   }, [link?.id, section]);
@@ -77,7 +83,7 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
 
   const uploadImage = async (blob: Blob) => {
     if (!blob.type.startsWith('image/')) {
-      toast.error('Hãy chọn một file ảnh.');
+      toast.error('Chọn file ảnh.');
       return;
     }
     setProcessingCover(true);
@@ -85,7 +91,7 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
       const webp = await compressCoverImage(blob);
       uploadCover.mutate({ id: link.id, image: webp });
     } catch {
-      toast.error('Không đọc được ảnh này. Hãy thử ảnh JPG hoặc PNG khác.');
+      toast.error('Không đọc được ảnh này.');
     } finally {
       setProcessingCover(false);
     }
@@ -109,9 +115,9 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
           return;
         }
       }
-      toast.info('Bộ nhớ tạm chưa có ảnh. Hãy chụp màn hình bài viết rồi bấm lại.');
+      toast.info('Bộ nhớ tạm chưa có ảnh.');
     } catch {
-      toast.info('Trình duyệt chưa cho đọc ảnh từ bộ nhớ tạm. Bấm vào khung ảnh rồi nhấn Ctrl+V, hoặc chọn file ảnh.');
+      toast.info('Bấm vào khung ảnh rồi nhấn Ctrl+V, hoặc chọn file ảnh.');
     }
   };
 
@@ -119,19 +125,10 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
     setListIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const addList = () => {
-    const name = newListName.trim();
-    if (!name) return;
-    const existing = lists.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    if (existing) {
-      if (!listIds.includes(existing.id)) setListIds((prev) => [...prev, existing.id]);
-      setNewListName('');
-      return;
-    }
+  const createAndSelectList = (name: string) => {
     createList.mutate(name, {
       onSuccess: (res) => {
-        setListIds((prev) => [...prev, res.list.id]);
-        setNewListName('');
+        setListIds((prev) => (prev.includes(res.list.id) ? prev : [...prev, res.list.id]));
       }
     });
   };
@@ -143,7 +140,8 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
       toast.error('Tên không được để trống.');
       return;
     }
-    const patch: { title?: string; note?: string | null; isFavorite?: boolean; listIds?: string[] } = {};
+    const patch: { title?: string; note?: string | null; isFavorite?: boolean; listIds?: string[] } =
+      {};
     if (trimmedTitle !== link.title) patch.title = trimmedTitle;
     const nextNote = note.trim() || null;
     if (nextNote !== (link.note ?? null)) patch.note = nextNote;
@@ -188,7 +186,7 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
               value={note}
               maxLength={NOTE_MAX}
               rows={2}
-              placeholder="Vì sao lưu, đoạn hay ở phút nào…"
+              placeholder="Ghi chú ngắn…"
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
@@ -200,81 +198,14 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
 
           <fieldset ref={listsRef} className="space-y-2">
             <legend className="text-sm font-medium text-ink">Thể loại</legend>
-            {lists.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {lists.map((list) => {
-                  const active = listIds.includes(list.id);
-                  return (
-                    <button
-                      key={list.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => toggleList(list.id)}
-                      className={cn(
-                        'min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
-                        active
-                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                          : 'border-border bg-surface text-ink-secondary hover:text-ink'
-                      )}
-                    >
-                      {list.name}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-xs text-ink-muted">Chưa có thể loại nào. Chọn nhanh bên dưới hoặc tự đặt tên.</p>
-            )}
-            {getUnusedSuggestedCategories(lists).length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {getUnusedSuggestedCategories(lists).map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    disabled={createList.isPending}
-                    onClick={() =>
-                      createList.mutate(name, {
-                        onSuccess: (res) => {
-                          setListIds((prev) => (prev.includes(res.list.id) ? prev : [...prev, res.list.id]));
-                        }
-                      })
-                    }
-                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border bg-surface px-2 text-xs font-medium text-ink-muted hover:border-accent hover:text-ink disabled:opacity-50"
-                  >
-                    <Plus className="size-3" aria-hidden="true" />
-                    {name}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="flex gap-2">
-              <Label htmlFor="saved-edit-new-list" className="sr-only">
-                Tên thể loại mới
-              </Label>
-              <Input
-                id="saved-edit-new-list"
-                value={newListName}
-                maxLength={40}
-                placeholder="Tên thể loại mới (VD: Nhạc, Phim…)"
-                onChange={(e) => setNewListName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addList();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-9 shrink-0"
-                disabled={!newListName.trim() || createList.isPending}
-                onClick={addList}
-              >
-                <Plus aria-hidden="true" />
-                Tạo
-              </Button>
-            </div>
+            <CategoryPicker
+              inputId="saved-edit-new-list"
+              lists={lists}
+              selectedIds={listIds}
+              creating={createList.isPending}
+              onToggle={toggleList}
+              onCreateAndSelect={createAndSelectList}
+            />
           </fieldset>
 
           <div ref={coverRef} className="space-y-2">
@@ -282,7 +213,7 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
             <div
               tabIndex={0}
               role="group"
-              aria-label="Khung ảnh bìa. Bấm vào rồi nhấn Ctrl+V để dán ảnh chụp màn hình."
+              aria-label="Khung ảnh bìa. Bấm vào rồi nhấn Ctrl+V để dán ảnh."
               onPaste={handlePasteEvent}
               className="relative aspect-video overflow-hidden rounded-lg border border-dashed border-border-strong bg-surface-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -291,7 +222,10 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
                   src={link.thumbnailUrl}
                   alt="Ảnh bìa hiện tại"
                   referrerPolicy="no-referrer"
-                  className={cn('size-full object-cover', link.platform === 'tiktok' && 'object-top')}
+                  className={cn(
+                    'size-full object-cover',
+                    link.platform === 'tiktok' && 'object-top'
+                  )}
                 />
               ) : (
                 <div
@@ -303,11 +237,14 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
                   <span className="font-display text-base font-semibold">
                     {SAVED_LINK_PLATFORM_LABEL[link.platform]}
                   </span>
-                  <span className="text-xs">Chụp màn hình bài viết rồi dán vào đây (Ctrl+V)</span>
+                  <span className="text-xs">Dán ảnh bằng Ctrl+V</span>
                 </div>
               )}
               {coverBusy && (
-                <div className="absolute inset-0 flex items-center justify-center bg-bg/70" role="status">
+                <div
+                  className="absolute inset-0 flex items-center justify-center bg-bg/70"
+                  role="status"
+                >
                   <Loader2 className="size-5 animate-spin text-ink" aria-hidden="true" />
                   <span className="sr-only">Đang tải ảnh bìa</span>
                 </div>
@@ -355,8 +292,11 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
                   disabled={refresh.isPending}
                   onClick={() => refresh.mutate(link.id)}
                 >
-                  <RefreshCw className={cn(refresh.isPending && 'animate-spin')} aria-hidden="true" />
-                  Lấy lại tự động
+                  <RefreshCw
+                    className={cn(refresh.isPending && 'animate-spin')}
+                    aria-hidden="true"
+                  />
+                  Lấy lại
                 </Button>
               )}
               {link.thumbnailUrl && (
@@ -375,7 +315,12 @@ export function SavedLinkEditDialog({ link, section, lists, onOpenChange }: Save
           </div>
 
           <DialogFooter className="mx-0 mb-0 border-t-0 bg-transparent p-0">
-            <Button type="button" variant="outline" className="min-h-10" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-10"
+              onClick={() => onOpenChange(false)}
+            >
               Huỷ
             </Button>
             <Button type="submit" className="min-h-10">

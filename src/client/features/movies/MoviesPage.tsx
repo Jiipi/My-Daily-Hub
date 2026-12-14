@@ -3,12 +3,12 @@ import {
   AlertCircle,
   Check,
   Clapperboard,
-  Globe2,
+  Eye,
+  Filter,
   Loader2,
-  Pencil,
   Plus,
   Search,
-  Sparkles,
+  Shuffle,
   Star,
   Tv,
   X
@@ -19,6 +19,7 @@ import { normalizeVietnameseSearch } from '@/lib/platform';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   buildMovieCanonicalKey,
@@ -34,11 +35,7 @@ import type {
   MovieWatchStatus,
   SavedMovie
 } from '../../../shared/types';
-import {
-  MOVIE_REGION_TONE,
-  MovieCard,
-  type MovieEditSection
-} from './MovieCard';
+import { MOVIE_REGION_TONE, MovieCard, type MovieEditSection } from './MovieCard';
 import { MovieEditDialog, type MovieDialogTarget } from './MovieEditDialog';
 import {
   useCreateSavedMovie,
@@ -59,9 +56,7 @@ const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
 
 const QUICK_SEARCH_EXAMPLES = [
   'Nữ hoàng nước mắt',
-  'Khi cuộc đời cho bạn quả quýt',
   'Khánh dư niên',
-  'Mai',
   'Interstellar',
   'Frieren'
 ] as const;
@@ -84,6 +79,14 @@ export function MoviesPage() {
   const [watchFilter, setWatchFilter] = useState<WatchFilter>('all');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [vaultQuery, setVaultQuery] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+
+  // Chọn nhanh phim tối nay
+  const [quickPickId, setQuickPickId] = useState<string | null>(null);
+  const quickPick = useMemo(
+    () => (quickPickId ? (movies.find((m) => m.id === quickPickId) ?? null) : null),
+    [movies, quickPickId]
+  );
 
   // Dialog thêm/chỉnh & làm nổi thẻ vừa lưu
   const [dialogTarget, setDialogTarget] = useState<MovieDialogTarget | null>(null);
@@ -111,7 +114,6 @@ export function MoviesPage() {
     }, 90);
   };
 
-  // Bản đồ kiểm tra phim đã nằm trong tủ hay chưa
   const savedByCanonicalKey = useMemo(() => {
     const map = new Map<string, SavedMovie>();
     for (const m of movies) {
@@ -130,7 +132,6 @@ export function MoviesPage() {
     return savedByCanonicalKey.get(key) ?? null;
   };
 
-  // Thống kê nhanh
   const stats = useMemo(() => {
     let want = 0;
     let watching = 0;
@@ -155,7 +156,11 @@ export function MoviesPage() {
     return { want, watching, watched, favorites, byRegion };
   }, [movies]);
 
-  // Danh sách Đài truyền hình / Nền tảng tương ứng theo Khu vực đang chọn
+  const activeRegions = useMemo(
+    () => MOVIE_REGION_LIST.filter((r) => (stats.byRegion[r.id] ?? 0) > 0),
+    [stats.byRegion]
+  );
+
   const availableNetworks = useMemo(() => {
     const scopedMovies =
       regionFilter === 'all' ? movies : movies.filter((m) => m.region === regionFilter);
@@ -163,25 +168,14 @@ export function MoviesPage() {
     const counts = new Map<string, number>();
     for (const m of scopedMovies) {
       const net = m.network.trim();
-      if (!net) continue;
+      if (!net || net.toLowerCase() === 'chưa rõ đài') continue;
       counts.set(net, (counts.get(net) ?? 0) + 1);
     }
 
-    const sortedSaved = Array.from(counts.entries())
+    return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'vi'))
-      .map(([name, count]) => ({ name, count }));
-
-    // Khi người dùng chọn một Khu vực / Quốc gia cụ thể, hiển thị luôn các đài tiêu biểu của quốc gia đó
-    if (regionFilter !== 'all') {
-      const existingLower = new Set(sortedSaved.map((item) => item.name.toLowerCase()));
-      const extraPresets = MOVIE_REGION_META[regionFilter].suggestedNetworks
-        .filter((preset) => !existingLower.has(preset.toLowerCase()))
-        .slice(0, Math.max(0, 9 - sortedSaved.length))
-        .map((name) => ({ name, count: 0 }));
-      return [...sortedSaved, ...extraPresets];
-    }
-
-    return sortedSaved.slice(0, 14);
+      .map(([name, count]) => ({ name, count }))
+      .slice(0, 14);
   }, [movies, regionFilter]);
 
   const selectRegionFilter = (nextRegion: RegionFilter) => {
@@ -192,10 +186,7 @@ export function MoviesPage() {
           m.region === nextRegion &&
           m.network.trim().toLowerCase() === networkFilter.toLowerCase()
       );
-      const inSuggested = MOVIE_REGION_META[nextRegion].suggestedNetworks.some(
-        (n) => n.toLowerCase() === networkFilter.toLowerCase()
-      );
-      if (!inSaved && !inSuggested) {
+      if (!inSaved) {
         setNetworkFilter(null);
       }
     }
@@ -210,10 +201,13 @@ export function MoviesPage() {
     setVaultQuery('');
   };
 
+  const popoverFilterCount =
+    (regionFilter !== 'all' ? 1 : 0) +
+    (networkFilter !== null ? 1 : 0) +
+    (kindFilter !== 'all' ? 1 : 0);
+
   const hasActiveFilter =
-    regionFilter !== 'all' ||
-    networkFilter !== null ||
-    kindFilter !== 'all' ||
+    popoverFilterCount > 0 ||
     watchFilter !== 'all' ||
     favoriteOnly ||
     vaultQuery.trim().length > 0;
@@ -242,6 +236,20 @@ export function MoviesPage() {
     });
   }, [movies, regionFilter, networkFilter, kindFilter, watchFilter, favoriteOnly, vaultQuery]);
 
+  const handleQuickPick = () => {
+    if (movies.length === 0) return;
+    const preferred = movies.filter(
+      (m) => m.watchStatus === 'want' || m.watchStatus === 'watching'
+    );
+    const pool = preferred.length > 0 ? preferred : movies;
+    const candidates =
+      quickPick && pool.length > 1 ? pool.filter((m) => m.id !== quickPick.id) : pool;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
+    if (picked) {
+      setQuickPickId(picked.id);
+    }
+  };
+
   const handleQuickSaveCandidate = async (cand: MovieSearchCandidate) => {
     const candKey = `${cand.externalSource}:${cand.externalId}`;
     setSavingCandidateKey(candKey);
@@ -263,9 +271,7 @@ export function MoviesPage() {
       if (res.duplicate) {
         toast.info(`"${res.movie.title}" đã có trong tủ phim.`);
       } else {
-        toast.success(
-          `Đã lưu "${res.movie.title}" (${MOVIE_REGION_META[res.movie.region].shortLabel} · ${res.movie.network})`
-        );
+        toast.success(`Đã lưu "${res.movie.title}".`);
       }
       setLookupInput('');
       setDebouncedLookup('');
@@ -277,40 +283,131 @@ export function MoviesPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-10">
+    <div className="space-y-6">
       {/* Đầu trang */}
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
             Tủ Phim
           </h1>
-          <p className="text-sm text-ink-muted">
-            {movies.length > 0
-              ? `${movies.length} bộ phim · ${stats.watching} đang xem · ${stats.want} muốn xem · ${stats.watched} đã xem`
-              : 'Lưu poster phim chuẩn 2:3 theo khu vực quốc gia và đài truyền hình phát sóng'}
-          </p>
+          {movies.length > 0 && (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-ink-secondary font-mono tabular-nums">
+              <span className="whitespace-nowrap">{movies.length} phim</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">{stats.watching} đang xem</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">{stats.want} muốn xem</span>
+              <span aria-hidden="true">·</span>
+              <span className="whitespace-nowrap">{stats.watched} đã xem</span>
+            </p>
+          )}
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setDialogTarget({ mode: 'create', candidate: null })}
-          className="shrink-0"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          Tự thêm thủ công
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {movies.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleQuickPick}
+              className="min-h-10"
+            >
+              <Shuffle className="size-4" aria-hidden="true" />
+              <span>Chọn nhanh</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            onClick={() => setDialogTarget({ mode: 'create', candidate: null })}
+            className="min-h-10"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Thêm thủ công</span>
+          </Button>
+        </div>
       </header>
 
-      {/* Hộp Tìm & Tự lấy Poster Phim */}
-      <section
-        aria-label="Tìm và lưu phim tự động"
-        className="space-y-3 rounded-xl border border-border bg-surface p-3.5 sm:p-4"
-      >
+      {/* Banner Chọn nhanh tối nay */}
+      {quickPick && (
+        <section
+          aria-label="Phim chọn nhanh"
+          className="flex flex-col gap-3 rounded-xl border border-accent/40 bg-accent-soft/30 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
+              {quickPick.posterUrl ? (
+                <img
+                  src={quickPick.posterUrl}
+                  alt={quickPick.title}
+                  referrerPolicy="no-referrer"
+                  className="size-full object-cover"
+                />
+              ) : (
+                <div className="flex size-full items-center justify-center text-ink-muted">
+                  <Clapperboard className="size-4" aria-hidden="true" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
+                Gợi ý xem ngay
+              </p>
+              <p className="truncate text-sm font-semibold text-ink">{quickPick.title}</p>
+              <p className="text-xs text-ink-secondary">
+                {MOVIE_REGION_META[quickPick.region].shortLabel} · {quickPick.network} ·{' '}
+                {MOVIE_KIND_LABELS[quickPick.kind]}
+                {quickPick.year ? ` · ${quickPick.year}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {quickPick.watchStatus !== 'watching' && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={updateMovie.isPending}
+                onClick={() => {
+                  const title = quickPick.title;
+                  updateMovie.mutate(
+                    {
+                      id: quickPick.id,
+                      patch: { watchStatus: 'watching' }
+                    },
+                    {
+                      onSuccess: () => {
+                        toast.success(`Đã chuyển "${title}" sang Đang xem.`);
+                      }
+                    }
+                  );
+                }}
+              >
+                <Eye className="size-3.5" aria-hidden="true" />
+                <span>Đang xem</span>
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="outline" onClick={handleQuickPick}>
+              <Shuffle className="size-3.5" aria-hidden="true" />
+              <span>Chọn lại</span>
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Đóng gợi ý chọn nhanh"
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
+              onClick={() => setQuickPickId(null)}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {/* Tìm & Thêm phim */}
+      <section aria-label="Tìm và thêm phim" className="space-y-2.5 rounded-xl border border-border bg-surface p-3 sm:p-3.5">
         <div className="space-y-1.5">
           <Label htmlFor="movie-auto-lookup-input" className="text-xs font-medium text-ink">
-            Nhập tên phim để tự lấy đúng thông tin, ảnh poster, quốc gia & đài phát sóng
+            Thêm phim
           </Label>
           <div className="relative">
             <Search
@@ -321,9 +418,9 @@ export function MoviesPage() {
               id="movie-auto-lookup-input"
               value={lookupInput}
               maxLength={120}
-              placeholder="Gõ tên phim tiếng Việt hoặc tên gốc (VD: Nữ hoàng nước mắt, Khánh dư niên, Mai…)"
+              placeholder="Gõ tên phim để tìm & lưu…"
               onChange={(e) => setLookupInput(e.target.value)}
-              className="pr-9 pl-9"
+              className="pr-11 sm:pr-9 pl-9"
             />
             {lookupInput && (
               <button
@@ -333,7 +430,7 @@ export function MoviesPage() {
                   setDebouncedLookup('');
                 }}
                 aria-label="Xoá từ khoá tìm phim"
-                className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
+                className="absolute top-1/2 right-0 sm:right-2 flex min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -341,17 +438,16 @@ export function MoviesPage() {
           </div>
         </div>
 
-        {/* Trạng thái đang tìm hoặc danh sách kết quả gợi ý */}
         {lookupInput.trim().length >= 2 && (
           <div className="space-y-2 pt-1">
             {catalogSearch.isFetching && searchResults.length === 0 ? (
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-2/60 px-3 py-4 text-xs text-ink-muted">
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-2/60 px-3 py-3 text-xs text-ink-muted">
                 <Loader2 className="size-4 animate-spin text-accent" aria-hidden="true" />
-                <span>Đang dò tìm phim, ảnh poster chuẩn và đài phát sóng…</span>
+                <span>Đang tìm phim…</span>
               </div>
             ) : catalogSearch.isError ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-3 text-xs text-ink-secondary">
-                <span>Không kết nối được nguồn tra cứu phim lúc này.</span>
+                <span>Không kết nối được nguồn tra cứu.</span>
                 <Button
                   type="button"
                   size="sm"
@@ -374,14 +470,12 @@ export function MoviesPage() {
                     })
                   }
                 >
-                  Thêm thủ công "{lookupInput.trim().slice(0, 32)}"
+                  Thêm thủ công &ldquo;{lookupInput.trim().slice(0, 32)}&rdquo;
                 </Button>
               </div>
             ) : debouncedLookup && searchResults.length === 0 && !catalogSearch.isFetching ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface-2/50 px-3 py-3 text-xs text-ink-secondary">
-                <span>
-                  Chưa tìm thấy phim khớp với "{debouncedLookup}". Bạn có thể thử tên tiếng Anh hoặc tự thêm thủ công.
-                </span>
+                <span>Không tìm thấy &ldquo;{debouncedLookup}&rdquo;.</span>
                 <Button
                   type="button"
                   size="sm"
@@ -405,7 +499,7 @@ export function MoviesPage() {
                   }
                 >
                   <Plus className="size-3.5" aria-hidden="true" />
-                  Tự thêm phim này
+                  Thêm thủ công
                 </Button>
               </div>
             ) : (
@@ -442,14 +536,12 @@ export function MoviesPage() {
 
                       <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
                         <div className="min-w-0 space-y-1">
-                          <div className="min-w-0">
-                            <p className="line-clamp-1 text-sm font-semibold text-ink">
-                              {cand.title}
-                            </p>
-                            {showOrig && (
-                              <p className="truncate text-xs text-ink-muted">{cand.originalTitle}</p>
-                            )}
-                          </div>
+                          <p className="line-clamp-1 text-sm font-semibold text-ink">
+                            {cand.title}
+                          </p>
+                          {showOrig && (
+                            <p className="truncate text-xs text-ink-muted">{cand.originalTitle}</p>
+                          )}
 
                           <div className="flex flex-wrap items-center gap-1">
                             <span
@@ -489,35 +581,20 @@ export function MoviesPage() {
                               Đã có trong tủ
                             </Button>
                           ) : (
-                            <>
-                              <Button
-                                type="button"
-                                size="sm"
-                                disabled={createMovie.isPending}
-                                onClick={() => void handleQuickSaveCandidate(cand)}
-                                className="h-8 px-2.5 text-xs"
-                              >
-                                {isSavingThis ? (
-                                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                                ) : (
-                                  <Plus className="size-3.5" aria-hidden="true" />
-                                )}
-                                Lưu ngay
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={createMovie.isPending}
-                                onClick={() =>
-                                  setDialogTarget({ mode: 'create', candidate: cand })
-                                }
-                                className="h-8 px-2.5 text-xs"
-                              >
-                                <Pencil className="size-3" aria-hidden="true" />
-                                Chỉnh đài & Lưu
-                              </Button>
-                            </>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={createMovie.isPending}
+                              onClick={() => void handleQuickSaveCandidate(cand)}
+                              className="h-8 px-2.5 text-xs"
+                            >
+                              {isSavingThis ? (
+                                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Plus className="size-3.5" aria-hidden="true" />
+                              )}
+                              Lưu ngay
+                            </Button>
                           )}
                         </div>
                       </div>
@@ -530,117 +607,23 @@ export function MoviesPage() {
         )}
       </section>
 
-      {/* Bộ lọc chuẩn mục: Quốc gia -> Đài truyền hình tương ứng -> Định dạng & Trạng thái */}
+      {/* Thanh lọc 1 hàng gọn nhẹ */}
       {movies.length > 0 && (
-        <section
-          aria-label="Bộ lọc tủ phim"
-          className="space-y-3 rounded-xl border border-border bg-surface p-3.5 sm:p-4"
-        >
-          {/* Hàng 1: Khu vực / Quốc gia */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-              <Globe2 className="size-3.5 text-ink-muted" aria-hidden="true" />
-              <span>Khu vực / Quốc gia</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lọc theo khu vực quốc gia">
+        <section aria-label="Bộ lọc tủ phim" className="space-y-2.5">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                aria-pressed={regionFilter === 'all'}
-                onClick={() => selectRegionFilter('all')}
-                className={cn(CHIP, regionFilter === 'all' ? CHIP_ON : CHIP_OFF)}
+                aria-pressed={watchFilter === 'all' && !favoriteOnly}
+                onClick={() => {
+                  setWatchFilter('all');
+                  setFavoriteOnly(false);
+                }}
+                className={cn(CHIP, watchFilter === 'all' && !favoriteOnly ? CHIP_ON : CHIP_OFF)}
               >
                 <span>Tất cả</span>
                 <span className="font-mono text-[11px]">{movies.length}</span>
               </button>
-
-              {MOVIE_REGION_LIST.map((r) => {
-                const count = stats.byRegion[r.id] ?? 0;
-                const active = regionFilter === r.id;
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => selectRegionFilter(active ? 'all' : r.id)}
-                    className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
-                  >
-                    <span>{r.label}</span>
-                    {count > 0 && (
-                      <span className="font-mono text-[11px]">{count}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Hàng 2: Truyền hình / Nền tảng tương ứng */}
-          {availableNetworks.length > 0 && (
-            <div className="space-y-1.5 border-t border-border/60 pt-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                <Tv className="size-3.5 text-ink-muted" aria-hidden="true" />
-                <span>
-                  {regionFilter === 'all'
-                    ? 'Truyền hình / Nền tảng phát sóng'
-                    : `Truyền hình / Nền tảng tương ứng (${MOVIE_REGION_META[regionFilter].label})`}
-                </span>
-              </div>
-              <div
-                className="flex flex-wrap gap-1.5"
-                role="group"
-                aria-label="Lọc theo đài truyền hình và nền tảng"
-              >
-                <button
-                  type="button"
-                  aria-pressed={networkFilter === null}
-                  onClick={() => setNetworkFilter(null)}
-                  className={cn(CHIP, networkFilter === null ? CHIP_ON : CHIP_OFF)}
-                >
-                  Tất cả đài
-                </button>
-                {availableNetworks.map((net) => {
-                  const active =
-                    networkFilter !== null &&
-                    networkFilter.toLowerCase() === net.name.toLowerCase();
-                  return (
-                    <button
-                      key={net.name}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setNetworkFilter(active ? null : net.name)}
-                      className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
-                    >
-                      <span>{net.name}</span>
-                      {net.count > 0 && (
-                        <span className="font-mono text-[11px]">{net.count}</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Hàng 3: Định dạng, Trạng thái xem, Yêu thích & Tìm trong tủ */}
-          <div className="flex flex-col gap-2.5 border-t border-border/60 pt-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'series', 'movie', 'anime'] as const).map((k) => {
-                const active = kindFilter === k;
-                const label = k === 'all' ? 'Mọi định dạng' : MOVIE_KIND_LABELS[k];
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setKindFilter(k)}
-                    className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-
-              <span className="mx-0.5 hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
 
               {(['want', 'watching', 'watched'] as const).map((st) => {
                 const active = watchFilter === st;
@@ -672,11 +655,116 @@ export function MoviesPage() {
                   <span className="font-mono text-[11px]">{stats.favorites}</span>
                 )}
               </button>
+
+              {/* Popover lọc nâng cao: Khu vực, Đài, Định dạng */}
+              <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+                <PopoverTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-expanded={filterOpen}
+                      className={cn(CHIP, popoverFilterCount > 0 ? CHIP_ON : CHIP_OFF)}
+                    >
+                      <Filter className="size-3.5" aria-hidden="true" />
+                      <span>Lọc</span>
+                      {popoverFilterCount > 0 && (
+                        <span className="font-mono text-[11px]">{popoverFilterCount}</span>
+                      )}
+                    </button>
+                  }
+                />
+                <PopoverContent align="start" className="w-80 space-y-3 p-3.5">
+                  {activeRegions.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium text-ink-secondary">Khu vực</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={regionFilter === 'all'}
+                          onClick={() => selectRegionFilter('all')}
+                          className={cn(CHIP, regionFilter === 'all' ? CHIP_ON : CHIP_OFF)}
+                        >
+                          Tất cả
+                        </button>
+                        {activeRegions.map((r) => {
+                          const active = regionFilter === r.id;
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => selectRegionFilter(active ? 'all' : r.id)}
+                              className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
+                            >
+                              <span>{r.shortLabel}</span>
+                              <span className="font-mono text-[11px]">{stats.byRegion[r.id]}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {availableNetworks.length > 0 && (
+                    <div className="space-y-1.5 border-t border-border pt-2.5">
+                      <p className="text-xs font-medium text-ink-secondary">Đài / Nền tảng</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={networkFilter === null}
+                          onClick={() => setNetworkFilter(null)}
+                          className={cn(CHIP, networkFilter === null ? CHIP_ON : CHIP_OFF)}
+                        >
+                          Tất cả
+                        </button>
+                        {availableNetworks.map((net) => {
+                          const active =
+                            networkFilter !== null &&
+                            networkFilter.toLowerCase() === net.name.toLowerCase();
+                          return (
+                            <button
+                              key={net.name}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setNetworkFilter(active ? null : net.name)}
+                              className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
+                            >
+                              <span>{net.name}</span>
+                              <span className="font-mono text-[11px]">{net.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 border-t border-border pt-2.5">
+                    <p className="text-xs font-medium text-ink-secondary">Định dạng</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['all', 'series', 'movie', 'anime'] as const).map((k) => {
+                        const active = kindFilter === k;
+                        const label = k === 'all' ? 'Tất cả' : MOVIE_KIND_LABELS[k];
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setKindFilter(k)}
+                            className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
 
             <div className="relative w-full lg:w-64">
               <Label htmlFor="movie-vault-filter-input" className="sr-only">
-                Tìm nhanh trong tủ phim
+                Tìm trong tủ phim
               </Label>
               <Search
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
@@ -685,26 +773,72 @@ export function MoviesPage() {
               <Input
                 id="movie-vault-filter-input"
                 value={vaultQuery}
-                placeholder="Lọc nhanh tên phim, đài, ghi chú…"
+                placeholder="Lọc theo tên, đài, ghi chú…"
                 onChange={(e) => setVaultQuery(e.target.value)}
-                className="h-9 pr-8 pl-8 text-xs sm:h-8"
+                className="h-11 pr-11 pl-8 text-xs sm:h-8 sm:pr-8"
               />
               {vaultQuery && (
                 <button
                   type="button"
                   onClick={() => setVaultQuery('')}
                   aria-label="Xoá chữ lọc tủ phim"
-                  className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
+                  className="absolute top-1/2 right-0 sm:right-1.5 flex min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
                 >
                   <X className="size-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
+
+          {hasActiveFilter && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
+              <span>
+                Hiển thị <strong className="font-semibold text-ink">{filteredMovies.length}</strong>{' '}
+                / {movies.length}
+              </span>
+              {regionFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => selectRegionFilter('all')}
+                  className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
+                >
+                  {MOVIE_REGION_META[regionFilter].shortLabel}
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              )}
+              {networkFilter && (
+                <button
+                  type="button"
+                  onClick={() => setNetworkFilter(null)}
+                  className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
+                >
+                  {networkFilter}
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              )}
+              {kindFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setKindFilter('all')}
+                  className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
+                >
+                  {MOVIE_KIND_LABELS[kindFilter]}
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="ml-auto cursor-pointer font-medium text-accent hover:underline"
+              >
+                Xoá lọc
+              </button>
+            </div>
+          )}
         </section>
       )}
 
-      {/* Nội dung lưới Poster 2:3 */}
+      {/* Lưới Poster 2:3 */}
       {isLoading ? (
         <div
           className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
@@ -733,90 +867,53 @@ export function MoviesPage() {
         </div>
       ) : movies.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-surface px-4 py-10 text-center sm:px-8">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-soft-fg">
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-ink-muted">
             <Clapperboard className="size-6" aria-hidden="true" />
           </div>
-          <div className="max-w-md space-y-1.5">
-            <h2 className="font-display text-base font-semibold text-ink">
-              Tủ poster phim của bạn còn trống
-            </h2>
-            <p className="text-xs leading-relaxed text-ink-muted">
-              Chỉ cần gõ tên phim ở ô phía trên — hệ thống sẽ tự lấy đúng ảnh poster dọc chuẩn 2:3,
-              lưu bản sao ảnh về máy chủ và tự chia sẵn Khu vực Quốc gia (Hàn, Trung, Việt, Âu Mỹ,
-              Nhật, Thái) cùng Đài truyền hình / Nền tảng (tvN, Netflix, WeTV, iQIYI, VTV, HBO…).
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <p className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary">
-              <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
-              <span>Bấm thử một tên phim mẫu để tìm ngay:</span>
-            </p>
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {QUICK_SEARCH_EXAMPLES.map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  onClick={() => setLookupInput(sample)}
-                  className="min-h-8 cursor-pointer rounded-md border border-border bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
-                >
-                  {sample}
-                </button>
-              ))}
-            </div>
+          <p className="text-sm text-ink-secondary max-w-md">
+            Chưa có phim nào. Gõ tên phim ở ô trên để tìm và lưu.
+          </p>
+          <div className="flex flex-wrap justify-center gap-1.5">
+            {QUICK_SEARCH_EXAMPLES.map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                onClick={() => setLookupInput(sample)}
+                className="min-h-9 cursor-pointer rounded-md border border-border bg-surface-2 px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
+              >
+                {sample}
+              </button>
+            ))}
           </div>
         </div>
       ) : filteredMovies.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-surface p-8 text-center">
-          <p className="text-sm font-medium text-ink">
-            Chưa có bộ phim nào khớp với bộ lọc hiện tại
-            {regionFilter !== 'all' ? ` (${MOVIE_REGION_META[regionFilter].label}` : ''}
-            {networkFilter ? `${regionFilter !== 'all' ? ' · ' : ' ('}${networkFilter}` : ''}
-            {regionFilter !== 'all' || networkFilter ? ')' : ''}.
-          </p>
+          <p className="text-sm text-ink-secondary">Không có phim nào khớp bộ lọc.</p>
           <Button type="button" size="sm" variant="outline" onClick={clearFilters}>
             Xoá bộ lọc
           </Button>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {hasActiveFilter && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-              <span>
-                Đang hiển thị <strong className="font-semibold text-ink">{filteredMovies.length}</strong> /{' '}
-                {movies.length} bộ phim
-              </span>
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="cursor-pointer font-medium text-accent hover:underline"
-              >
-                Bỏ tất cả bộ lọc
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-            {filteredMovies.map((movie) => (
-              <MovieCard
-                key={movie.id}
-                movie={movie}
-                highlighted={highlightId === movie.id}
-                onFilterRegion={(reg) => selectRegionFilter(reg)}
-                onFilterNetwork={(net) => setNetworkFilter(net)}
-                onChangeWatchStatus={(m, nextStatus) =>
-                  updateMovie.mutate({ id: m.id, patch: { watchStatus: nextStatus } })
-                }
-                onToggleFavorite={(m) =>
-                  updateMovie.mutate({ id: m.id, patch: { isFavorite: !m.isFavorite } })
-                }
-                onEdit={(m, section: MovieEditSection) =>
-                  setDialogTarget({ mode: 'edit', movie: m, section })
-                }
-                onDelete={(m) => deleteMovie.mutate(m)}
-              />
-            ))}
-          </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+          {filteredMovies.map((movie) => (
+            <MovieCard
+              key={movie.id}
+              movie={movie}
+              highlighted={highlightId === movie.id}
+              onFilterRegion={(reg) => selectRegionFilter(reg)}
+              onFilterNetwork={(net) => setNetworkFilter(net)}
+              onChangeWatchStatus={(m, nextStatus) =>
+                updateMovie.mutate({ id: m.id, patch: { watchStatus: nextStatus } })
+              }
+              onToggleFavorite={(m) =>
+                updateMovie.mutate({ id: m.id, patch: { isFavorite: !m.isFavorite } })
+              }
+              onEdit={(m, section: MovieEditSection) =>
+                setDialogTarget({ mode: 'edit', movie: m, section })
+              }
+              onDelete={(m) => deleteMovie.mutate(m)}
+            />
+          ))}
         </div>
       )}
 

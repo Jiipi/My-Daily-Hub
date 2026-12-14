@@ -15,7 +15,12 @@ import type {
   WeatherSnapshot,
   WeeklyReview
 } from '../../shared/types';
-import { getCityConfig, normalizeCity } from '../../shared/city';
+import {
+  getCityConfig,
+  normalizeCity,
+  resolveEffectiveLocation,
+  type ResolvedWeatherLocation
+} from '../../shared/city';
 import {
   addDaysVn,
   computeIsoWeek,
@@ -139,9 +144,12 @@ export function buildCalendarWeatherAlerts(
   events: CalendarEventItem[],
   weather: WeatherSnapshot,
   commuteMode: ProfileDna['climatePrefs']['commuteMode'],
-  city: SupportedCity = 'danang'
+  cityOrLocation: SupportedCity | ResolvedWeatherLocation = 'danang'
 ): string[] {
-  const cityName = getCityConfig(city).name;
+  const cityName =
+    typeof cityOrLocation === 'object' && cityOrLocation !== null
+      ? cityOrLocation.name
+      : getCityConfig(cityOrLocation).name;
   const alerts: string[] = [];
 
   for (const ev of events) {
@@ -473,8 +481,8 @@ export async function buildTodayBriefing(
         }>()
     : null;
 
-  const activeCity = normalizeCity(dna.climatePrefs.city);
-  const activeCityCfg = getCityConfig(activeCity);
+  const activeLocation = resolveEffectiveLocation(dna.climatePrefs);
+  const activeCity = activeLocation.city;
 
   let weather: WeatherSnapshot | null = null;
   let reuseCachedWeather = false;
@@ -486,11 +494,14 @@ export async function buildTodayBriefing(
         headline?: string;
         weatherPreset?: WeatherOverridePreset;
         city?: SupportedCity;
+        locationKey?: string;
       };
       const fetchedMs = Date.parse(parsedWeather.fetchedAt);
       const weatherAgeMs = Date.now() - fetchedMs;
       const presetMismatch = noteMeta.weatherPreset !== weatherPreset;
-      const cityMismatch = normalizeCity(noteMeta.city) !== activeCity;
+      const locationMismatch = noteMeta.locationKey
+        ? noteMeta.locationKey !== activeLocation.locationKey
+        : normalizeCity(noteMeta.city) !== activeCity;
       const liveExpired =
         weatherPreset === 'live' &&
         (parsedWeather.source === 'fallback_seasonal' ||
@@ -498,7 +509,7 @@ export async function buildTodayBriefing(
           weatherAgeMs < 0 ||
           weatherAgeMs > LIVE_WEATHER_TTL_MS);
 
-      if (!presetMismatch && !cityMismatch && !liveExpired) {
+      if (!presetMismatch && !locationMismatch && !liveExpired) {
         weather = parsedWeather;
         reuseCachedWeather = true;
       }
@@ -518,10 +529,10 @@ export async function buildTodayBriefing(
   }
 
   if (!weather) {
-    weather = await fetchDaNangWeather(weatherPreset, activeCity);
+    weather = await fetchDaNangWeather(weatherPreset, activeLocation);
   }
 
-  const climateInfo = classifyDaNangClimate(weather, month, activeCity);
+  const climateInfo = classifyDaNangClimate(weather, month, activeLocation);
 
   const wornTodayItemIds = new Set<string>();
   for (const row of wornLogs.results) {
@@ -675,7 +686,7 @@ export async function buildTodayBriefing(
   }
 
   const liveDeterministicLine = buildDeterministicBriefingHeadline({
-    cityName: activeCityCfg.name,
+    cityName: activeLocation.name,
     mitCount: mits.length,
     doneMitCount: mits.filter((m) => m.status === 'done').length,
     climateLabel: climateInfo.label,
@@ -742,7 +753,12 @@ export async function buildTodayBriefing(
         JSON.stringify(weather),
         calendarHash,
         JSON.stringify(outfitPicks.map((o) => o.id)),
-        JSON.stringify({ headline: briefingHeadline, weatherPreset, city: activeCity }),
+        JSON.stringify({
+          headline: briefingHeadline,
+          weatherPreset,
+          city: activeCity,
+          locationKey: activeLocation.locationKey
+        }),
         JSON.stringify(conditionalCards),
         generatedAt
       )
@@ -764,9 +780,9 @@ export async function buildTodayBriefing(
 
   const greeting =
     hour < 11
-      ? `Chào buổi sáng tại ${activeCityCfg.name}`
+      ? `Chào buổi sáng tại ${activeLocation.name}`
       : hour < 14
-        ? `Nhịp nghỉ trưa tại ${activeCityCfg.name}`
+        ? `Nhịp nghỉ trưa tại ${activeLocation.name}`
         : hour < 18
           ? 'Buổi chiều tập trung'
           : 'Buổi tối thư giãn';
@@ -805,8 +821,14 @@ export async function buildTodayBriefing(
     isSunday: dayOfWeek === 0,
     showWeeklyReviewCard,
     weeklyReviewWeekVn: weeklyReviewTargetWeek,
-    city: activeCityCfg.id,
-    cityName: activeCityCfg.name,
+    city: activeLocation.city,
+    cityName: activeLocation.name,
+    location: {
+      name: activeLocation.name,
+      latitude: activeLocation.latitude,
+      longitude: activeLocation.longitude,
+      source: activeLocation.source
+    },
     greeting,
     runtimeMode: {
       aiLive: Boolean(env.GEMINI_API_KEY?.trim()),
@@ -829,7 +851,7 @@ export async function buildTodayBriefing(
       calendarEvents,
       weather,
       dna.climatePrefs.commuteMode,
-      activeCity
+      activeLocation
     ),
     calendarEvents,
     mits,

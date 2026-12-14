@@ -1,7 +1,6 @@
 import { startTransition } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
-  Archive,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -18,11 +17,17 @@ import { getCmdShortcutLabel } from '@/lib/platform';
 
 interface SidebarProps {
   collapsed: boolean;
+  translucent?: boolean;
   onToggleCollapse: () => void;
   onOpenCommand: () => void;
 }
 
-export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarProps) {
+export function Sidebar({
+  collapsed,
+  translucent = false,
+  onToggleCollapse,
+  onOpenCommand
+}: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { resolvedTheme, toggleTheme } = useTheme();
@@ -48,9 +53,9 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
         onClick={() => handleNav(item.path)}
         aria-current={isActive ? 'page' : undefined}
         aria-label={iconOnly ? item.label : undefined}
-        title={item.shortcut ? `${item.label} (Phím tắt ${item.shortcut})` : item.label}
+        title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
         className={cn(
-          'group w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-sm font-medium transition-colors duration-120 cursor-pointer',
+          'group w-full flex items-center gap-2.5 rounded-lg px-2.5 h-8 text-sm font-medium transition-colors duration-120 cursor-pointer',
           iconOnly && 'justify-center px-0',
           isActive
             ? 'bg-accent-soft text-accent-soft-fg font-semibold'
@@ -66,7 +71,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
                 aria-hidden="true"
                 className="font-mono text-[10px] text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-120 leading-none select-none"
               >
-                Phím {item.shortcut}
+                {item.shortcut}
               </kbd>
             )}
           </>
@@ -93,7 +98,8 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
     <aside
       aria-label="Điều hướng chính"
       className={cn(
-        'hidden md:flex flex-col shrink-0 border-r border-border bg-surface h-dvh sticky top-0 transition-[width] duration-260 ease-[var(--ease-out-quart)]',
+        'hidden md:flex flex-col shrink-0 relative z-10 border-r border-border h-dvh sticky top-0 transition-[width] duration-260 ease-[var(--ease-out-quart)]',
+        translucent ? 'bg-surface/90 backdrop-blur-xs' : 'bg-surface',
         'md:w-[68px]',
         collapsed ? 'lg:w-[68px]' : 'lg:w-[240px]'
       )}
@@ -161,7 +167,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <Search className="size-3.5 shrink-0" />
                   <span className={cn('truncate hidden', !collapsed && 'lg:inline')}>
-                    Tìm nhanh, tạo việc…
+                    Tìm nhanh…
                   </span>
                 </span>
                 <kbd
@@ -175,12 +181,12 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
               </button>
             }
           />
-          <TooltipContent side="right">Bảng lệnh nhanh ({cmdShortcut})</TooltipContent>
+          <TooltipContent side="right">Tìm nhanh ({cmdShortcut})</TooltipContent>
         </Tooltip>
       </div>
 
       {/* Scrollable Navigation Groups */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-1 space-y-4">
+      <nav className="flex-1 overflow-y-auto px-2.5 py-1 space-y-3">
         {NAV_GROUPS.map((group) => {
           const items = NAV_ITEMS.filter((i) => i.group === group.id && !i.hiddenInNav);
           if (items.length === 0) return null;
@@ -188,17 +194,15 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
             <div key={group.id} className="space-y-0.5">
               <div
                 className={cn(
-                  'px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted hidden',
+                  'px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted hidden',
                   !collapsed && 'lg:block'
                 )}
               >
                 {group.label}
               </div>
-              {/* Tablet icon-only rail */}
               <div className="space-y-0.5 lg:hidden">
                 {items.map((item) => renderItem(item, true))}
               </div>
-              {/* Desktop expanded/collapsed */}
               <div className="hidden lg:block space-y-0.5">
                 {items.map((item) => renderItem(item, collapsed))}
               </div>
@@ -208,22 +212,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
       </nav>
 
       {/* Footer actions */}
-      <div className="border-t border-border p-2.5 space-y-1 shrink-0">
-        <a
-          href="/classic"
-          title="Mở bản Lộ trình cũ"
-          className={cn(
-            'w-full h-9 rounded-lg px-2.5 flex items-center gap-2.5 text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors',
-            'justify-center',
-            !collapsed && 'lg:justify-start'
-          )}
-        >
-          <Archive className="size-4 shrink-0" />
-          <span className={cn('hidden truncate', !collapsed && 'lg:inline')}>
-            Bản Lộ trình cũ
-          </span>
-        </a>
-
+      <div className="border-t border-border p-2.5 shrink-0">
         <div
           className={cn(
             'flex items-center gap-1',
@@ -245,7 +234,7 @@ export function Sidebar({ collapsed, onToggleCollapse, onOpenCommand }: SidebarP
               <Moon className="size-4 shrink-0" />
             )}
             <span className={cn('hidden truncate', !collapsed && 'lg:inline')}>
-              {resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+              {resolvedTheme === 'dark' ? 'Sáng' : 'Tối'}
             </span>
           </button>
 

@@ -61,7 +61,6 @@ export function GoalsPage() {
   const backboneGoal = getRoadmapBackbone(state);
 
   const planCompleted = isAfterPlan(todayVn, roadmapStartVn);
-  // Giai đoạn 2 (06/02–30/06/2027) và Giai đoạn 3 (01/07–31/12/2027) vẫn diễn ra sau khi kết thúc lộ trình 90 ngày
   const currentStageId =
     todayVn < '2027-02-06'
       ? 1
@@ -111,7 +110,7 @@ export function GoalsPage() {
 
   const handleToggleRoadTask = (taskId: string, checked: boolean) => {
     if (!tracker.isReady) {
-      toast.error('Dữ liệu Lộ trình chưa tải xong — đã chặn tick để bảo vệ tiến độ cũ.');
+      toast.error('Dữ liệu Lộ trình chưa tải xong.');
       return;
     }
     const nextDone: Record<string, boolean> = { ...state.road.done };
@@ -162,78 +161,56 @@ export function GoalsPage() {
   return (
     <div className="space-y-8">
       {/* Page Masthead */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
         <div className="space-y-1.5 min-w-0 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
-            <span className="tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted tabular-nums">
+            <span>
               {formatVnFullDate(roadmapStartVn)} → {formatVnFullDate(roadmapEndDate)}
             </span>
-            <span aria-hidden="true">·</span>
-            <span>90 ngày</span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Mục tiêu
           </h1>
           <p className="text-sm text-ink-secondary leading-relaxed">
-            <strong className="font-semibold text-ink">Xương sống:</strong> {backboneGoal}
+            <strong className="font-semibold text-ink">Mục tiêu chính:</strong> {backboneGoal}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums shrink-0">
           {planCompleted && (
             <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs">
-              Lộ trình 90 ngày đã hoàn tất
+              Hoàn tất 90 ngày
             </Badge>
           )}
           <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-ink">
-            Lộ trình: <strong>{roadmapTotals.done}/{roadmapTotals.total}</strong> việc
+            <strong>
+              {roadmapTotals.done}/{roadmapTotals.total}
+            </strong>{' '}
+            việc lộ trình
           </span>
         </div>
       </section>
 
       {planCompleted && (
         <Card className="border-status-success/40 bg-status-success-soft/35">
-          <CardContent className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="space-y-0.5">
-              <p className="text-sm font-semibold text-status-success-fg">
-                Chúc mừng! Chặng đường 90 ngày ({formatVnFullDate(roadmapStartVn)} – {formatVnFullDate(roadmapEndDate)}) đã hoàn tất.
-              </p>
-              <p className="text-xs text-ink-secondary">
-                Toàn bộ biểu đồ nhiệt, quỹ tiết kiệm và danh sách việc cũ vẫn được lưu nguyên vẹn. Bạn có thể đổi ngày bắt đầu trong Cài đặt khi muốn chạy chu kỳ 90 ngày tiếp theo.
-              </p>
-            </div>
+          <CardContent className="py-3.5 text-xs text-ink-secondary">
+            <strong className="text-status-success-fg">Hoàn tất chu kỳ 90 ngày</strong> (
+            {formatVnFullDate(roadmapStartVn)} – {formatVnFullDate(roadmapEndDate)}). Đổi ngày bắt
+            đầu trong Cài đặt khi chạy chu kỳ tiếp theo.
           </CardContent>
         </Card>
       )}
 
       {tracker.isLoading ? (
         <div className="space-y-6">
-          <Card>
-            <CardContent className="py-6 space-y-4">
-              <Skeleton className="h-6 w-52" />
-              <Skeleton className="h-44 w-full max-w-2xl rounded-lg" />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="py-6 space-y-3">
-              <Skeleton className="h-6 w-40" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-            </CardContent>
-          </Card>
+          <Skeleton className="h-52 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
         </div>
       ) : tracker.isError ? (
         <Card className="border-status-danger/40">
           <CardContent className="py-6 flex flex-col items-center text-center gap-3">
-            <div className="size-10 rounded-xl bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
-              <AlertCircle className="size-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-ink">Không tải được dữ liệu Mục tiêu</p>
-              <p className="text-xs text-ink-muted">
-                Kết nối tạm gián đoạn. Hãy thử tải lại dữ liệu Lộ trình.
-              </p>
-            </div>
+            <AlertCircle className="size-5 text-status-danger-fg" aria-hidden="true" />
+            <p className="text-sm font-semibold text-ink">Không tải được dữ liệu Mục tiêu</p>
             <Button variant="outline" size="sm" onClick={() => void tracker.refetch()}>
               <RefreshCw className="size-3.5" aria-hidden="true" />
               <span>Thử lại</span>
@@ -242,29 +219,22 @@ export function GoalsPage() {
         </Card>
       ) : (
         <>
-          {/* SECTION 1: 13x7 Heatmap (90 days) */}
           <section aria-labelledby="goals-heatmap-heading">
             <RoadmapHeatmap state={state} todayVn={todayVn} />
           </section>
 
-          {/* SECTION 2: 3 Quỹ tiết kiệm */}
           <section aria-labelledby="goals-funds-heading">
             <FundsSection state={state} isReady={tracker.isReady} />
           </section>
 
           {/* SECTION 3: Mục tiêu theo giai đoạn */}
           <section aria-labelledby="stage-goals-heading" className="space-y-3">
-            <div className="space-y-0.5">
-              <h2
-                id="stage-goals-heading"
-                className="font-display text-2xl font-semibold text-ink"
-              >
-                Mục tiêu theo giai đoạn
-              </h2>
-              <p className="text-sm text-ink-secondary">
-                Đo bằng việc mình làm được (số buổi stream, số CV), không đo bằng lượt xem.
-              </p>
-            </div>
+            <h2
+              id="stage-goals-heading"
+              className="font-display text-2xl font-semibold text-ink"
+            >
+              Mục tiêu theo giai đoạn
+            </h2>
 
             <div className="space-y-2.5">
               {ROADMAP_STAGE_GOALS.map((stage) => {
@@ -276,10 +246,7 @@ export function GoalsPage() {
                   <Card
                     key={stage.id}
                     size="sm"
-                    className={cn(
-                      'min-w-0 py-0',
-                      isCurrent && 'border-accent/50'
-                    )}
+                    className={cn('min-w-0 py-0', isCurrent && 'border-accent/50')}
                   >
                     <button
                       type="button"
@@ -297,7 +264,7 @@ export function GoalsPage() {
                         </span>
                         {isCurrent && (
                           <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
-                            Đang ở giai đoạn này
+                            Hiện tại
                           </Badge>
                         )}
                       </div>
@@ -333,29 +300,22 @@ export function GoalsPage() {
             </div>
           </section>
 
-          {/* SECTION 4: Việc từng tuần (Roadmap checklist across all 12 roadmap weeks) */}
+          {/* SECTION 4: Việc từng tuần */}
           <section aria-labelledby="roadmap-weeks-heading" className="space-y-5">
-            <div className="space-y-0.5">
-              <h2
-                id="roadmap-weeks-heading"
-                className="font-display text-2xl font-semibold text-ink"
-              >
-                Việc từng tuần
-              </h2>
-              <p className="text-sm text-ink-secondary">
-                Tuần đang ở được mở sẵn. Việc tick ở đây tự đồng bộ ngay với màn hình Hôm nay.
-              </p>
-            </div>
+            <h2
+              id="roadmap-weeks-heading"
+              className="font-display text-2xl font-semibold text-ink"
+            >
+              Việc từng tuần
+            </h2>
 
             <div className="space-y-6">
               {phasesWithWeeks.map((phase) => (
                 <div key={phase.name} className="space-y-2.5">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="font-display text-lg font-semibold text-ink">
-                      {phase.name}
-                    </h3>
+                    <h3 className="font-display text-lg font-semibold text-ink">{phase.name}</h3>
                     <span className="font-mono text-xs tabular-nums text-ink-muted">
-                      {phase.phaseDone}/{phase.phaseTotal} việc
+                      {phase.phaseDone}/{phase.phaseTotal}
                     </span>
                   </div>
 
@@ -370,10 +330,7 @@ export function GoalsPage() {
                         <Card
                           key={wk.wn}
                           size="sm"
-                          className={cn(
-                            'min-w-0 py-0',
-                            isCurrent && 'border-accent/55'
-                          )}
+                          className={cn('min-w-0 py-0', isCurrent && 'border-accent/55')}
                         >
                           <button
                             type="button"
@@ -395,11 +352,11 @@ export function GoalsPage() {
                                     : 'bg-surface-2 text-ink-secondary'
                                 )}
                               >
-                                {wk.doneCount}/{wk.tasks.length} việc
+                                {wk.doneCount}/{wk.tasks.length}
                               </span>
                               {isCurrent && (
                                 <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
-                                  Bạn đang ở đây
+                                  Tuần này
                                 </Badge>
                               )}
                             </div>
@@ -447,9 +404,7 @@ export function GoalsPage() {
                                       <span
                                         className={cn(
                                           'min-w-0 break-words',
-                                          checked
-                                            ? 'line-through text-ink-muted'
-                                            : 'text-ink'
+                                          checked ? 'line-through text-ink-muted' : 'text-ink'
                                         )}
                                       >
                                         {text}

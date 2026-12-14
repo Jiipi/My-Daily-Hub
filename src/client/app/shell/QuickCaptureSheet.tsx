@@ -1,21 +1,13 @@
-import React, { startTransition, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { BookmarkPlus, CalendarPlus, CheckSquare, PiggyBank, Shirt, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BookmarkPlus, CalendarPlus, CheckSquare, PiggyBank, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { processWardrobePhoto } from '@/lib/image-pipeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle
-} from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
@@ -35,7 +27,7 @@ import type {
   LocationMode
 } from '../../../shared/types';
 
-export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'wardrobe' | 'link';
+export type QuickCaptureTab = 'task' | 'event' | 'cooling' | 'link';
 
 export interface QuickCapturePrefill {
   title?: string;
@@ -45,8 +37,6 @@ export interface QuickCapturePrefill {
   locationMode?: LocationMode;
   formality?: FormalityLevel;
   eventDateVn?: string;
-  wardrobeName?: string;
-  /** Tiêu đề gốc khi chia sẻ (vd. tên video), dùng làm tên dự phòng cho Đã lưu */
   shareTitle?: string;
 }
 
@@ -65,25 +55,25 @@ export function QuickCaptureSheet({
   defaultTab = 'task',
   sharePrefill
 }: QuickCaptureSheetProps) {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<QuickCaptureTab>(defaultTab);
   const [saving, setSaving] = useState(false);
 
   const todayVn = useTodayVn();
 
-  // Task fields — mặc định không gán hạn (vào Hộp thư để tránh tạo nghĩa địa quá hạn)
+  // Task fields — mặc định không gán hạn (vào Hộp thư)
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDue, setTaskDue] = useState('');
   const [forceInbox, setForceInbox] = useState(false);
   const [taskNotes, setTaskNotes] = useState('');
+  const [showTaskNotes, setShowTaskNotes] = useState(false);
   const parsedTaskPreview = useMemo(
     () => (taskTitle.trim() ? parseVietnameseQuickAdd(taskTitle, todayVn) : null),
     [taskTitle, todayVn]
   );
   const effectiveTaskDue = forceInbox ? '' : taskDue || parsedTaskPreview?.dueDateVn || '';
 
-  // Event fields
+  // Event fields (prefill metadata preserved silently for interview events)
   const [evTitle, setEvTitle] = useState('');
   const [evDate, setEvDate] = useState(todayVn);
   const [evStart, setEvStart] = useState('09:00');
@@ -99,19 +89,14 @@ export function QuickCaptureSheet({
   const [coolUrl, setCoolUrl] = useState('');
   const [coolPlanned, setCoolPlanned] = useState(false);
 
-  // Wardrobe quick upload fields
-  const [wardrobeName, setWardrobeName] = useState('');
-  const [wardrobeFile, setWardrobeFile] = useState<File | null>(null);
-  const [wardrobeRemoveBg, setWardrobeRemoveBg] = useState(false);
-
   useEffect(() => {
     if (open) {
       setTab(defaultTab);
-      // Luôn khởi tạo sạch theo prefill hiện tại (hoặc mặc định) để tránh rò rỉ dữ liệu từ lần mở trước
       setTaskTitle(defaultTab === 'task' ? (sharePrefill?.title ?? '') : '');
       setTaskDue('');
       setForceInbox(false);
       setTaskNotes('');
+      setShowTaskNotes(false);
 
       setEvTitle(defaultTab === 'event' ? (sharePrefill?.title ?? '') : '');
       setEvDate(defaultTab === 'event' ? (sharePrefill?.eventDateVn ?? todayVn) : todayVn);
@@ -126,11 +111,6 @@ export function QuickCaptureSheet({
       setCoolUrl(defaultTab === 'cooling' ? (sharePrefill?.url ?? '') : '');
       setCoolCategory(defaultTab === 'cooling' ? (sharePrefill?.coolingCategory ?? 'tech') : 'tech');
       setCoolPlanned(false);
-
-      setWardrobeName(
-        defaultTab === 'wardrobe' ? (sharePrefill?.wardrobeName ?? sharePrefill?.title ?? '') : ''
-      );
-      setWardrobeFile(null);
     }
   }, [open, defaultTab, sharePrefill, todayVn]);
 
@@ -156,13 +136,14 @@ export function QuickCaptureSheet({
       });
       toast.success(
         effectiveDue
-          ? `Đã thêm việc (hạn ${formatDdMmVn(effectiveDue)})`
-          : 'Đã thêm việc vào Hộp thư'
+          ? `Đã thêm việc (${formatDdMmVn(effectiveDue)})`
+          : 'Đã thêm vào Hộp thư'
       );
       setTaskTitle('');
       setTaskDue('');
       setForceInbox(false);
       setTaskNotes('');
+      setShowTaskNotes(false);
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
       await queryClient.invalidateQueries({ queryKey: ['calendar'] });
       await queryClient.invalidateQueries({ queryKey: ['briefing'] });
@@ -194,7 +175,7 @@ export function QuickCaptureSheet({
         formality: evFormality,
         category: evCategory
       });
-      toast.success('Đã lưu sự kiện vào lịch');
+      toast.success('Đã lưu sự kiện');
       setEvTitle('');
       setEvDate(todayVn);
       setEvLocation('indoor');
@@ -214,7 +195,7 @@ export function QuickCaptureSheet({
     e.preventDefault();
     const numericPrice = Number(coolPrice.replace(/[^\d]/g, ''));
     if (!coolTitle.trim() || !Number.isFinite(numericPrice) || numericPrice < 1000) {
-      toast.error('Nhập tên món và giá hợp lệ (từ 1.000₫).');
+      toast.error('Nhập tên món và giá từ 1.000₫.');
       return;
     }
     setSaving(true);
@@ -228,8 +209,8 @@ export function QuickCaptureSheet({
       });
       toast.success(
         res.coolingDays === 0
-          ? 'Đã ghi nhu cầu có kế hoạch (sẵn sàng quyết định)'
-          : `Đã đưa vào Kho làm nguội ${res.coolingDays} ngày`
+          ? 'Đã lưu nhu cầu có kế hoạch'
+          : `Đã đưa vào Chờ mua (${res.coolingDays} ngày)`
       );
       setCoolTitle('');
       setCoolPrice('');
@@ -240,39 +221,7 @@ export function QuickCaptureSheet({
       await queryClient.invalidateQueries({ queryKey: ['briefing'] });
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không thể lưu vào Kho làm nguội');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleUploadWardrobe = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!wardrobeFile) {
-      toast.error('Chọn hoặc chụp một ảnh món đồ.');
-      return;
-    }
-    setSaving(true);
-    try {
-      const processed = await processWardrobePhoto(wardrobeFile, wardrobeRemoveBg);
-      try {
-        const fd = new FormData();
-        fd.append('image', new File([processed.webpBlob], 'garment.webp', { type: 'image/webp' }));
-        if (wardrobeName.trim()) fd.append('name', wardrobeName.trim());
-        fd.append('dominantColor', processed.dominantColorVi);
-        fd.append('bgRemoved', processed.bgRemoved ? '1' : '0');
-        await api.uploadWardrobeItem(fd);
-      } finally {
-        URL.revokeObjectURL(processed.previewUrl);
-      }
-      toast.success('Đã thêm món đồ mới vào Tủ đồ');
-      setWardrobeName('');
-      setWardrobeFile(null);
-      await queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
-      await queryClient.invalidateQueries({ queryKey: ['briefing'] });
-      onOpenChange(false);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không thể tải ảnh món đồ');
+      toast.error(err instanceof Error ? err.message : 'Không thể lưu món chờ mua');
     } finally {
       setSaving(false);
     }
@@ -283,14 +232,11 @@ export function QuickCaptureSheet({
       <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
         <SheetHeader>
           <SheetTitle className="font-display text-xl">Thêm nhanh</SheetTitle>
-          <SheetDescription>
-            Ghi việc, xếp lịch, khóa mua sắm bốc đồng, bổ sung tủ đồ hoặc lưu link nhạc, video.
-          </SheetDescription>
         </SheetHeader>
 
         <div className="px-4 pb-6">
           <Tabs value={tab} onValueChange={(v) => setTab(v as QuickCaptureTab)}>
-            <TabsList className="w-full grid grid-cols-5 h-10">
+            <TabsList className="w-full grid grid-cols-4 h-10">
               <TabsTrigger value="task" className="text-xs gap-1">
                 <CheckSquare className="size-3.5 hidden sm:block" />
                 <span>Việc</span>
@@ -301,11 +247,7 @@ export function QuickCaptureSheet({
               </TabsTrigger>
               <TabsTrigger value="cooling" className="text-xs gap-1">
                 <PiggyBank className="size-3.5 hidden sm:block" />
-                <span>Làm nguội</span>
-              </TabsTrigger>
-              <TabsTrigger value="wardrobe" className="text-xs gap-1">
-                <Shirt className="size-3.5 hidden sm:block" />
-                <span>Tủ đồ</span>
+                <span>Chờ mua</span>
               </TabsTrigger>
               <TabsTrigger value="link" className="text-xs gap-1">
                 <BookmarkPlus className="size-3.5 hidden sm:block" />
@@ -316,7 +258,7 @@ export function QuickCaptureSheet({
             <TabsContent value="task" className="pt-4">
               <form onSubmit={handleSaveTask} className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="qc-task-title">Tên việc cần làm</Label>
+                  <Label htmlFor="qc-task-title">Việc cần làm</Label>
                   <Input
                     id="qc-task-title"
                     value={taskTitle}
@@ -324,7 +266,7 @@ export function QuickCaptureSheet({
                       setTaskTitle(e.target.value);
                       if (forceInbox) setForceInbox(false);
                     }}
-                    placeholder="VD: mai 9h họp, 15/12 nộp CV, gấp sửa slide…"
+                    placeholder="VD: mai 9h họp, 15/12 nộp CV…"
                     autoFocus
                   />
                   {parsedTaskPreview &&
@@ -332,10 +274,9 @@ export function QuickCaptureSheet({
                       (!forceInbox && parsedTaskPreview.hasExplicitTime) ||
                       parsedTaskPreview.priority > 0) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                        <span className="text-ink-muted">Tự hiểu:</span>
                         {effectiveTaskDue && (
                           <Badge variant="outline" className="text-[10px] font-mono">
-                            Hạn {formatDdMmVn(effectiveTaskDue)}
+                            {formatDdMmVn(effectiveTaskDue)}
                           </Badge>
                         )}
                         {!forceInbox &&
@@ -354,10 +295,9 @@ export function QuickCaptureSheet({
                       </div>
                     )}
                 </div>
+
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="qc-task-due">Ngày dự kiến (để trống = Hộp thư)</Label>
-                  </div>
+                  <Label htmlFor="qc-task-due">Ngày</Label>
                   <div className="flex flex-wrap gap-1.5">
                     {(
                       [
@@ -399,16 +339,29 @@ export function QuickCaptureSheet({
                     className="font-mono"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="qc-task-notes">Ghi chú (tùy chọn)</Label>
-                  <Textarea
-                    id="qc-task-notes"
-                    rows={3}
-                    value={taskNotes}
-                    onChange={(e) => setTaskNotes(e.target.value)}
-                    placeholder="Bước tiếp theo nhỏ nhất…"
-                  />
-                </div>
+
+                {showTaskNotes ? (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-task-notes">Ghi chú</Label>
+                    <Textarea
+                      id="qc-task-notes"
+                      rows={3}
+                      value={taskNotes}
+                      onChange={(e) => setTaskNotes(e.target.value)}
+                      placeholder="Ghi chú ngắn…"
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowTaskNotes(true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Ghi chú</span>
+                  </button>
+                )}
+
                 <Button type="submit" disabled={saving || !taskTitle.trim()} className="w-full h-10">
                   {saving ? 'Đang lưu…' : 'Lưu việc'}
                 </Button>
@@ -423,7 +376,7 @@ export function QuickCaptureSheet({
                     id="qc-ev-title"
                     value={evTitle}
                     onChange={(e) => setEvTitle(e.target.value)}
-                    placeholder="Ví dụ: Họp đồng bộ dự án"
+                    placeholder="VD: Họp dự án"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -474,35 +427,6 @@ export function QuickCaptureSheet({
                     </p>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="qc-ev-loc">Địa điểm</Label>
-                    <select
-                      id="qc-ev-loc"
-                      value={evLocation}
-                      onChange={(e) => setEvLocation(e.target.value as LocationMode)}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
-                    >
-                      <option value="indoor">Trong nhà</option>
-                      <option value="outdoor">Ngoài trời</option>
-                      <option value="transit">Di chuyển</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="qc-ev-form">Trang phục</Label>
-                    <select
-                      id="qc-ev-form"
-                      value={evFormality}
-                      onChange={(e) => setEvFormality(e.target.value as FormalityLevel)}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
-                    >
-                      <option value="casual">Thoải mái</option>
-                      <option value="smart_casual">Smart Casual</option>
-                      <option value="formal">Lịch sự</option>
-                      <option value="sporty">Thể thao</option>
-                    </select>
-                  </div>
-                </div>
                 <Button
                   type="submit"
                   disabled={saving || !evTitle.trim() || !evValidDate || evZeroDuration}
@@ -521,7 +445,7 @@ export function QuickCaptureSheet({
                     id="qc-cool-title"
                     value={coolTitle}
                     onChange={(e) => setCoolTitle(e.target.value)}
-                    placeholder="Ví dụ: Bàn phím cơ low-profile"
+                    placeholder="VD: Bàn phím cơ"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -550,7 +474,7 @@ export function QuickCaptureSheet({
                       id="qc-cool-cat"
                       value={coolCategory}
                       onChange={(e) => setCoolCategory(e.target.value as CoolingCategory)}
-                      className="h-8 w-full rounded-lg border border-input bg-surface px-2.5 text-sm text-ink"
+                      className="h-9 w-full rounded-lg border border-input bg-surface px-2.5 text-sm text-ink"
                     >
                       <option value="tech">Công nghệ</option>
                       <option value="clothing">Quần áo</option>
@@ -560,7 +484,7 @@ export function QuickCaptureSheet({
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="qc-cool-url">Đường dẫn sản phẩm (tùy chọn)</Label>
+                  <Label htmlFor="qc-cool-url">Link sản phẩm</Label>
                   <Input
                     id="qc-cool-url"
                     type="url"
@@ -571,70 +495,16 @@ export function QuickCaptureSheet({
                 </div>
                 <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2.5 cursor-pointer">
                   <span className="text-xs text-ink-secondary">
-                    Đã lên kế hoạch trước (bỏ qua khóa làm nguội)
+                    Đã lên kế hoạch trước (không chờ)
                   </span>
                   <Switch checked={coolPlanned} onCheckedChange={(v) => setCoolPlanned(Boolean(v))} />
                 </label>
                 <Button type="submit" disabled={saving || !coolTitle.trim()} className="w-full h-10">
-                  {saving ? 'Đang lưu…' : 'Khóa vào Kho làm nguội'}
+                  {saving ? 'Đang lưu…' : 'Lưu vào Chờ mua'}
                 </Button>
               </form>
             </TabsContent>
 
-            <TabsContent value="wardrobe" className="pt-4 space-y-4">
-              <form onSubmit={handleUploadWardrobe} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="qc-wardrobe-name">Tên món đồ (tùy chọn — AI sẽ tự đặt)</Label>
-                  <Input
-                    id="qc-wardrobe-name"
-                    value={wardrobeName}
-                    onChange={(e) => setWardrobeName(e.target.value)}
-                    placeholder="Ví dụ: Áo khoác gió đen chống mưa"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="qc-wardrobe-file">Chụp hoặc chọn ảnh (tự tối ưu &amp; xoá vị trí)</Label>
-                  <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-surface-2/60 px-3 py-5 text-xs font-medium text-ink-secondary cursor-pointer hover:bg-surface-2 transition-colors">
-                    <Upload className="size-4 text-accent" />
-                    <span>{wardrobeFile ? wardrobeFile.name : 'Chọn ảnh từ máy hoặc camera'}</span>
-                    <input
-                      id="qc-wardrobe-file"
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => setWardrobeFile(e.target.files?.[0] ?? null)}
-                      className="sr-only"
-                    />
-                  </label>
-                </div>
-                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2.5 cursor-pointer">
-                  <span className="text-xs text-ink-secondary">
-                    Tách nền bằng AI ngay trên trình duyệt
-                  </span>
-                  <Switch
-                    checked={wardrobeRemoveBg}
-                    onCheckedChange={(v) => setWardrobeRemoveBg(Boolean(v))}
-                  />
-                </label>
-                <div className="flex items-center gap-2">
-                  <Button type="submit" disabled={saving || !wardrobeFile} className="flex-1 h-10">
-                    {saving ? 'Đang nén & tải…' : 'Lưu vào Tủ đồ'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-10"
-                    onClick={() => {
-                      onOpenChange(false);
-                      startTransition(() => {
-                        navigate('/wardrobe');
-                      });
-                    }}
-                  >
-                    Mở Tủ đồ →
-                  </Button>
-                </div>
-              </form>
-            </TabsContent>
             <TabsContent value="link" className="pt-4">
               <QuickSaveLinkForm
                 key={`${open}-${sharePrefill?.url ?? ''}`}

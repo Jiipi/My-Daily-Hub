@@ -13,7 +13,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Trash2,
   TrendingDown,
   Wallet
@@ -170,7 +169,6 @@ export function HabitsPage() {
     [planCompleted, calWeekAnchor, selectedWeek, roadmapStartVn, roadmapOffset]
   );
 
-  // Single log query window covering the full roadmap, 90 days before today for streaks, and any post-90 week
   const logsRange = useMemo(() => {
     const planStartMon = addDaysVn(roadmapStartVn, -roadmapOffset);
     const planEndSun = addDaysVn(roadmapStartVn, ROADMAP_DAYS - 1);
@@ -184,8 +182,10 @@ export function HabitsPage() {
 
   const logsQuery = useHabitLogs(logsRange.from, logsRange.to);
 
-  // Selected week dates
-  const slots = useMemo(() => weekSlots(selectedWeek, roadmapStartVn), [selectedWeek, roadmapStartVn]);
+  const slots = useMemo(
+    () => weekSlots(selectedWeek, roadmapStartVn),
+    [selectedWeek, roadmapStartVn]
+  );
   const ks = useMemo(() => weekDays(selectedWeek, roadmapStartVn), [selectedWeek, roadmapStartVn]);
 
   const streakDays = useMemo(() => computeStreak(state, todayVn), [state, todayVn]);
@@ -213,13 +213,13 @@ export function HabitsPage() {
       tip = `Tuần ${selectedWeek} chưa bắt đầu.`;
       tipTone = 'neutral';
     } else if (!goals.length || goals[0].r >= 1) {
-      tip = `Tuần ${selectedWeek} đã đạt đủ mọi chỉ tiêu.`;
+      tip = `Tuần ${selectedWeek} đã đạt đủ chỉ tiêu.`;
       tipTone = 'success';
     } else if (isCurrentWeek) {
-      tip = `Đang thấp nhất: ${goals[0].l}. ${left ? `Còn ${left} ngày nữa hết tuần.` : 'Hôm nay là ngày cuối tuần.'}`;
+      tip = `Thấp nhất: ${goals[0].l} · ${left ? `còn ${left} ngày.` : 'ngày cuối tuần.'}`;
       tipTone = 'warning';
     } else {
-      tip = `Yếu nhất tuần ${selectedWeek}: ${goals[0].l}. Tuần sau ưu tiên sửa đúng chỉ số này.`;
+      tip = `Thấp nhất tuần ${selectedWeek}: ${goals[0].l}.`;
       tipTone = 'warning';
     }
 
@@ -279,29 +279,26 @@ export function HabitsPage() {
       />
 
       {/* Page Masthead */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
             {planCompleted ? (
               <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-[11px]">
-                Lộ trình 90 ngày đã hoàn tất
+                Hoàn tất lộ trình 90 ngày
               </Badge>
             ) : (
               <>
-                <span className="tabular-nums">Lộ trình 90 ngày</span>
-                <span aria-hidden="true">·</span>
                 <span>{phaseOfWeek(selectedWeek)}</span>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">Tuần {selectedWeek}/{totalPlanWeeks}</span>
+                <span className="tabular-nums">
+                  Tuần {selectedWeek}/{totalPlanWeeks}
+                </span>
               </>
             )}
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Thói quen &amp; Tuần
           </h1>
-          <p className="text-sm text-ink-secondary max-w-2xl">
-            Rà soát chỉ số tuần của lộ trình 90 ngày, sửa đúng một chỉ số thấp nhất và giữ đều các thói quen cá nhân.
-          </p>
         </div>
 
         {/* Live Streak KPI + Quick Add */}
@@ -345,10 +342,6 @@ export function HabitsPage() {
                 ))}
               </div>
               <Skeleton className="h-11 w-full rounded-lg" />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Skeleton className="h-32 rounded-lg" />
-                <Skeleton className="h-32 rounded-lg" />
-              </div>
             </CardContent>
           </Card>
         ) : tracker.isError ? (
@@ -357,14 +350,9 @@ export function HabitsPage() {
               <div className="size-10 rounded-xl bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
                 <AlertCircle className="size-5" aria-hidden="true" />
               </div>
-              <div className="space-y-1">
-                <h2 id="week-overview-heading" className="text-base font-semibold text-ink">
-                  Không tải được dữ liệu tuần
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Kết nối tới máy chủ tạm gián đoạn. Hãy thử tải lại dữ liệu Lộ trình.
-                </p>
-              </div>
+              <h2 id="week-overview-heading" className="text-base font-semibold text-ink">
+                Không tải được dữ liệu tuần
+              </h2>
               <Button variant="outline" size="sm" onClick={() => void tracker.refetch()}>
                 <RefreshCw className="size-3.5" aria-hidden="true" />
                 <span>Thử lại</span>
@@ -402,16 +390,18 @@ export function HabitsPage() {
                         </Badge>
                       )}
                     </div>
-                    <p className="text-xs font-mono tabular-nums text-ink-muted mt-0.5 break-words">
-                      {ks.length > 0
-                        ? `${formatVnShortDate(ks[0])} – ${formatVnShortDate(ks[ks.length - 1])}`
-                        : ''}
-                      {' · '}
-                      {phaseOfWeek(selectedWeek)}
-                      {' · '}
-                      {weekSummary.counted}/{weekSummary.n} ngày được tính
-                      {' · '}
-                      {weekSummary.grabCount} ngày Grab
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-mono tabular-nums text-ink-muted mt-0.5">
+                      {ks.length > 0 && (
+                        <span className="whitespace-nowrap">
+                          {formatVnShortDate(ks[0])} – {formatVnShortDate(ks[ks.length - 1])}
+                        </span>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">
+                        {weekSummary.counted}/{weekSummary.n} ngày
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">{weekSummary.grabCount} Grab</span>
                     </p>
                   </div>
 
@@ -436,7 +426,7 @@ export function HabitsPage() {
                     onClick={() => setSelectedWeek(currentPlanWeek)}
                     className="min-h-9"
                   >
-                    Về tuần hiện tại
+                    Tuần hiện tại
                   </Button>
                 )}
               </div>
@@ -512,7 +502,10 @@ export function HabitsPage() {
                               Grab
                             </span>
                           ) : (
-                            <span className="text-[9px] sm:text-[10px] leading-tight opacity-0 select-none" aria-hidden="true">
+                            <span
+                              className="text-[9px] sm:text-[10px] leading-tight opacity-0 select-none"
+                              aria-hidden="true"
+                            >
                               ·
                             </span>
                           )}
@@ -522,27 +515,33 @@ export function HabitsPage() {
                   })}
                 </div>
 
-                {/* Compact legend + interaction hint */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2.5 rounded-xs bg-accent inline-block" aria-hidden="true" />
-                      <span>Ngày đủ</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2.5 rounded-xs bg-accent-soft border border-accent/40 inline-block" aria-hidden="true" />
-                      <span>Giữ chuỗi</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2.5 rounded-xs bg-surface-2 border border-border-strong/75 inline-block" aria-hidden="true" />
-                      <span>Bỏ lỡ</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="size-2.5 rounded-xs bg-bg border border-dashed border-border inline-block" aria-hidden="true" />
-                      <span>Chưa tới</span>
-                    </span>
-                  </div>
-                  <span>Bấm một ngày để mở và tick bù</span>
+                {/* Compact legend */}
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-xs bg-accent inline-block" aria-hidden="true" />
+                    <span>Ngày đủ</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="size-2.5 rounded-xs bg-accent-soft border border-accent/40 inline-block"
+                      aria-hidden="true"
+                    />
+                    <span>Giữ chuỗi</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="size-2.5 rounded-xs bg-surface-2 border border-border-strong/75 inline-block"
+                      aria-hidden="true"
+                    />
+                    <span>Bỏ lỡ</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="size-2.5 rounded-xs bg-bg border border-dashed border-border inline-block"
+                      aria-hidden="true"
+                    />
+                    <span>Chưa tới</span>
+                  </span>
                 </div>
               </div>
 
@@ -559,15 +558,15 @@ export function HabitsPage() {
                 )}
               >
                 {weekSummary.tipTone === 'success' ? (
-                  <Sparkles className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <Check className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
                 ) : (
                   <TrendingDown className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
                 )}
                 <p className="font-medium leading-snug">{weekSummary.tip}</p>
               </div>
 
-              {/* Weekly goal progress bars grouped by IT, Content, Ngôn ngữ, Sức khỏe */}
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {/* Weekly goal progress bars */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {weekSummary.groups.map(([groupName, metrics]) => (
                   <div
                     key={groupName}
@@ -587,14 +586,7 @@ export function HabitsPage() {
                             <div className="flex items-baseline justify-between gap-2 text-sm">
                               <div className="min-w-0">
                                 <span className="font-medium text-ink">{m.l}</span>
-                                {m.s && (
-                                  <span className="block text-xs text-ink-muted">{m.s}</span>
-                                )}
-                                {!hasTarget && (
-                                  <span className="block text-xs text-ink-muted">
-                                    Tuần {selectedWeek} không đặt chỉ tiêu
-                                  </span>
-                                )}
+                                {m.s && <span className="block text-xs text-ink-muted">{m.s}</span>}
                               </div>
                               <span
                                 className={cn(
@@ -619,7 +611,7 @@ export function HabitsPage() {
                               >
                                 <div
                                   className={cn(
-                                    'h-full rounded-full transition-[width] duration-180',
+                                    'h-full rounded-full',
                                     achieved ? 'bg-status-success' : 'bg-accent'
                                   )}
                                   style={{ width: `${pct.toFixed(1)}%` }}
@@ -642,7 +634,7 @@ export function HabitsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm text-ink">
                   <Wallet className="size-4 text-accent shrink-0" aria-hidden="true" />
-                  <span className="font-medium">Tiền để dành tuần {selectedWeek}</span>
+                  <span className="font-medium">Tiết kiệm tuần {selectedWeek}</span>
                 </div>
                 <div className="flex items-baseline gap-2 font-mono tabular-nums">
                   <span className="text-base font-semibold text-ink">
@@ -660,7 +652,7 @@ export function HabitsPage() {
         )}
       </section>
 
-      {/* SECTION 2: Thói quen cá nhân (Custom Habits CRUD + 7-day matrix) */}
+      {/* SECTION 2: Thói quen cá nhân */}
       <section aria-labelledby="custom-habits-heading" className="space-y-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-0.5 min-w-0">
@@ -670,10 +662,10 @@ export function HabitsPage() {
             >
               Thói quen cá nhân
             </h2>
-            <p className="text-sm text-ink-secondary">
+            <p className="text-xs font-mono tabular-nums text-ink-muted">
               {planCompleted
-                ? `Tuần lịch thường (${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}) · Tiếp tục tick từng ngày để giữ chuỗi liên tiếp.`
-                : `Tuần ${selectedWeek} (${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}) · Tick từng ngày để giữ đều nhịp cá nhân.`}
+                ? `${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}`
+                : `Tuần ${selectedWeek} · ${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -709,7 +701,12 @@ export function HabitsPage() {
               </div>
             )}
             {activeHabits.length > 0 && (
-              <Button variant="outline" size="sm" onClick={openCreateDialog} className="min-h-10 sm:min-h-9">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={openCreateDialog}
+                className="min-h-10 sm:min-h-9"
+              >
                 <Plus className="size-4" aria-hidden="true" />
                 <span>Thêm thói quen</span>
               </Button>
@@ -727,13 +724,7 @@ export function HabitsPage() {
         ) : habitsQuery.isError ? (
           <Card className="border-status-danger/40">
             <CardContent className="py-6 flex flex-col items-center text-center gap-3">
-              <div className="size-10 rounded-xl bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
-                <AlertCircle className="size-5" aria-hidden="true" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-ink">Không tải được danh sách thói quen</p>
-                <p className="text-xs text-ink-muted">Hãy thử lại để đồng bộ dữ liệu.</p>
-              </div>
+              <p className="text-sm font-semibold text-ink">Không tải được danh sách thói quen</p>
               <Button variant="outline" size="sm" onClick={() => void habitsQuery.refetch()}>
                 <RefreshCw className="size-3.5" aria-hidden="true" />
                 <span>Thử lại</span>
@@ -743,24 +734,16 @@ export function HabitsPage() {
         ) : activeHabits.length === 0 ? (
           <Card>
             <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-              <div className="size-11 rounded-xl bg-surface-2 border border-border flex items-center justify-center text-ink-muted">
-                <Flame className="size-5" aria-hidden="true" />
-              </div>
-              <div className="space-y-1 max-w-md">
-                <p className="text-sm font-semibold text-ink">Chưa có thói quen cá nhân nào</p>
-                <p className="text-xs text-ink-secondary">
-                  Thêm những thói quen nhỏ bên cạnh lộ trình chính (ví dụ: đọc 10 trang sách, giãn cơ, uống đủ nước) và tick gọn trong 1 chạm.
-                </p>
-              </div>
-              <Button onClick={openCreateDialog} className="mt-1 min-h-11 sm:min-h-10">
-                <span>+ Tạo thói quen đầu tiên</span>
+              <p className="text-sm text-ink-secondary">Chưa có thói quen cá nhân nào.</p>
+              <Button onClick={openCreateDialog} className="min-h-10">
+                <Plus className="size-4" aria-hidden="true" />
+                <span>Thêm thói quen</span>
               </Button>
             </CardContent>
           </Card>
         ) : (
           <Card className="min-w-0">
             <CardContent className="pt-4 pb-2 px-3 sm:px-4">
-              {/* Desktop column headers (md+) */}
               <div
                 aria-hidden="true"
                 className="hidden md:grid md:grid-cols-[minmax(0,1fr)_322px_124px_36px] items-center gap-3 pb-2.5 border-b border-border text-xs font-mono text-ink-muted"
@@ -788,7 +771,6 @@ export function HabitsPage() {
                 <span />
               </div>
 
-              {/* Habit rows */}
               <div className="divide-y divide-border">
                 {activeHabits.map((habit) => {
                   const colorMeta = getHabitColorMeta(habit.color);
@@ -803,7 +785,6 @@ export function HabitsPage() {
                       key={habit.id}
                       className="py-3.5 first:pt-2 md:first:pt-3.5 flex flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_322px_124px_36px] md:items-center md:gap-3 min-w-0"
                     >
-                      {/* Habit title + mobile metadata */}
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
@@ -819,7 +800,6 @@ export function HabitsPage() {
                           </div>
                         </div>
 
-                        {/* Mobile-only progress, streak & edit */}
                         <div className="flex items-center gap-2 shrink-0 md:hidden">
                           <span
                             className={cn(
@@ -851,7 +831,6 @@ export function HabitsPage() {
                         </div>
                       </div>
 
-                      {/* 7-day toggle matrix (Mon..Sun) */}
                       <div
                         role="group"
                         aria-label={`Lịch 7 ngày của ${habit.name}`}
@@ -885,7 +864,11 @@ export function HabitsPage() {
                                   className={cn(
                                     'flex size-9 items-center justify-center rounded-lg border transition-colors duration-120',
                                     isDone
-                                      ? cn(colorMeta.bgClass, colorMeta.fgClass, colorMeta.borderClass)
+                                      ? cn(
+                                          colorMeta.bgClass,
+                                          colorMeta.fgClass,
+                                          colorMeta.borderClass
+                                        )
                                       : 'border-border bg-bg text-transparent hover:border-border-strong hover:bg-surface-2',
                                     isToday && !isDone && 'border-accent/60'
                                   )}
@@ -898,7 +881,6 @@ export function HabitsPage() {
                         })}
                       </div>
 
-                      {/* Desktop progress + NumberFlow streak */}
                       <div className="hidden md:flex items-center justify-end gap-2.5 shrink-0">
                         <span
                           className={cn(
@@ -920,7 +902,6 @@ export function HabitsPage() {
                         </span>
                       </div>
 
-                      {/* Desktop edit button */}
                       <div className="hidden md:flex justify-end">
                         <Button
                           type="button"
@@ -941,7 +922,6 @@ export function HabitsPage() {
           </Card>
         )}
 
-        {/* Archived habits collapsible list with 1-click restore & safe 2-step permanent delete */}
         {!habitsQuery.isLoading && !habitsQuery.isError && archivedHabits.length > 0 && (
           <Card className="min-w-0 py-0 overflow-hidden bg-surface/80">
             <button
@@ -965,7 +945,10 @@ export function HabitsPage() {
             </button>
 
             {archivedOpen && (
-              <div id="archived-habits-panel" className="border-t border-border divide-y divide-border">
+              <div
+                id="archived-habits-panel"
+                className="border-t border-border divide-y divide-border"
+              >
                 {archivedHabits.map((habit) => {
                   const colorMeta = getHabitColorMeta(habit.color);
                   const isArmed = armedHardDeleteId === habit.id;
@@ -1048,12 +1031,7 @@ export function HabitsPage() {
         />
       </section>
 
-      {/* Create / Edit / Archive Dialog */}
-      <HabitDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        habit={editingHabit}
-      />
+      <HabitDialog open={dialogOpen} onOpenChange={setDialogOpen} habit={editingHabit} />
     </div>
   );
 }

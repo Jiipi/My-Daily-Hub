@@ -1,28 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Brain,
-  Check,
-  Edit3,
-  Loader2,
-  Pin,
-  Plus,
-  RefreshCw,
-  Sparkles,
-  Trash2,
-  X
-} from 'lucide-react';
+import { AlertCircle, Check, Edit3, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
-import { formatDdMmVn } from '../../../shared/date-vn';
 import type { LearnedRule, LearnedRuleDomain } from '../../../shared/types';
 
 export const MEMORY_KEYS = {
@@ -34,7 +20,7 @@ const DOMAIN_LABELS: Record<LearnedRuleDomain, string> = {
   outfit: 'Trang phục',
   content: 'Nội dung',
   entertainment: 'Giải trí',
-  general: 'Tổng quan'
+  general: 'Chung'
 };
 
 function isUnauthorizedError(err: unknown): boolean {
@@ -43,9 +29,9 @@ function isUnauthorizedError(err: unknown): boolean {
 
 export function MemoryRulesSection() {
   const queryClient = useQueryClient();
+  const [formOpen, setFormOpen] = useState(false);
   const [newDomain, setNewDomain] = useState<LearnedRuleDomain>('outfit');
   const [newRuleText, setNewRuleText] = useState('');
-  const [newPinned, setNewPinned] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
 
@@ -64,12 +50,13 @@ export function MemoryRulesSection() {
       api.createLearnedRule(payload),
     onSuccess: () => {
       setNewRuleText('');
-      toast.success('Đã thêm quy tắc vào bộ nhớ cá nhân.');
+      setFormOpen(false);
+      toast.success('Đã thêm quy tắc.');
       invalidateMemory();
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể thêm quy tắc mới.');
+        toast.error(err instanceof Error ? err.message : 'Không thể thêm quy tắc.');
       }
     }
   });
@@ -82,17 +69,13 @@ export function MemoryRulesSection() {
       id: string;
       patch: {
         ruleText?: string;
-        pinnedByUser?: boolean;
         active?: boolean;
-        confirmNow?: boolean;
       };
     }) => api.updateLearnedRule(id, patch),
     onSuccess: (_res, vars) => {
-      if (vars.patch.confirmNow) {
-        toast.success('Đã xác nhận lại quy tắc — đặt lại chu kỳ 90 ngày.');
-      } else if (vars.patch.ruleText !== undefined) {
+      if (vars.patch.ruleText !== undefined) {
         setEditingId(null);
-        toast.success('Đã cập nhật nội dung quy tắc.');
+        toast.success('Đã cập nhật quy tắc.');
       }
       invalidateMemory();
     },
@@ -106,27 +89,12 @@ export function MemoryRulesSection() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteLearnedRule(id),
     onSuccess: () => {
-      toast.success('Đã xoá quy tắc khỏi bộ nhớ AI.');
+      toast.success('Đã xoá quy tắc.');
       invalidateMemory();
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
         toast.error(err instanceof Error ? err.message : 'Không thể xoá quy tắc.');
-      }
-    }
-  });
-
-  const distillMutation = useMutation({
-    mutationFn: () => api.distillMemoryRules(),
-    onSuccess: (res) => {
-      toast.success(
-        `Đã tổng hợp ${res.distilledFeedbackCount} phản hồi → thêm ${res.addedRulesCount} quy tắc mới (${res.decayedRulesCount} quy tắc giảm ưu tiên sau 90 ngày).`
-      );
-      invalidateMemory();
-    },
-    onError: (err) => {
-      if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Tổng hợp quy tắc thất bại.');
       }
     }
   });
@@ -137,13 +105,13 @@ export function MemoryRulesSection() {
   const handleAddRule = (e: React.FormEvent) => {
     e.preventDefault();
     if (newRuleText.trim().length < 4) {
-      toast.error('Nội dung quy tắc cần ít nhất 4 ký tự.');
+      toast.error('Nội dung cần ít nhất 4 ký tự.');
       return;
     }
     createMutation.mutate({
       domain: newDomain,
       ruleText: newRuleText.trim(),
-      pinnedByUser: newPinned
+      pinnedByUser: true
     });
   };
 
@@ -154,119 +122,80 @@ export function MemoryRulesSection() {
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1 min-w-0">
-          <CardTitle className="flex items-center gap-2 flex-wrap">
-            <Brain className="size-4 text-accent" aria-hidden="true" />
-            <span>Ghi nhớ thói quen cá nhân</span>
-            <Badge variant="secondary" className="font-mono text-[11px] tabular-nums">
-              {data?.activeCount ?? 0}/{data?.maxActiveRules ?? 20} quy tắc bật
-            </Badge>
-          </CardTitle>
-          <CardDescription>
-            Tổng hợp từ phản hồi 👍/👎 và Nhật ký 48h vào tối Chủ nhật (thông tin nhạy cảm luôn được ẩn trước khi gửi). Quy tắc không ghim quá 90 ngày sẽ tự giảm ưu tiên để tránh đóng khung thói quen cũ.
-          </CardDescription>
-        </div>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <span>Quy tắc cá nhân</span>
+          <span className="font-mono text-xs font-normal tabular-nums text-ink-muted">
+            {data?.activeCount ?? 0}/{data?.maxActiveRules ?? 20}
+          </span>
+        </CardTitle>
 
         <Button
           type="button"
           size="sm"
           variant="outline"
-          disabled={distillMutation.isPending}
-          onClick={() => distillMutation.mutate()}
-          className="shrink-0"
+          onClick={() => setFormOpen((v) => !v)}
+          className="min-h-9 shrink-0"
         >
-          {distillMutation.isPending ? (
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
-          )}
-          <span>Tổng hợp quy tắc tuần ngay</span>
+          <Plus className="size-3.5" aria-hidden="true" />
+          <span>{formOpen ? 'Đóng' : 'Thêm quy tắc'}</span>
         </Button>
       </CardHeader>
 
-      <CardContent className="space-y-4">
-        {/* Status strip */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-md border border-border bg-surface-2 px-2.5 py-1 font-mono tabular-nums text-ink-secondary">
-            {data?.undistilledFeedbackCount ?? 0} phản hồi chờ tổng hợp
-          </span>
-          {(data?.decayCandidatesCount ?? 0) > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-status-warning/35 bg-status-warning-soft px-2.5 py-1 text-status-warning-fg font-medium">
-              <AlertTriangle className="size-3.5" aria-hidden="true" />
-              {data?.decayCandidatesCount} quy tắc &gt; 90 ngày cần rà soát
-            </span>
-          )}
-          {data?.lastDistilledAt && (
-            <span className="text-ink-muted">
-              Lần tổng hợp gần nhất: {formatDdMmVn(data.lastDistilledAt.slice(0, 10))}
-            </span>
-          )}
-        </div>
-
-        {/* Add Rule Form */}
-        <form
-          onSubmit={handleAddRule}
-          className="rounded-lg border border-border bg-bg p-3 space-y-3"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div className="sm:col-span-3 space-y-1">
-              <Label htmlFor="mem-domain" className="text-xs">
-                Lĩnh vực
-              </Label>
-              <select
-                id="mem-domain"
-                value={newDomain}
-                onChange={(e) => setNewDomain(e.target.value as LearnedRuleDomain)}
-                className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
-              >
-                <option value="outfit">Trang phục &amp; phối đồ</option>
-                <option value="content">Nội dung &amp; mở bài</option>
-                <option value="entertainment">Giải trí buổi tối</option>
-                <option value="general">Tổng quan sáng</option>
-              </select>
-            </div>
-            <div className="sm:col-span-6 space-y-1">
-              <Label htmlFor="mem-rule-text" className="text-xs">
-                Quy tắc cá nhân (tối đa 240 ký tự)
-              </Label>
-              <Input
-                id="mem-rule-text"
-                value={newRuleText}
-                onChange={(e) => setNewRuleText(e.target.value)}
-                placeholder="VD: Ngày nắng >34°C luôn ưu tiên áo linen trắng kem hoặc polo thoáng..."
-                maxLength={240}
-                className="text-xs h-9"
-              />
-            </div>
-            <div className="sm:col-span-3 flex items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary cursor-pointer">
-                <Switch
-                  checked={newPinned}
-                  onCheckedChange={(v) => setNewPinned(Boolean(v))}
+      <CardContent className="space-y-3">
+        {formOpen && (
+          <form onSubmit={handleAddRule} className="rounded-lg border border-border bg-bg p-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div className="sm:col-span-3 space-y-1">
+                <Label htmlFor="mem-domain" className="text-xs">
+                  Mục
+                </Label>
+                <select
+                  id="mem-domain"
+                  value={newDomain}
+                  onChange={(e) => setNewDomain(e.target.value as LearnedRuleDomain)}
+                  className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
+                >
+                  <option value="outfit">Trang phục</option>
+                  <option value="content">Nội dung</option>
+                  <option value="entertainment">Giải trí</option>
+                  <option value="general">Chung</option>
+                </select>
+              </div>
+              <div className="sm:col-span-7 space-y-1">
+                <Label htmlFor="mem-rule-text" className="text-xs">
+                  Nội dung
+                </Label>
+                <Input
+                  id="mem-rule-text"
+                  value={newRuleText}
+                  onChange={(e) => setNewRuleText(e.target.value)}
+                  placeholder="VD: Trời >34°C ưu tiên áo linen hoặc polo thoáng…"
+                  maxLength={240}
+                  className="text-xs h-9"
+                  autoFocus
                 />
-                <span>Ghim cố định</span>
-              </label>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={createMutation.isPending}
-                className="h-9 shrink-0"
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                <span>Thêm</span>
-              </Button>
+              </div>
+              <div className="sm:col-span-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={createMutation.isPending}
+                  className="h-9 w-full"
+                >
+                  Lưu
+                </Button>
+              </div>
             </div>
-          </div>
-        </form>
+          </form>
+        )}
 
-        {/* Rules List */}
         {overviewQuery.isError ? (
-          <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-status-danger-fg">
+          <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/30 p-3 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-xs text-status-danger-fg">
               <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-              <span>Không tải được danh sách quy tắc cá nhân.</span>
-            </div>
+              Không tải được quy tắc.
+            </span>
             <Button
               type="button"
               size="xs"
@@ -274,119 +203,26 @@ export function MemoryRulesSection() {
               onClick={() => void overviewQuery.refetch()}
             >
               <RefreshCw className="size-3" aria-hidden="true" />
-              <span>Thử lại</span>
+              Thử lại
             </Button>
           </div>
         ) : rules.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-ink-muted">
-            Chưa có quy tắc nào được lưu. Hãy bấm 👍/👎 trên gợi ý phối đồ, nội dung hoặc giải trí rồi bấm &ldquo;Tổng hợp quy tắc tuần ngay&rdquo;, hoặc tự thêm quy tắc thủ công ở trên.
-          </div>
+          <p className="text-xs text-ink-muted py-2">Chưa có quy tắc nào.</p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
             {rules.map((rule) => {
               const isEditing = editingId === rule.id;
               return (
-                <li
-                  key={rule.id}
-                  className="rounded-lg border border-border bg-surface p-3 space-y-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="text-[11px]">
-                        {DOMAIN_LABELS[rule.domain]}
-                      </Badge>
-                      <Badge
-                        variant="secondary"
-                        className="font-mono text-[10px] tabular-nums"
-                      >
-                        Trọng số {Math.round(rule.weight * 100)}%
-                      </Badge>
-                      {rule.pinnedByUser && (
-                        <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/25 text-[10px]">
-                          <Pin className="size-2.5" aria-hidden="true" />
-                          <span>Đã ghim (luôn giữ)</span>
-                        </Badge>
-                      )}
-                      {rule.isDecayCandidate && (
-                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]">
-                          Quá {rule.daysSinceConfirmed} ngày · Gợi ý dọn
-                        </Badge>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {rule.isDecayCandidate && (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          disabled={updateMutation.isPending || deleteMutation.isPending}
-                          onClick={() =>
-                            updateMutation.mutate({ id: rule.id, patch: { confirmNow: true } })
-                          }
-                        >
-                          <Check className="size-3" aria-hidden="true" />
-                          <span>Giữ lại</span>
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant={rule.pinnedByUser ? 'secondary' : 'ghost'}
-                        disabled={updateMutation.isPending || deleteMutation.isPending}
-                        title={rule.pinnedByUser ? 'Bỏ ghim quy tắc' : 'Ghim để giữ cố định quá 90 ngày'}
-                        aria-label={rule.pinnedByUser ? 'Bỏ ghim quy tắc' : 'Ghim quy tắc'}
-                        onClick={() =>
-                          updateMutation.mutate({
-                            id: rule.id,
-                            patch: { pinnedByUser: !rule.pinnedByUser }
-                          })
-                        }
-                      >
-                        <Pin className="size-3" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        disabled={updateMutation.isPending || deleteMutation.isPending}
-                        aria-label="Sửa quy tắc"
-                        onClick={() => startEdit(rule)}
-                      >
-                        <Edit3 className="size-3" aria-hidden="true" />
-                      </Button>
-                      <Switch
-                        aria-label={rule.active ? 'Tắt quy tắc' : 'Bật quy tắc'}
-                        disabled={updateMutation.isPending || deleteMutation.isPending}
-                        checked={rule.active}
-                        onCheckedChange={(checked) =>
-                          updateMutation.mutate({
-                            id: rule.id,
-                            patch: { active: Boolean(checked) }
-                          })
-                        }
-                      />
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        disabled={updateMutation.isPending || deleteMutation.isPending}
-                        aria-label="Xoá quy tắc"
-                        className="text-ink-muted hover:text-status-danger-fg"
-                        onClick={() => deleteMutation.mutate(rule.id)}
-                      >
-                        <Trash2 className="size-3" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </div>
-
+                <li key={rule.id} className="bg-surface px-3 py-2.5 space-y-2">
                   {isEditing ? (
                     <div className="flex items-center gap-2">
                       <Input
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
                         maxLength={240}
-                        className="h-8 text-xs"
+                        aria-label="Sửa nội dung quy tắc"
+                        className="h-8 text-xs flex-1"
+                        autoFocus
                       />
                       <Button
                         type="button"
@@ -394,7 +230,7 @@ export function MemoryRulesSection() {
                         disabled={updateMutation.isPending}
                         onClick={() => {
                           if (editDraft.trim().length < 4) {
-                            toast.error('Nội dung quy tắc cần ít nhất 4 ký tự.');
+                            toast.error('Nội dung cần ít nhất 4 ký tự.');
                             return;
                           }
                           updateMutation.mutate({
@@ -408,21 +244,66 @@ export function MemoryRulesSection() {
                       </Button>
                       <Button
                         type="button"
-                        size="xs"
+                        size="icon-xs"
                         variant="ghost"
+                        aria-label="Huỷ sửa"
+                        className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
                         onClick={() => setEditingId(null)}
                       >
-                        <X className="size-3" aria-hidden="true" />
+                        <X className="size-3.5" aria-hidden="true" />
                       </Button>
                     </div>
                   ) : (
-                    <p
-                      className={`text-xs leading-relaxed ${
-                        rule.active ? 'text-ink' : 'text-ink-muted line-through'
-                      }`}
-                    >
-                      {rule.ruleText}
-                    </p>
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <Badge variant="outline" className="text-[10px] shrink-0">
+                          {DOMAIN_LABELS[rule.domain]}
+                        </Badge>
+                        <p
+                          className={`text-xs leading-snug min-w-0 break-words ${
+                            rule.active ? 'text-ink' : 'text-ink-muted line-through'
+                          }`}
+                        >
+                          {rule.ruleText}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Switch
+                          aria-label={rule.active ? 'Tắt quy tắc' : 'Bật quy tắc'}
+                          disabled={updateMutation.isPending || deleteMutation.isPending}
+                          checked={rule.active}
+                          onCheckedChange={(checked) =>
+                            updateMutation.mutate({
+                              id: rule.id,
+                              patch: { active: Boolean(checked) }
+                            })
+                          }
+                        />
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={updateMutation.isPending || deleteMutation.isPending}
+                          aria-label="Sửa quy tắc"
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
+                          onClick={() => startEdit(rule)}
+                        >
+                          <Edit3 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={updateMutation.isPending || deleteMutation.isPending}
+                          aria-label="Xoá quy tắc"
+                          className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg"
+                          onClick={() => deleteMutation.mutate(rule.id)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
                   )}
                 </li>
               );

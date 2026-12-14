@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
+  BarChart3,
+  Camera,
   Droplets,
   Loader2,
   Pencil,
@@ -9,10 +12,11 @@ import {
   RefreshCw,
   RotateCcw,
   Shirt,
-  Sparkles,
   Trash2
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { api } from '@/lib/api';
+import { compressCoverImage } from '@/lib/image-pipeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -32,10 +36,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDdMmVn } from '../../../shared/date-vn';
 import type { DaNangClimateMode, WardrobeCategory, WardrobeItem } from '../../../shared/types';
 import { AddWardrobeItemSheet } from './AddWardrobeItemSheet';
-import {
-  FashionWeeklyDigestSection,
-  WardrobeGapsAndPreBuySection
-} from './WardrobeInsightsSection';
+import { WardrobeGapsAndPreBuySection } from './WardrobeInsightsSection';
 import {
   useDeleteWardrobeItem,
   useMarkItemCleanEarly,
@@ -45,8 +46,7 @@ import {
 } from './queries';
 
 type CategoryFilter = 'all' | WardrobeCategory;
-type WardrobeView = 'closet' | 'gaps' | 'trends';
-const VALID_WARDROBE_VIEWS: readonly WardrobeView[] = ['closet', 'gaps', 'trends'];
+type WardrobeView = 'closet' | 'gaps';
 
 const CATEGORY_TABS: Array<{ value: CategoryFilter; label: string }> = [
   { value: 'all', label: 'Tất cả' },
@@ -73,7 +73,9 @@ const MATERIAL_LABELS: Record<string, string> = {
   synthetic: 'Thể thao',
   waterproof: 'Trượt nước',
   leather: 'Da trơn',
-  suede: 'Da lộn'
+  suede: 'Da lộn',
+  denim: 'Denim / Jean',
+  knit: 'Len / Dệt kim'
 };
 
 const CLIMATE_LABELS: Record<DaNangClimateMode, string> = {
@@ -85,24 +87,25 @@ const CLIMATE_LABELS: Record<DaNangClimateMode, string> = {
 
 export function WardrobePage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const { items, isLoading, isError, error, refetch } = useWardrobeItems();
   const seedMutation = useSeedStarterWardrobe();
   const markCleanMutation = useMarkItemCleanEarly();
   const updateMutation = useUpdateWardrobeItem();
   const deleteMutation = useDeleteWardrobeItem();
+  const replacePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const [replacingPhoto, setReplacingPhoto] = useState(false);
 
-  const [activeView, setActiveView] = useState<WardrobeView>(() => {
-    const v = searchParams.get('view') as WardrobeView | null;
-    return v && VALID_WARDROBE_VIEWS.includes(v) ? v : 'closet';
-  });
+  const [activeView, setActiveView] = useState<WardrobeView>(() =>
+    searchParams.get('view') === 'gaps' ? 'gaps' : 'closet'
+  );
   const [initialCheckName, setInitialCheckName] = useState<string | null>(() => {
     const c = searchParams.get('checkName');
     return c ? c.trim() : null;
   });
 
   useEffect(() => {
-    const v = searchParams.get('view') as WardrobeView | null;
-    setActiveView(v && VALID_WARDROBE_VIEWS.includes(v) ? v : 'closet');
+    setActiveView(searchParams.get('view') === 'gaps' ? 'gaps' : 'closet');
     const c = searchParams.get('checkName');
     if (c && c.trim()) {
       setInitialCheckName(c.trim());
@@ -159,6 +162,30 @@ export function WardrobePage() {
           : prev
         : [...prev, mode]
     );
+  };
+
+  const handleReplacePhoto = async (file: File) => {
+    if (!editingItem) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Hãy chọn một file ảnh (JPG, PNG, WebP).');
+      return;
+    }
+    setReplacingPhoto(true);
+    try {
+      const webp = await compressCoverImage(file);
+      const fd = new FormData();
+      fd.append('image', webp, 'garment.webp');
+      fd.append('bgRemoved', '0');
+      const res = await api.replaceWardrobeItemImage(editingItem.id, fd);
+      setEditingItem((prev) => (prev ? { ...prev, imageUrl: res.imageUrl } : prev));
+      void queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      toast.success('Đã đổi ảnh thật cho món đồ.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không đổi được ảnh món đồ.');
+    } finally {
+      setReplacingPhoto(false);
+    }
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
@@ -233,26 +260,17 @@ export function WardrobePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {!isLoading && items.length === 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              disabled={seedMutation.isPending}
-              onClick={() => seedMutation.mutate()}
-              className="min-h-10"
-            >
-              {seedMutation.isPending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Sparkles className="size-4 text-accent" aria-hidden="true" />
-              )}
-              <span>Nạp 10 món mẫu</span>
-            </Button>
-          )}
           <Button
             type="button"
-            size="lg"
+            variant={activeView === 'gaps' ? 'secondary' : 'outline'}
+            onClick={() => changeView(activeView === 'gaps' ? 'closet' : 'gaps')}
+            className="min-h-10"
+          >
+            <BarChart3 className="size-4" aria-hidden="true" />
+            <span>{activeView === 'gaps' ? 'Quay lại tủ đồ' : 'Phân tích'}</span>
+          </Button>
+          <Button
+            type="button"
             onClick={() => setAddSheetOpen(true)}
             className="min-h-10"
           >
@@ -262,302 +280,254 @@ export function WardrobePage() {
         </div>
       </section>
 
-      {/* Top View Switcher: Tủ đồ / Lỗ hổng & Chống mua trùng / Xu hướng tuần */}
-      <Tabs
-        value={activeView}
-        onValueChange={(val) => changeView(val as WardrobeView)}
-        className="min-w-0"
-      >
-        <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
-          <TabsTrigger value="closet" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
-            Tủ đồ ({stats.total})
-          </TabsTrigger>
-          <TabsTrigger value="gaps" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
-            Lỗ hổng &amp; Chống mua trùng
-          </TabsTrigger>
-          <TabsTrigger value="trends" className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm">
-            Xu hướng tuần (Đồ sẵn có)
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
-
       {activeView === 'gaps' ? (
         <WardrobeGapsAndPreBuySection
           initialCheckName={initialCheckName}
           onConsumeInitialCheckName={handleConsumeInitialCheckName}
         />
-      ) : activeView === 'trends' ? (
-        <FashionWeeklyDigestSection />
       ) : (
         <>
           {/* Filter Bar */}
-      <section
-        aria-label="Bộ lọc tủ đồ"
-        className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
-      >
-        <Tabs
-          value={categoryFilter}
-          onValueChange={(val) => setCategoryFilter(val as CategoryFilter)}
-          className="min-w-0"
-        >
-          <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
-            {CATEGORY_TABS.map((tab) => (
-              <TabsTrigger
-                key={tab.value}
-                value={tab.value}
-                className="flex-none h-auto min-h-8 px-3 py-1.5 text-xs sm:text-sm"
-              >
-                {tab.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-
-        <label
-          htmlFor="wardrobe-clean-only"
-          className="inline-flex items-center justify-between sm:justify-start gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-sm text-ink cursor-pointer shrink-0 min-h-10"
-        >
-          <span className="text-xs sm:text-sm font-medium text-ink-secondary">
-            Chỉ xem đồ sạch
-          </span>
-          <Switch
-            id="wardrobe-clean-only"
-            checked={cleanOnly}
-            onCheckedChange={(checked) => setCleanOnly(Boolean(checked))}
-          />
-        </label>
-      </section>
-
-      {/* Main Content Area: Loading / Error / Empty / Grid */}
-      {isLoading ? (
-        <section aria-label="Đang tải tủ đồ" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <Card key={idx} className="p-0 gap-0 overflow-hidden">
-              <Skeleton className="aspect-square w-full rounded-none" />
-              <div className="p-3.5 space-y-2.5">
-                <Skeleton className="h-4 w-4/5" />
-                <Skeleton className="h-3 w-3/5" />
-                <div className="flex gap-1.5">
-                  <Skeleton className="h-5 w-14 rounded-full" />
-                  <Skeleton className="h-5 w-14 rounded-full" />
-                </div>
-                <div className="pt-2 border-t border-border flex items-center justify-between">
-                  <Skeleton className="h-3.5 w-16" />
-                  <Skeleton className="size-7 rounded-md" />
-                </div>
-              </div>
-            </Card>
-          ))}
-        </section>
-      ) : isError ? (
-        <Card className="border-status-danger/35">
-          <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-            <div className="size-11 rounded-[var(--radius-lg)] bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
-              <AlertCircle className="size-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1 max-w-md">
-              <h2 className="text-base font-semibold text-ink">
-                Không tải được danh sách tủ đồ
-              </h2>
-              <p className="text-sm text-ink-muted">
-                {error instanceof Error
-                  ? error.message
-                  : 'Kết nối tạm gián đoạn. Vui lòng thử tải lại.'}
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={() => void refetch()} className="min-h-10">
-              <RefreshCw className="size-4" aria-hidden="true" />
-              <span>Thử lại</span>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : items.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 flex flex-col items-center text-center gap-4">
-            <div className="size-12 rounded-[var(--radius-lg)] bg-surface-2 border border-border flex items-center justify-center text-ink-muted">
-              <Shirt className="size-6" aria-hidden="true" />
-            </div>
-            <div className="space-y-1.5 max-w-md">
-              <h2 className="font-display text-xl font-semibold text-ink">
-                Tủ đồ đang trống
-              </h2>
-              <p className="text-sm text-ink-secondary leading-relaxed">
-                Đừng chụp 100 món cùng lúc. Hãy nạp 10 món mẫu để thử bộ lọc mưa/nắng ngay, hoặc chụp từng món mỗi sáng khi mặc thật.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={seedMutation.isPending}
-                onClick={() => seedMutation.mutate()}
-                className="min-h-10"
-              >
-                {seedMutation.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="size-4 text-accent" aria-hidden="true" />
-                )}
-                <span>Nạp 10 món mẫu</span>
-              </Button>
-              <Button
-                type="button"
-                onClick={() => setAddSheetOpen(true)}
-                className="min-h-10"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span>Thêm món đầu tiên</span>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : filteredItems.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-            <p className="text-sm font-medium text-ink">
-              Không có món đồ nào khớp bộ lọc hiện tại.
-            </p>
-            <p className="text-xs text-ink-muted">
-              Thử chuyển sang mục Tất cả hoặc tắt công tắc &ldquo;Chỉ xem đồ sạch&rdquo;.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setCategoryFilter('all');
-                setCleanOnly(false);
-              }}
+          <section
+            aria-label="Bộ lọc tủ đồ"
+            className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
+          >
+            <Tabs
+              value={categoryFilter}
+              onValueChange={(val) => setCategoryFilter(val as CategoryFilter)}
+              className="min-w-0"
             >
-              Hiển thị toàn bộ tủ đồ
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <section
-          aria-label="Danh sách trang phục"
-          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
-        >
-          {filteredItems.map((item) => {
-            const materialLabel = MATERIAL_LABELS[item.material] ?? item.material;
-            return (
-              <Card key={item.id} className="min-w-0 p-0 gap-0 flex flex-col overflow-hidden">
-                {/* Clean square garment surface */}
-                <div className="relative aspect-square w-full bg-surface-2 border-b border-border p-3 flex items-center justify-center overflow-hidden">
-                  <img
-                    src={item.imageUrl}
-                    alt={item.name}
-                    loading="lazy"
-                    className="w-full h-full object-contain"
-                  />
+              <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-nowrap overflow-x-auto justify-start gap-1 p-1 bg-surface-2">
+                {CATEGORY_TABS.map((tab) => (
+                  <TabsTrigger
+                    key={tab.value}
+                    value={tab.value}
+                    className="flex-none shrink-0 whitespace-nowrap h-auto min-h-8 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
+                  >
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
 
-                  <div className="absolute top-2 left-2 flex flex-wrap gap-1">
-                    {item.isCleanToday ? (
-                      <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/25 text-[11px]">
-                        Sạch
-                      </Badge>
-                    ) : (
-                      <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
-                        Đang giặt
-                      </Badge>
-                    )}
-                  </div>
+            <label
+              htmlFor="wardrobe-clean-only"
+              className="inline-flex items-center justify-between sm:justify-start gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-sm text-ink cursor-pointer shrink-0 min-h-10"
+            >
+              <span className="text-xs sm:text-sm font-medium text-ink-secondary">
+                Chỉ xem đồ sạch
+              </span>
+              <Switch
+                id="wardrobe-clean-only"
+                checked={cleanOnly}
+                onCheckedChange={(checked) => setCleanOnly(Boolean(checked))}
+              />
+            </label>
+          </section>
 
-                  {item.waterSafe && (
-                    <Badge
-                      className="absolute top-2 right-2 bg-ev-cobalt-bg text-ev-cobalt-fg border border-ev-cobalt-border text-[10px] px-1.5"
-                      title="Chịu nước / phù hợp đi mưa"
-                    >
-                      <Droplets className="size-3" aria-hidden="true" />
-                      <span className="hidden sm:inline">Chịu nước</span>
-                    </Badge>
-                  )}
-                </div>
-
-                {/* Metadata & Controls */}
-                <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between gap-2.5 min-w-0">
-                  <div className="space-y-2 min-w-0">
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-semibold text-ink leading-snug line-clamp-2">
-                        {item.name}
-                      </h2>
-                      <p className="text-xs text-ink-secondary truncate mt-0.5">
-                        {CATEGORY_LABELS[item.category]} · {item.colorPrimary} · {materialLabel}
-                      </p>
+          {/* Main Content Area: Loading / Error / Empty / Grid */}
+          {isLoading ? (
+            <section
+              aria-label="Đang tải tủ đồ"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+            >
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <Card key={idx} className="p-0 gap-0 overflow-hidden">
+                  <Skeleton className="aspect-square w-full rounded-none" />
+                  <div className="p-3.5 space-y-2.5">
+                    <Skeleton className="h-4 w-4/5" />
+                    <Skeleton className="h-3 w-3/5" />
+                    <div className="pt-2 border-t border-border flex items-center justify-between">
+                      <Skeleton className="h-3.5 w-16" />
+                      <Skeleton className="size-7 rounded-md" />
                     </div>
+                  </div>
+                </Card>
+              ))}
+            </section>
+          ) : isError ? (
+            <Card className="border-status-danger/35">
+              <CardContent className="py-10 flex flex-col items-center text-center gap-3">
+                <div className="size-11 rounded-[var(--radius-lg)] bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
+                  <AlertCircle className="size-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1 max-w-md">
+                  <h2 className="text-base font-semibold text-ink">
+                    Không tải được danh sách tủ đồ
+                  </h2>
+                  <p className="text-sm text-ink-muted">
+                    {error instanceof Error
+                      ? error.message
+                      : 'Kết nối tạm gián đoạn. Vui lòng thử lại.'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void refetch()}
+                  className="min-h-10"
+                >
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  <span>Thử lại</span>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : items.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 flex flex-col items-center text-center gap-4">
+                <div className="size-12 rounded-[var(--radius-lg)] bg-surface-2 border border-border flex items-center justify-center text-ink-muted">
+                  <Shirt className="size-6" aria-hidden="true" />
+                </div>
+                <p className="text-sm text-ink-secondary max-w-md">
+                  Tủ đồ đang trống. Nạp 10 món mẫu để dùng thử hoặc thêm từng món.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={seedMutation.isPending}
+                    onClick={() => seedMutation.mutate()}
+                    className="min-h-10"
+                  >
+                    {seedMutation.isPending && (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>Nạp 10 món mẫu</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => setAddSheetOpen(true)}
+                    className="min-h-10"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Thêm món đầu tiên</span>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ) : filteredItems.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 flex flex-col items-center text-center gap-3">
+                <p className="text-sm text-ink-secondary">Không có món đồ nào khớp bộ lọc.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setCategoryFilter('all');
+                    setCleanOnly(false);
+                  }}
+                >
+                  Hiển thị tất cả
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <section
+              aria-label="Danh sách trang phục"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+            >
+              {filteredItems.map((item) => {
+                const materialLabel = MATERIAL_LABELS[item.material] ?? item.material;
+                return (
+                  <Card key={item.id} className="min-w-0 p-0 gap-0 flex flex-col overflow-hidden">
+                    <div className="relative aspect-square w-full bg-surface-2 border-b border-border p-3 flex items-center justify-center overflow-hidden">
+                      <img
+                        src={item.imageUrl}
+                        alt={item.name}
+                        loading="lazy"
+                        className="w-full h-full object-contain"
+                      />
 
-                    {/* Climate tags */}
-                    <div className="flex flex-wrap gap-1">
-                      {item.climateModes.map((mode) => (
-                        <span
-                          key={mode}
-                          className="inline-flex items-center rounded-[var(--radius-sm)] border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] text-ink-secondary"
+                      {!item.isCleanToday && (
+                        <Badge className="absolute top-2 left-2 bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                          Đang giặt
+                        </Badge>
+                      )}
+
+                      {item.waterSafe && (
+                        <Badge
+                          className="absolute top-2 right-2 bg-ev-cobalt-bg text-ev-cobalt-fg border border-ev-cobalt-border text-[10px] px-1.5"
+                          title="Chịu nước / phù hợp đi mưa"
                         >
-                          {CLIMATE_LABELS[mode]}
-                        </span>
-                      ))}
-                      {item.hemClearance === 'floor_drag' && (
-                        <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-status-warning/30 bg-status-warning-soft px-1.5 py-0.5 text-[11px] text-status-warning-fg">
-                          Gấu dài · kỵ mưa
-                        </span>
+                          <Droplets className="size-3" aria-hidden="true" />
+                          <span className="hidden sm:inline">Chịu nước</span>
+                        </Badge>
                       )}
                     </div>
 
-                    {/* Wash cooldown badge & 1-tap clean early */}
-                    {!item.isCleanToday && (
-                      <div className="rounded-[var(--radius-md)] border border-status-warning/30 bg-status-warning-soft px-2.5 py-2 space-y-1.5">
-                        <p className="text-[11px] font-medium text-status-warning-fg font-mono tabular-nums">
-                          Đang giặt đến {item.washUntilDateVn ? formatDdMmVn(item.washUntilDateVn) : '—'}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          disabled={markCleanMutation.isPending}
-                          onClick={() => markCleanMutation.mutate(item.id)}
-                          className="w-full bg-surface text-ink border-border-strong min-h-9 sm:min-h-7"
-                        >
-                          <RotateCcw className="size-3" aria-hidden="true" />
-                          <span>Giặt xong sớm</span>
-                        </Button>
-                      </div>
-                    )}
-                  </div>
+                    <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between gap-2.5 min-w-0">
+                      <div className="space-y-2 min-w-0">
+                        <div className="min-w-0">
+                          <h2 className="text-sm font-semibold text-ink leading-snug line-clamp-2">
+                            {item.name}
+                          </h2>
+                          <p className="text-xs text-ink-secondary truncate mt-0.5">
+                            {CATEGORY_LABELS[item.category]} · {item.colorPrimary} · {materialLabel}
+                          </p>
+                        </div>
 
-                  {/* Footer: wear count + edit + safe delete */}
-                  <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
-                    <span className="text-xs font-mono tabular-nums text-ink-muted">
-                      Mặc {item.wearCount} lần
-                    </span>
-                    <div className="flex items-center gap-0.5">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Sửa ${item.name}`}
-                        onClick={() => openEditDialog(item)}
-                        className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-ink hover:bg-surface-2"
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Xoá ${item.name}`}
-                        onClick={() => setPendingDelete(item)}
-                        className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </Button>
+                        {item.hemClearance === 'floor_drag' && (
+                          <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-status-warning/30 bg-status-warning-soft px-1.5 py-0.5 text-[11px] text-status-warning-fg">
+                            Gấu dài · kỵ mưa
+                          </span>
+                        )}
+
+                        {!item.isCleanToday && (
+                          <div className="rounded-[var(--radius-md)] border border-status-warning/30 bg-status-warning-soft px-2.5 py-2 space-y-1.5">
+                            <p className="text-[11px] font-medium text-status-warning-fg font-mono tabular-nums">
+                              Giặt đến{' '}
+                              {item.washUntilDateVn ? formatDdMmVn(item.washUntilDateVn) : '—'}
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={markCleanMutation.isPending}
+                              onClick={() => markCleanMutation.mutate(item.id)}
+                              className="w-full bg-surface text-ink border-border-strong min-h-9 sm:min-h-8"
+                            >
+                              <RotateCcw className="size-3" aria-hidden="true" />
+                              <span>Giặt xong sớm</span>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-border flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-mono tabular-nums text-ink-muted whitespace-nowrap">
+                          <span className="hidden sm:inline">Mặc </span>
+                          {item.wearCount} lần
+                        </span>
+                        <div className="flex items-center gap-0.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Sửa ${item.name}`}
+                            onClick={() => openEditDialog(item)}
+                            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-ink hover:bg-surface-2"
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Xoá ${item.name}`}
+                            onClick={() => setPendingDelete(item)}
+                            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </section>
-      )}
+                  </Card>
+                );
+              })}
+            </section>
+          )}
         </>
       )}
 
@@ -573,16 +543,59 @@ export function WardrobePage() {
       >
         <DialogContent className="bg-surface border border-border sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-display text-lg text-ink">
-              Sửa thông tin món đồ
-            </DialogTitle>
-            <DialogDescription className="text-ink-secondary">
-              Chỉnh lại tên, phân loại hoặc thuộc tính nếu gắn nhãn tự động chưa khớp.
-            </DialogDescription>
+            <DialogTitle className="font-display text-lg text-ink">Sửa món đồ</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveEdit} className="space-y-3.5">
+            {editingItem && (
+              <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-2.5">
+                <img
+                  src={editingItem.imageUrl}
+                  alt={editingItem.name}
+                  className="size-16 shrink-0 rounded-md border border-border bg-surface-2 object-contain p-1"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-medium text-ink">
+                    {editingItem.imageFileId.includes('seed-')
+                      ? 'Đang dùng ảnh minh hoạ mẫu'
+                      : 'Ảnh hiện tại của món đồ'}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    Chụp hoặc chọn ảnh thật từ máy để thay thế ngay.
+                  </p>
+                </div>
+                <input
+                  ref={replacePhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void handleReplacePhoto(f);
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={replacingPhoto}
+                  onClick={() => replacePhotoInputRef.current?.click()}
+                  className="shrink-0"
+                >
+                  {replacingPhoto ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Camera className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>Đổi ảnh</span>
+                </Button>
+              </div>
+            )}
+
             <div className="space-y-1">
-              <Label htmlFor="edit-wardrobe-name" className="text-xs">Tên món đồ</Label>
+              <Label htmlFor="edit-wardrobe-name" className="text-xs">
+                Tên món đồ
+              </Label>
               <Input
                 id="edit-wardrobe-name"
                 value={editName}
@@ -594,7 +607,9 @@ export function WardrobePage() {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
-                <Label htmlFor="edit-wardrobe-cat" className="text-xs">Phân loại</Label>
+                <Label htmlFor="edit-wardrobe-cat" className="text-xs">
+                  Phân loại
+                </Label>
                 <select
                   id="edit-wardrobe-cat"
                   value={editCategory}
@@ -610,7 +625,9 @@ export function WardrobePage() {
                 </select>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="edit-wardrobe-color" className="text-xs">Màu chính</Label>
+                <Label htmlFor="edit-wardrobe-color" className="text-xs">
+                  Màu chính
+                </Label>
                 <Input
                   id="edit-wardrobe-color"
                   value={editColor}
@@ -622,7 +639,9 @@ export function WardrobePage() {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-1">
-                <Label htmlFor="edit-wardrobe-mat" className="text-xs">Chất liệu</Label>
+                <Label htmlFor="edit-wardrobe-mat" className="text-xs">
+                  Chất liệu
+                </Label>
                 <select
                   id="edit-wardrobe-mat"
                   value={editMaterial}
@@ -640,7 +659,9 @@ export function WardrobePage() {
                 </select>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="edit-wardrobe-hem" className="text-xs">Độ cao gấu</Label>
+                <Label htmlFor="edit-wardrobe-hem" className="text-xs">
+                  Độ cao gấu
+                </Label>
                 <select
                   id="edit-wardrobe-hem"
                   value={editHem}
@@ -655,32 +676,33 @@ export function WardrobePage() {
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-xs font-medium text-ink">Chế độ khí hậu phù hợp</span>
+              <span className="text-xs font-medium text-ink">Thời tiết phù hợp</span>
               <div className="flex flex-wrap gap-1.5">
-                {(['heavy_rain', 'extreme_heat', 'cool_humid', 'dry_warm'] as DaNangClimateMode[]).map(
-                  (mode) => {
-                    const active = editModes.includes(mode);
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => toggleEditMode(mode)}
-                        className={`px-2.5 min-h-8 rounded-md border text-xs font-medium cursor-pointer ${
-                          active
-                            ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                            : 'border-border bg-bg text-ink-secondary'
-                        }`}
-                      >
-                        {CLIMATE_LABELS[mode]}
-                      </button>
-                    );
-                  }
-                )}
+                {(
+                  ['heavy_rain', 'extreme_heat', 'cool_humid', 'dry_warm'] as DaNangClimateMode[]
+                ).map((mode) => {
+                  const active = editModes.includes(mode);
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleEditMode(mode)}
+                      className={`px-3 min-h-9 rounded-md border text-xs font-medium cursor-pointer ${
+                        active
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-bg text-ink-secondary'
+                      }`}
+                    >
+                      {CLIMATE_LABELS[mode]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <label className="flex items-center justify-between rounded-md border border-border bg-bg px-3 py-2 cursor-pointer">
-              <span className="text-xs text-ink">Chịu nước / phù hợp đi mưa</span>
+            <label className="flex items-center justify-between rounded-md border border-border bg-bg px-3 py-2 cursor-pointer min-h-10">
+              <span className="text-xs text-ink">Chịu nước / đi mưa</span>
               <Switch
                 checked={editWaterSafe}
                 onCheckedChange={(v) => setEditWaterSafe(Boolean(v))}
@@ -712,16 +734,12 @@ export function WardrobePage() {
               Xoá món đồ khỏi tủ?
             </DialogTitle>
             <DialogDescription className="text-ink-secondary">
-              Món{' '}
-              <strong className="text-ink">{pendingDelete?.name}</strong> và ảnh lưu trữ đi kèm sẽ bị xoá vĩnh viễn khỏi Tủ đồ.
+              Món <strong className="text-ink">{pendingDelete?.name}</strong> và ảnh đi kèm sẽ bị
+              xoá vĩnh viễn.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="bg-surface-2/60 border-border">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPendingDelete(null)}
-            >
+            <Button type="button" variant="outline" onClick={() => setPendingDelete(null)}>
               Huỷ
             </Button>
             <Button

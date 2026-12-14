@@ -1,15 +1,34 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { AlertCircle, Link2, Loader2, Pencil, Plus, Search, Star, Tag, Trash2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Link2,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Star,
+  Tag,
+  Trash2,
+  X
+} from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { normalizeVietnameseSearch } from '@/lib/platform';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { parseSocialLink } from '../../../shared/link-parse';
-import type { SavedLink, SavedLinkPlatform } from '../../../shared/types';
+import type { SavedLink, SavedLinkList, SavedLinkPlatform } from '../../../shared/types';
 import { BookmarkletCard } from './BookmarkletCard';
 import { getUnusedSuggestedCategories } from './categories';
 import { announceSavedLink } from './feedback';
@@ -36,7 +55,8 @@ const PLATFORM_FILTERS: Array<{ id: PlatformFilter; label: string }> = [
   { id: 'tiktok', label: 'TikTok' }
 ];
 
-const CHIP = 'min-h-9 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors';
+const CHIP =
+  'min-h-9 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors';
 const CHIP_ON = 'border-accent bg-accent-soft text-accent-soft-fg';
 const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
 
@@ -64,19 +84,26 @@ export function SavedLinksPage() {
   const [newListName, setNewListName] = useState('');
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
+  const [pendingDeleteList, setPendingDeleteList] = useState<SavedLinkList | null>(null);
 
   const favoriteCount = useMemo(() => links.filter((l) => l.isFavorite).length, [links]);
-  const uncategorizedCount = useMemo(() => links.filter((l) => l.listIds.length === 0).length, [links]);
+  const uncategorizedCount = useMemo(
+    () => links.filter((l) => l.listIds.length === 0).length,
+    [links]
+  );
   const activeList =
-    listFilter && listFilter !== UNCATEGORIZED_FILTER ? lists.find((l) => l.id === listFilter) ?? null : null;
+    listFilter && listFilter !== UNCATEGORIZED_FILTER
+      ? (lists.find((l) => l.id === listFilter) ?? null)
+      : null;
   const unusedSuggestions = useMemo(() => getUnusedSuggestedCategories(lists), [lists]);
-  const editingLink = editing ? links.find((l) => l.id === editing.id) ?? null : null;
+  const editingLink = editing ? (links.find((l) => l.id === editing.id) ?? null) : null;
 
   const matchesFilters = (link: SavedLink): boolean => {
     if (platform !== 'all' && link.platform !== platform) return false;
     if (favoriteOnly && !link.isFavorite) return false;
     if (listFilter === UNCATEGORIZED_FILTER && link.listIds.length > 0) return false;
-    if (listFilter && listFilter !== UNCATEGORIZED_FILTER && !link.listIds.includes(listFilter)) return false;
+    if (listFilter && listFilter !== UNCATEGORIZED_FILTER && !link.listIds.includes(listFilter))
+      return false;
     const q = normalizeVietnameseSearch(query);
     if (q) {
       const categoryNames = lists
@@ -103,7 +130,6 @@ export function SavedLinksPage() {
     setQuery('');
   };
 
-  // Làm nổi một thẻ (từ ?highlight=… hoặc sau khi lưu) rồi cuộn tới nó
   const focusCard = (id: string) => {
     setHighlightId(id);
     window.setTimeout(() => {
@@ -144,9 +170,10 @@ export function SavedLinksPage() {
     );
   };
 
-  // Nút dấu trang trên máy tính chuyển tới đây kèm link cần lưu (state.autoSaveLink)
   useEffect(() => {
-    const pending = (location.state as { autoSaveLink?: { url: string; titleHint?: string } } | null)?.autoSaveLink;
+    const pending = (
+      location.state as { autoSaveLink?: { url: string; titleHint?: string } } | null
+    )?.autoSaveLink;
     if (!pending || autoSaveHandled.current) return;
     autoSaveHandled.current = true;
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
@@ -159,7 +186,6 @@ export function SavedLinksPage() {
     saveUrl(urlInput);
   };
 
-  // Dán link là lưu luôn, không cần bấm nút
   const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
     if (urlInput.trim()) return;
     const text = e.clipboardData.getData('text');
@@ -188,6 +214,13 @@ export function SavedLinksPage() {
     renameList.mutate({ id: activeList.id, name }, { onSuccess: () => setRenameOpen(false) });
   };
 
+  const confirmDeleteCategory = () => {
+    if (!pendingDeleteList) return;
+    deleteList.mutate(pendingDeleteList.id);
+    if (listFilter === pendingDeleteList.id) setListFilter(null);
+    setPendingDeleteList(null);
+  };
+
   const toggleFavorite = (link: SavedLink) => {
     updateLink.mutate({ id: link.id, patch: { isFavorite: !link.isFavorite } });
   };
@@ -202,7 +235,9 @@ export function SavedLinksPage() {
   const createAndAttachCategory = (link: SavedLink, name: string) => {
     createList.mutate(name, {
       onSuccess: (res) => {
-        const next = link.listIds.includes(res.list.id) ? link.listIds : [...link.listIds, res.list.id];
+        const next = link.listIds.includes(res.list.id)
+          ? link.listIds
+          : [...link.listIds, res.list.id];
         updateLink.mutate({ id: link.id, patch: { listIds: next } });
       }
     });
@@ -215,18 +250,20 @@ export function SavedLinksPage() {
   return (
     <div className="space-y-6">
       <section className="space-y-1.5 border-b border-border pb-5">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Đã lưu</h1>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
-          <span className="font-mono font-medium tabular-nums text-ink">{links.length} mục</span>
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+          Đã lưu
+        </h1>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary font-mono tabular-nums">
+          <span className="font-medium text-ink">{links.length} mục</span>
           <span className="text-ink-muted">·</span>
-          <span className="font-mono tabular-nums">{favoriteCount} yêu thích</span>
-          <span className="text-ink-muted">·</span>
-          <span>Nhạc, phim, video hay từ YouTube, Facebook, TikTok</span>
+          <span>{favoriteCount} yêu thích</span>
         </p>
       </section>
 
       <form onSubmit={handleSubmit} className="space-y-1.5">
-        <Label htmlFor="saved-url-input">Dán link YouTube, Facebook hoặc TikTok</Label>
+        <Label htmlFor="saved-url-input" className="sr-only">
+          Dán link YouTube, Facebook hoặc TikTok
+        </Label>
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
             <Link2
@@ -239,27 +276,42 @@ export function SavedLinksPage() {
               inputMode="url"
               autoComplete="off"
               value={urlInput}
-              placeholder="https://youtu.be/…"
+              placeholder="Dán link YouTube, Facebook hoặc TikTok…"
               onChange={(e) => setUrlInput(e.target.value)}
               onPaste={handlePaste}
               className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
             />
           </div>
-          <Button type="submit" size="lg" className="h-11 min-w-20 sm:h-10" disabled={!urlInput.trim() || createLink.isPending}>
-            {createLink.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+          <Button
+            type="submit"
+            size="lg"
+            className="h-11 min-w-20 sm:h-10"
+            disabled={!urlInput.trim() || createLink.isPending}
+          >
+            {createLink.isPending ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Plus aria-hidden="true" />
+            )}
             {createLink.isPending ? 'Đang lưu' : 'Lưu'}
           </Button>
         </div>
-        <p className="text-xs text-ink-muted">
-          Dán vào là tự lưu, kèm tên bài và ảnh bìa.
-          {activeList ? ` Đang lưu thẳng vào thể loại "${activeList.name}".` : ''}
-        </p>
+        {activeList && (
+          <p className="text-xs text-ink-muted">
+            Link mới sẽ tự gắn vào thể loại &ldquo;{activeList.name}&rdquo;.
+          </p>
+        )}
       </form>
 
       {isError && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-status-danger/40 bg-status-danger-soft px-4 py-3 text-sm text-status-danger-fg" role="alert">
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-status-danger/40 bg-status-danger-soft px-4 py-3 text-sm text-status-danger-fg"
+          role="alert"
+        >
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-          <span className="flex-1">{error instanceof Error ? error.message : 'Không tải được danh sách đã lưu.'}</span>
+          <span className="flex-1">
+            {error instanceof Error ? error.message : 'Không tải được danh sách đã lưu.'}
+          </span>
           <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
             Thử lại
           </Button>
@@ -285,7 +337,11 @@ export function SavedLinksPage() {
                 type="button"
                 aria-pressed={favoriteOnly}
                 onClick={() => setFavoriteOnly((v) => !v)}
-                className={cn(CHIP, 'inline-flex items-center gap-1', favoriteOnly ? CHIP_ON : CHIP_OFF)}
+                className={cn(
+                  CHIP,
+                  'inline-flex items-center gap-1',
+                  favoriteOnly ? CHIP_ON : CHIP_OFF
+                )}
               >
                 <Star className={cn('size-3.5', favoriteOnly && 'fill-current')} aria-hidden="true" />
                 Yêu thích
@@ -303,7 +359,7 @@ export function SavedLinksPage() {
                 id="saved-search"
                 type="search"
                 value={query}
-                placeholder="Tìm theo tên, kênh, thể loại, ghi chú"
+                placeholder="Tìm theo tên, kênh, ghi chú…"
                 onChange={(e) => setQuery(e.target.value)}
                 className="h-10 pl-9 sm:h-9"
               />
@@ -322,10 +378,16 @@ export function SavedLinksPage() {
                 type="button"
                 aria-pressed={listFilter === list.id}
                 onClick={() => setListFilter((cur) => (cur === list.id ? null : list.id))}
-                className={cn(CHIP, 'inline-flex items-center gap-1.5', listFilter === list.id ? CHIP_ON : CHIP_OFF)}
+                className={cn(
+                  CHIP,
+                  'inline-flex items-center gap-1.5',
+                  listFilter === list.id ? CHIP_ON : CHIP_OFF
+                )}
               >
                 {list.name}
-                <span className="font-mono text-[11px] tabular-nums opacity-70">{list.linkCount}</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-70">
+                  {list.linkCount}
+                </span>
               </button>
             ))}
 
@@ -334,7 +396,9 @@ export function SavedLinksPage() {
                 type="button"
                 aria-pressed={listFilter === UNCATEGORIZED_FILTER}
                 onClick={() =>
-                  setListFilter((cur) => (cur === UNCATEGORIZED_FILTER ? null : UNCATEGORIZED_FILTER))
+                  setListFilter((cur) =>
+                    cur === UNCATEGORIZED_FILTER ? null : UNCATEGORIZED_FILTER
+                  )
                 }
                 className={cn(
                   CHIP,
@@ -343,31 +407,21 @@ export function SavedLinksPage() {
                 )}
               >
                 Chưa phân loại
-                <span className="font-mono text-[11px] tabular-nums opacity-70">{uncategorizedCount}</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-70">
+                  {uncategorizedCount}
+                </span>
               </button>
             )}
-
-            {lists.length === 0 &&
-              unusedSuggestions.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  disabled={createList.isPending}
-                  onClick={() => createCategory(name)}
-                  title={`Tạo nhanh thể loại ${name}`}
-                  className={cn(CHIP, CHIP_OFF, 'inline-flex items-center gap-1 border-dashed disabled:opacity-50')}
-                >
-                  <Plus className="size-3" aria-hidden="true" />
-                  {name}
-                </button>
-              ))}
 
             <Popover open={newListOpen} onOpenChange={setNewListOpen}>
               <PopoverTrigger
                 render={
-                  <button type="button" className={cn(CHIP, CHIP_OFF, 'inline-flex items-center gap-1 border-dashed')}>
+                  <button
+                    type="button"
+                    className={cn(CHIP, CHIP_OFF, 'inline-flex items-center gap-1 border-dashed')}
+                  >
                     <Plus className="size-3.5" aria-hidden="true" />
-                    {lists.length === 0 ? 'Tự đặt' : 'Thể loại'}
+                    Thể loại
                   </button>
                 }
               />
@@ -388,13 +442,17 @@ export function SavedLinksPage() {
                       }
                     }}
                   />
-                  <Button type="button" disabled={!newListName.trim() || createList.isPending} onClick={submitNewList}>
+                  <Button
+                    type="button"
+                    disabled={!newListName.trim() || createList.isPending}
+                    onClick={submitNewList}
+                  >
                     Tạo
                   </Button>
                 </div>
-                {lists.length > 0 && unusedSuggestions.length > 0 && (
+                {unusedSuggestions.length > 0 && (
                   <div className="space-y-1.5 border-t border-border pt-2">
-                    <p className="text-[11px] text-ink-muted">Gợi ý tạo nhanh</p>
+                    <p className="text-[11px] text-ink-muted">Gợi ý nhanh</p>
                     <div className="flex flex-wrap gap-1">
                       {unusedSuggestions.map((name) => (
                         <button
@@ -402,7 +460,7 @@ export function SavedLinksPage() {
                           type="button"
                           disabled={createList.isPending}
                           onClick={() => createCategory(name, true)}
-                          className="inline-flex min-h-7 cursor-pointer items-center gap-0.5 rounded-md border border-dashed border-border bg-surface px-2 text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink disabled:opacity-50"
+                          className="inline-flex min-h-8 cursor-pointer items-center gap-0.5 rounded-md border border-dashed border-border bg-surface px-2 text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink disabled:opacity-50"
                         >
                           <Plus className="size-3" aria-hidden="true" />
                           {name}
@@ -450,7 +508,11 @@ export function SavedLinksPage() {
                           }
                         }}
                       />
-                      <Button type="button" disabled={!renameValue.trim() || renameList.isPending} onClick={submitRename}>
+                      <Button
+                        type="button"
+                        disabled={!renameValue.trim() || renameList.isPending}
+                        onClick={submitRename}
+                      >
                         Lưu
                       </Button>
                     </div>
@@ -458,14 +520,11 @@ export function SavedLinksPage() {
                 </Popover>
                 <button
                   type="button"
-                  onClick={() => {
-                    deleteList.mutate(activeList.id);
-                    setListFilter(null);
-                  }}
+                  onClick={() => setPendingDeleteList(activeList)}
                   className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
                 >
                   <Trash2 className="size-3.5" aria-hidden="true" />
-                  Xoá thể loại "{activeList.name}"
+                  Xoá thể loại
                 </button>
               </div>
             )}
@@ -474,7 +533,11 @@ export function SavedLinksPage() {
       )}
 
       {isLoading && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" role="status" aria-label="Đang tải mục đã lưu">
+        <div
+          className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4"
+          role="status"
+          aria-label="Đang tải mục đã lưu"
+        >
           {Array.from({ length: 8 }, (_, i) => (
             <div key={i} className="space-y-2">
               <Skeleton className="aspect-video w-full rounded-xl" />
@@ -486,17 +549,12 @@ export function SavedLinksPage() {
       )}
 
       {isEmpty && (
-        <section className="space-y-4">
-          <div className="space-y-1">
-            <h2 className="font-display text-xl font-semibold text-ink">Chưa lưu bài nào</h2>
-            <p className="text-sm text-ink-secondary">
-              Lưu ở đây thay vì vào tài khoản YouTube, Facebook hay TikTok: không lo đổi tài khoản là mất, lại gom theo
-              thể loại như Nhạc, Phim, Học hay Giải trí rất gọn. Có 3 cách: dán link vào ô phía trên, chia sẻ từ app
-              trên điện thoại, hoặc dùng nút lưu trên máy tính.
-            </p>
-          </div>
-          <BookmarkletCard />
-        </section>
+        <div className="rounded-xl border border-dashed border-border bg-surface px-4 py-10 text-center space-y-1.5">
+          <h2 className="font-display text-lg font-semibold text-ink">Chưa lưu bài nào</h2>
+          <p className="text-sm text-ink-secondary">
+            Dán link YouTube, Facebook hoặc TikTok ở ô trên.
+          </p>
+        </div>
       )}
 
       {!isLoading && !isEmpty && filtered.length === 0 && (
@@ -530,7 +588,7 @@ export function SavedLinksPage() {
         </ul>
       )}
 
-      {!isEmpty && !isLoading && (
+      {!isLoading && (
         <details className="group rounded-xl border border-border bg-surface-2/50 px-4 py-3">
           <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between text-sm font-medium text-ink">
             Cách lưu nhanh hơn
@@ -549,6 +607,31 @@ export function SavedLinksPage() {
           if (!o) setEditing(null);
         }}
       />
+
+      <Dialog
+        open={pendingDeleteList !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteList(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg text-ink">Xoá thể loại?</DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              Xoá thể loại <strong className="text-ink">{pendingDeleteList?.name}</strong>? Các bài
+              đã lưu bên trong vẫn được giữ nguyên.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingDeleteList(null)}>
+              Huỷ
+            </Button>
+            <Button type="button" variant="destructive" onClick={confirmDeleteCategory}>
+              Xoá thể loại
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

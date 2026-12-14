@@ -883,7 +883,10 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
       timeFormat: '24h',
       defaultCalendarView: 'week',
       reducedMotion: 'system',
-      showTemplateSchedule: true
+      showTemplateSchedule: true,
+      wallpaperEnabled: false,
+      wallpaperUrl: null,
+      wallpaperOpacity: 0.3
     });
 
     // Reject invalid accent preset
@@ -931,8 +934,118 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
       timeFormat: '24h',
       defaultCalendarView: 'day',
       reducedMotion: 'always',
-      showTemplateSchedule: false
+      showTemplateSchedule: false,
+      wallpaperEnabled: false,
+      wallpaperUrl: null,
+      wallpaperOpacity: 0.3
     });
+  });
+
+  it('supports custom wallpaper upload (magic-byte/size guard), toggle, opacity, replacement & delete', async () => {
+    // 1×1 valid PNG bytes
+    const validPng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+      0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00,
+      0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+      0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
+    ]);
+
+    // Unauthenticated upload must fail with 401
+    const unauthForm = new FormData();
+    unauthForm.append('image', new File([validPng], 'bg.png', { type: 'image/png' }));
+    const unauthRes = await app.request(
+      'http://localhost/api/preferences/wallpaper',
+      { method: 'POST', body: unauthForm },
+      env
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // Invalid magic bytes (fake SVG/text) must fail with 400
+    const badForm = new FormData();
+    badForm.append('image', new File(['<svg></svg>'], 'evil.svg', { type: 'image/svg+xml' }));
+    const badRes = await app.request(
+      'http://localhost/api/preferences/wallpaper',
+      { method: 'POST', headers: { Cookie: cookie }, body: badForm },
+      env
+    );
+    expect(badRes.status).toBe(400);
+
+    // Valid PNG upload enables wallpaper and serves blob via /api/media/*
+    const form1 = new FormData();
+    form1.append('image', new File([validPng], 'wall1.png', { type: 'image/png' }));
+    const up1 = await app.request(
+      'http://localhost/api/preferences/wallpaper',
+      { method: 'POST', headers: { Cookie: cookie }, body: form1 },
+      env
+    );
+    expect(up1.status).toBe(200);
+    const up1Json = (await up1.json()) as { ok: boolean; preferences: UserPreferences };
+    expect(up1Json.preferences.wallpaperEnabled).toBe(true);
+    expect(up1Json.preferences.wallpaperUrl).toMatch(/^\/api\/media\/wallpaper-/);
+    const firstUrl = up1Json.preferences.wallpaperUrl!;
+
+    const media1 = await app.request(
+      `http://localhost${firstUrl}`,
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(media1.status).toBe(200);
+    expect(media1.headers.get('content-type')).toBe('image/png');
+
+    // Uploading a replacement deletes the old blob
+    const form2 = new FormData();
+    form2.append('image', new File([validPng], 'wall2.png', { type: 'image/png' }));
+    const up2 = await app.request(
+      'http://localhost/api/preferences/wallpaper',
+      { method: 'POST', headers: { Cookie: cookie }, body: form2 },
+      env
+    );
+    expect(up2.status).toBe(200);
+    const up2Json = (await up2.json()) as { ok: boolean; preferences: UserPreferences };
+    const secondUrl = up2Json.preferences.wallpaperUrl!;
+    expect(secondUrl).not.toBe(firstUrl);
+
+    const oldMedia = await app.request(
+      `http://localhost${firstUrl}`,
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(oldMedia.status).toBe(404);
+
+    // Toggling off & adjusting opacity preserves wallpaperUrl
+    const toggleOff = await app.request(
+      'http://localhost/api/preferences',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ wallpaperEnabled: false, wallpaperOpacity: 0.45 })
+      },
+      env
+    );
+    expect(toggleOff.status).toBe(200);
+    const toggleJson = (await toggleOff.json()) as { preferences: UserPreferences };
+    expect(toggleJson.preferences.wallpaperEnabled).toBe(false);
+    expect(toggleJson.preferences.wallpaperOpacity).toBe(0.45);
+    expect(toggleJson.preferences.wallpaperUrl).toBe(secondUrl);
+
+    // Deleting wallpaper removes blob and resets state
+    const delRes = await app.request(
+      'http://localhost/api/preferences/wallpaper',
+      { method: 'DELETE', headers: { Cookie: cookie } },
+      env
+    );
+    expect(delRes.status).toBe(200);
+    const delJson = (await delRes.json()) as { preferences: UserPreferences };
+    expect(delJson.preferences.wallpaperEnabled).toBe(false);
+    expect(delJson.preferences.wallpaperUrl).toBeNull();
+
+    const deletedMedia = await app.request(
+      `http://localhost${secondUrl}`,
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(deletedMedia.status).toBe(404);
   });
 
   it('preserves completed MIT status when editing MIT title and syncs with already-completed linked task', async () => {

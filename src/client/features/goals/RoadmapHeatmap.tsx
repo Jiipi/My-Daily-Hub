@@ -70,7 +70,7 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
   return (
     <Card className="min-w-0">
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1 min-w-0">
+        <div className="space-y-0.5 min-w-0">
           <CardTitle>
             <h2
               id="goals-heatmap-heading"
@@ -79,14 +79,14 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
               Bản đồ 90 ngày ({totalWeeks} tuần)
             </h2>
           </CardTitle>
-          <CardDescription className="text-ink-secondary">
-            Từ {formatVnShortDate(roadmapStartVn)} đến {formatVnShortDate(roadmapEndDate)}. Mỗi cột là một tuần, mỗi ô là một ngày — bấm ô bất kỳ để mở ngày đó.
+          <CardDescription className="font-mono text-xs tabular-nums text-ink-muted">
+            {formatVnShortDate(roadmapStartVn)} → {formatVnShortDate(roadmapEndDate)}
           </CardDescription>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums shrink-0">
           <span className="rounded-full bg-accent-soft text-accent-soft-fg px-2.5 py-1 font-medium">
-            {stats.counted}/90 ngày tính
+            {stats.counted}/90 ngày
           </span>
           {stats.full > 0 && (
             <span className="rounded-full bg-surface-2 text-ink-secondary px-2.5 py-1">
@@ -98,14 +98,12 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
 
       <CardContent className="space-y-4">
         <div className="w-full max-w-2xl space-y-2">
-          {/* Dynamic N x 7 Heatmap Grid (Monday-first) */}
           <div
             role="group"
             aria-label={`Bản đồ nhiệt lộ trình 90 ngày theo ${totalWeeks} tuần và 7 thứ trong tuần`}
             style={{ gridTemplateColumns: `24px repeat(${totalWeeks}, minmax(0, 1fr))` }}
             className="grid gap-[3px] sm:gap-1.5 items-center"
           >
-            {/* Header row: blank corner + week numbers 1..N */}
             <span aria-hidden="true" />
             {Array.from({ length: totalWeeks }, (_, i) => (
               <span
@@ -117,7 +115,6 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
               </span>
             ))}
 
-            {/* 7 weekday rows (T2..CN) */}
             {MONDAY_FIRST_ORDER.map((dowIdx, rowIdx) => (
               <div key={`row-${dowIdx}`} className="contents">
                 <span
@@ -169,7 +166,6 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
             ))}
           </div>
 
-          {/* Phase bars aligned directly under the week columns */}
           <div
             style={{ gridTemplateColumns: `24px repeat(${totalWeeks}, minmax(0, 1fr))` }}
             className="grid gap-[3px] sm:gap-1.5 pt-1"
@@ -190,10 +186,12 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
           </div>
         </div>
 
-        {/* Legend */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-secondary pt-1">
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-3.5 rounded-[4px] bg-accent border border-accent inline-block" aria-hidden="true" />
+            <span
+              className="size-3.5 rounded-[4px] bg-accent border border-accent inline-block"
+              aria-hidden="true"
+            />
             <span>Ngày đủ</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -212,7 +210,10 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
             <span>Bỏ lỡ</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-3.5 rounded-[4px] bg-bg border border-dashed border-border inline-block" aria-hidden="true" />
+            <span
+              className="size-3.5 rounded-[4px] bg-bg border border-dashed border-border inline-block"
+              aria-hidden="true"
+            />
             <span>Chưa tới</span>
           </span>
           <span className="inline-flex items-center gap-1.5">

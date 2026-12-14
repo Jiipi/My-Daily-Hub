@@ -46,23 +46,21 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
             size="sm"
             onClick={onOpenCommand}
             aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
-            className="h-9 px-2.5 text-ink-secondary"
+            className="md:hidden h-9 px-2.5 text-ink-secondary"
           >
             <Search className="size-4" />
-            <span className="hidden sm:inline text-xs">Tìm nhanh</span>
-            <kbd className="hidden md:inline font-mono text-[10px] text-ink-muted bg-surface-2 border border-border rounded px-1.5 py-0.5 ml-1">
-              {cmdShortcut}
-            </kbd>
+            <span className="hidden sm:inline text-xs">Tìm</span>
           </Button>
 
           <Button
             type="button"
             size="sm"
             onClick={onOpenQuickCapture}
-            className="hidden sm:inline-flex h-9 px-3"
+            aria-label="Thêm nhanh"
+            className="inline-flex size-10 px-0 sm:w-auto sm:h-9 sm:px-3"
           >
-            <Plus className="size-4" />
-            <span>Thêm nhanh</span>
+            <Plus className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Thêm nhanh</span>
             <kbd className="hidden lg:inline font-mono text-[10px] opacity-80 ml-1">N</kbd>
           </Button>
 

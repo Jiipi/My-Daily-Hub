@@ -1,6 +1,7 @@
 import { startTransition, Suspense, useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { Skeleton } from '@/components/ui/skeleton';
+import { usePreferences } from '@/features/preferences/queries';
 import { parseSocialLink } from '../../../shared/link-parse';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
@@ -10,16 +11,15 @@ import {
   type QuickCapturePrefill,
   type QuickCaptureTab
 } from './QuickCaptureSheet';
+import { Sidebar } from './Sidebar';
+import { ViewTransitionBoundary } from './ViewTransitionBoundary';
 
 function defaultQuickCaptureTabForPath(pathname: string): QuickCaptureTab {
   if (pathname.startsWith('/calendar')) return 'event';
   if (pathname.startsWith('/wealth')) return 'cooling';
-  if (pathname.startsWith('/wardrobe')) return 'wardrobe';
   if (pathname.startsWith('/saved')) return 'link';
   return 'task';
 }
-import { Sidebar } from './Sidebar';
-import { ViewTransitionBoundary } from './ViewTransitionBoundary';
 
 function RouteLoadingFallback() {
   return (
@@ -61,6 +61,8 @@ function extractSharePrefill(search: string): QuickCapturePrefill | null {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { preferences } = usePreferences();
+  const showWallpaper = Boolean(preferences.wallpaperEnabled && preferences.wallpaperUrl);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -103,7 +105,6 @@ export function AppShell() {
 
     if (pathname === '/capture' || (pathname.startsWith('/hub') && share)) {
       const social = share?.url ? parseSocialLink(share.url) : null;
-      // Nút dấu trang trên máy tính (?auto=1): lưu luôn rồi mở trang Đã lưu
       if (share?.url && social && new URLSearchParams(search).get('auto') === '1') {
         navigate('/saved', {
           replace: true,
@@ -111,7 +112,6 @@ export function AppShell() {
         });
         return;
       }
-      // Link YouTube / Facebook / TikTok chia sẻ từ app → tab Lưu link; link khác (mua sắm) → Kho làm nguội
       const shareTab: QuickCaptureTab = social && social.platform !== 'other' ? 'link' : 'cooling';
       openQuickCapture(share ? shareTab : 'task', share ?? undefined);
       navigate('/', { replace: true });
@@ -182,7 +182,22 @@ export function AppShell() {
   }, [commandOpen, captureOpen, navigate, openQuickCapture]);
 
   return (
-    <div className="min-h-dvh flex bg-bg text-ink">
+    <div className="min-h-dvh flex bg-bg text-ink relative isolate">
+      {showWallpaper && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
+        >
+          <img
+            src={preferences.wallpaperUrl!}
+            alt=""
+            decoding="async"
+            className="size-full object-cover object-center"
+            style={{ opacity: preferences.wallpaperOpacity }}
+          />
+        </div>
+      )}
+
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-fg"
@@ -192,11 +207,12 @@ export function AppShell() {
 
       <Sidebar
         collapsed={collapsed}
+        translucent={showWallpaper}
         onToggleCollapse={toggleCollapse}
         onOpenCommand={() => setCommandOpen(true)}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col">
         <Header
           onOpenCommand={() => setCommandOpen(true)}
           onOpenQuickCapture={() => openQuickCapture()}
@@ -204,7 +220,7 @@ export function AppShell() {
 
         <main
           id="main-content"
-          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-10"
+          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 md:pb-10"
         >
           <ViewTransitionBoundary>
             <Suspense fallback={<RouteLoadingFallback />}>
@@ -214,7 +230,7 @@ export function AppShell() {
         </main>
       </div>
 
-      <MobileTabBar onOpenQuickCapture={() => openQuickCapture()} />
+      <MobileTabBar />
 
       <CommandPalette
         open={commandOpen}

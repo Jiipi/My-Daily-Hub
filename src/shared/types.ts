@@ -1,6 +1,6 @@
-import type { SupportedCity } from './city';
+import type { SupportedCity, WeatherLocationOption, WeatherLocationSource } from './city';
 
-export type { SupportedCity };
+export type { SupportedCity, WeatherLocationOption, WeatherLocationSource };
 
 export type DaNangClimateMode = 'cool_humid' | 'dry_warm' | 'extreme_heat' | 'heavy_rain';
 
@@ -36,6 +36,10 @@ export interface WeatherSnapshot {
 export interface ProfileDna {
   climatePrefs: {
     city?: SupportedCity;
+    locationName?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    locationSource?: WeatherLocationSource;
     commuteMode: 'motorbike' | 'car' | 'walk_bus';
     heatSensitivity: 'normal' | 'high_sweat' | 'cold_sensitive';
     preferWaterproofOuter: boolean;
@@ -291,6 +295,12 @@ export interface TodayBriefingResponse {
   weeklyReviewWeekVn?: string;
   city?: SupportedCity;
   cityName?: string;
+  location?: {
+    name: string;
+    latitude: number;
+    longitude: number;
+    source: WeatherLocationSource;
+  };
   greeting: string;
   runtimeMode: {
     aiLive: boolean;
@@ -437,6 +447,9 @@ export interface UserPreferences {
   defaultCalendarView: CalendarViewMode;
   reducedMotion: ReducedMotionPreference;
   showTemplateSchedule: boolean;
+  wallpaperEnabled: boolean;
+  wallpaperUrl: string | null;
+  wallpaperOpacity: number;
 }
 
 export interface TrackerDayDoc {

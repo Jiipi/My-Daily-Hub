@@ -2,6 +2,11 @@ import { Hono } from 'hono';
 import * as v from 'valibot';
 import type { Env } from '../env';
 import type { HubPreparedStatement } from '../db/sqlite-adapter';
+import {
+  deleteStoredMedia,
+  MAX_WALLPAPER_IMAGE_BYTES,
+  storeWallpaperImage
+} from '../storage/media-store';
 import { addDaysVn, getVnDateParts } from '../../shared/date-vn';
 import {
   expandPlannerEventInRange,
@@ -49,7 +54,10 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   timeFormat: '24h',
   defaultCalendarView: 'week',
   reducedMotion: 'system',
-  showTemplateSchedule: true
+  showTemplateSchedule: true,
+  wallpaperEnabled: false,
+  wallpaperUrl: null,
+  wallpaperOpacity: 0.3
 };
 
 interface PlannerEventRow {
@@ -1302,26 +1310,52 @@ plannerRoutes.put('/habits/:id/logs/:date', async (c) => {
   return c.json({ ok: true, deleted: false, log });
 });
 
-// --- 6. User Preferences ---
-async function loadUserPreferences(db: Env['DB']): Promise<UserPreferences> {
+// --- 6. User Preferences & Custom Wallpaper ---
+interface StoredWallpaperMeta {
+  fileId: string;
+  imageUrl: string;
+}
+
+async function loadWallpaperMeta(db: Env['DB']): Promise<StoredWallpaperMeta | null> {
   const row = await db
-    .prepare(`SELECT value_json FROM app_settings_kv WHERE key = 'user_preferences'`)
+    .prepare(`SELECT value_json FROM app_settings_kv WHERE key = 'user_wallpaper_meta'`)
     .first<{ value_json: string }>();
-
-  if (!row) {
-    return { ...DEFAULT_USER_PREFERENCES };
-  }
-
+  if (!row) return null;
   try {
-    const parsed = v.safeParse(UserPreferencesSchema, JSON.parse(row.value_json));
-    if (parsed.success) {
-      return { ...DEFAULT_USER_PREFERENCES, ...parsed.output };
+    const parsed = JSON.parse(row.value_json) as Partial<StoredWallpaperMeta>;
+    if (typeof parsed.fileId === 'string' && typeof parsed.imageUrl === 'string') {
+      return { fileId: parsed.fileId, imageUrl: parsed.imageUrl };
     }
   } catch {
-    // fall back to clean defaults
+    // ignore corrupt meta
+  }
+  return null;
+}
+
+async function loadUserPreferences(db: Env['DB']): Promise<UserPreferences> {
+  const [row, wallpaper] = await Promise.all([
+    db
+      .prepare(`SELECT value_json FROM app_settings_kv WHERE key = 'user_preferences'`)
+      .first<{ value_json: string }>(),
+    loadWallpaperMeta(db)
+  ]);
+
+  let prefs: UserPreferences = { ...DEFAULT_USER_PREFERENCES };
+  if (row) {
+    try {
+      const parsed = v.safeParse(UserPreferencesSchema, JSON.parse(row.value_json));
+      if (parsed.success) {
+        prefs = { ...DEFAULT_USER_PREFERENCES, ...parsed.output };
+      }
+    } catch {
+      // fall back to clean defaults
+    }
   }
 
-  return { ...DEFAULT_USER_PREFERENCES };
+  return {
+    ...prefs,
+    wallpaperUrl: wallpaper?.imageUrl ?? null
+  };
 }
 
 plannerRoutes.get('/preferences', async (c) => {
@@ -1341,14 +1375,103 @@ plannerRoutes.put('/preferences', async (c) => {
 
   const current = await loadUserPreferences(c.env.DB);
   const merged: UserPreferences = { ...current, ...parsed.output };
+  const { wallpaperUrl: _readOnlyUrl, ...persistedPrefs } = merged;
   const nowIso = new Date().toISOString();
 
   await c.env.DB.prepare(
     `INSERT OR REPLACE INTO app_settings_kv (key, value_json, updated_at)
      VALUES ('user_preferences', ?, ?)`
   )
-    .bind(JSON.stringify(merged), nowIso)
+    .bind(JSON.stringify(persistedPrefs), nowIso)
     .run();
 
   return c.json({ ok: true, preferences: merged, updatedAt: nowIso });
+});
+
+plannerRoutes.post('/preferences/wallpaper', async (c) => {
+  const formData = await c.req.formData().catch(() => null);
+  if (!formData) {
+    return c.json({ error: 'INVALID_FORM', message: 'Thiếu dữ liệu ảnh nền.' }, 400);
+  }
+
+  const entry = formData.get('image') ?? formData.get('file');
+  if (!(entry instanceof File)) {
+    return c.json({ error: 'MISSING_IMAGE', message: 'Vui lòng chọn tệp ảnh hợp lệ.' }, 400);
+  }
+
+  if (entry.size === 0 || entry.size > MAX_WALLPAPER_IMAGE_BYTES) {
+    return c.json(
+      { error: 'IMAGE_TOO_LARGE', message: 'Ảnh nền tối đa 2 MB (JPG, PNG hoặc WebP).' },
+      413
+    );
+  }
+
+  const bytes = new Uint8Array(await entry.arrayBuffer());
+  const prevMeta = await loadWallpaperMeta(c.env.DB);
+
+  let stored: StoredWallpaperMeta;
+  try {
+    stored = await storeWallpaperImage(c.env, bytes);
+  } catch (err) {
+    const code = err instanceof Error ? err.message : 'UPLOAD_FAILED';
+    if (code === 'IMAGE_TOO_LARGE') {
+      return c.json(
+        { error: 'IMAGE_TOO_LARGE', message: 'Ảnh nền tối đa 2 MB (JPG, PNG hoặc WebP).' },
+        413
+      );
+    }
+    if (code === 'INVALID_IMAGE_FORMAT') {
+      return c.json(
+        { error: 'INVALID_IMAGE_FORMAT', message: 'Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.' },
+        400
+      );
+    }
+    return c.json({ error: 'UPLOAD_FAILED', message: 'Không thể lưu ảnh nền.' }, 500);
+  }
+
+  const nowIso = new Date().toISOString();
+  const current = await loadUserPreferences(c.env.DB);
+  const { wallpaperUrl: _oldUrl, ...basePrefs } = current;
+  const nextPersisted = { ...basePrefs, wallpaperEnabled: true };
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT OR REPLACE INTO app_settings_kv (key, value_json, updated_at)
+       VALUES ('user_wallpaper_meta', ?, ?)`
+    ).bind(JSON.stringify(stored), nowIso),
+    c.env.DB.prepare(
+      `INSERT OR REPLACE INTO app_settings_kv (key, value_json, updated_at)
+       VALUES ('user_preferences', ?, ?)`
+    ).bind(JSON.stringify(nextPersisted), nowIso)
+  ]);
+
+  if (prevMeta && prevMeta.fileId !== stored.fileId) {
+    await deleteStoredMedia(c.env, prevMeta.fileId, prevMeta.imageUrl).catch(() => undefined);
+  }
+
+  const preferences: UserPreferences = { ...nextPersisted, wallpaperUrl: stored.imageUrl };
+  return c.json({ ok: true, preferences, updatedAt: nowIso });
+});
+
+plannerRoutes.delete('/preferences/wallpaper', async (c) => {
+  const prevMeta = await loadWallpaperMeta(c.env.DB);
+  const nowIso = new Date().toISOString();
+  const current = await loadUserPreferences(c.env.DB);
+  const { wallpaperUrl: _oldUrl, ...basePrefs } = current;
+  const nextPersisted = { ...basePrefs, wallpaperEnabled: false };
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM app_settings_kv WHERE key = 'user_wallpaper_meta'`),
+    c.env.DB.prepare(
+      `INSERT OR REPLACE INTO app_settings_kv (key, value_json, updated_at)
+       VALUES ('user_preferences', ?, ?)`
+    ).bind(JSON.stringify(nextPersisted), nowIso)
+  ]);
+
+  if (prevMeta) {
+    await deleteStoredMedia(c.env, prevMeta.fileId, prevMeta.imageUrl).catch(() => undefined);
+  }
+
+  const preferences: UserPreferences = { ...nextPersisted, wallpaperUrl: null };
+  return c.json({ ok: true, preferences, updatedAt: nowIso });
 });

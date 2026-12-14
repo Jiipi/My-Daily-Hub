@@ -7,12 +7,11 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Sparkles,
   Trash2
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -68,7 +67,6 @@ export function MitBlock({
   const [linkedTaskId, setLinkedTaskId] = useState<string>(AUTO_CREATE_TASK_OPTION);
   const [projectId, setProjectId] = useState<string>('');
 
-  // Reset form khi đổi ngày xem để không ghi đè nhầm bản nháp ngày cũ sang ngày mới
   useEffect(() => {
     setEditingSlot(null);
     setOpenMenuSlot(null);
@@ -81,7 +79,6 @@ export function MitBlock({
   for (const m of mits) bySlot.set(m.slot, m);
 
   const doneCount = mits.filter((m) => m.status === 'done').length;
-
   const locked = loading || isError;
 
   const startEdit = (slot: 1 | 2 | 3) => {
@@ -151,30 +148,17 @@ export function MitBlock({
   return (
     <Card className="min-w-0">
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2 flex-wrap">
-            <span>Việc trọng tâm (MIT)</span>
-            {!isToday && dateVn && (
-              <Badge variant="outline" className="font-mono text-[10px]">
-                Ngày {formatDdMmVn(dateVn)}
-              </Badge>
-            )}
-          </CardTitle>
-          <CardDescription>
-            {loading
-              ? 'Đang tải danh sách việc trọng tâm…'
-              : isError
-                ? 'Kết nối bản tin bị gián đoạn'
-                : mits.length === 0
-                  ? isToday
-                    ? 'Chốt 1–3 việc tạo tác động thật hôm nay (tự đồng bộ sang Việc & Lịch)'
-                    : `Chưa có việc trọng tâm nào ngày ${dateVn ? formatDdMmVn(dateVn) : ''}`
-                  : `Hoàn thành ${doneCount}/${mits.length} việc trọng tâm · Giới hạn dự án ${activeProjects.length}/3`}
-          </CardDescription>
-        </div>
+        <CardTitle className="flex items-center gap-2 flex-wrap min-w-0">
+          <span>Việc trọng tâm (MIT)</span>
+          {!isToday && dateVn && (
+            <Badge variant="outline" className="font-mono text-[10px]">
+              {formatDdMmVn(dateVn)}
+            </Badge>
+          )}
+        </CardTitle>
         <Badge
           variant={doneCount === mits.length && mits.length > 0 ? 'default' : 'outline'}
-          className="font-mono"
+          className="font-mono shrink-0"
         >
           {doneCount}/{mits.length || 3}
         </Badge>
@@ -191,7 +175,7 @@ export function MitBlock({
           <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/30 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2 text-xs text-status-danger-fg">
               <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>Không tải được danh sách việc trọng tâm. Tạm khoá chỉnh sửa để tránh ghi đè dữ liệu cũ.</span>
+              <span>Không tải được MIT. Tạm khoá chỉnh sửa để tránh ghi đè.</span>
             </div>
             {onRetry && (
               <Button type="button" size="sm" variant="outline" onClick={onRetry} className="shrink-0 bg-surface">
@@ -202,229 +186,228 @@ export function MitBlock({
           </div>
         ) : (
           <>
-        {/* Kế thừa tự động từ ô "Sáng mai làm gì đầu tiên" (r3) tối qua */}
-        {showYesterdayPrompt && (
-          <div className="rounded-lg border border-accent/35 bg-accent-soft/40 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-[11px] font-semibold text-accent-soft-fg flex items-center gap-1">
-                <Sparkles className="size-3 shrink-0" aria-hidden="true" />
-                <span>Tối qua bạn đã dặn sáng nay làm đầu tiên:</span>
-              </p>
-              <p className="text-xs font-medium text-ink break-words">{yesterdayNextStep}</p>
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              disabled={upsertMit.isPending}
-              onClick={handleUseYesterdayPlan}
-              className="shrink-0 self-start sm:self-center"
-            >
-              <ArrowUpRight className="size-3" aria-hidden="true" />
-              <span>Chốt làm MIT #1</span>
-            </Button>
-          </div>
-        )}
-
-        {([1, 2, 3] as const).map((slot) => {
-          const mit = bySlot.get(slot);
-          if (editingSlot === slot) {
-            return (
-              <form
-                key={slot}
-                onSubmit={handleSave}
-                className="rounded-lg border border-accent/45 bg-surface-2/60 p-3 space-y-2.5"
-              >
-                <div className="space-y-1">
-                  <Label htmlFor={`mit-title-${slot}`} className="text-xs">
-                    MIT #{slot}
-                  </Label>
-                  <Input
-                    id={`mit-title-${slot}`}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Việc trọng tâm hôm nay..."
-                    autoFocus
-                  />
+            {showYesterdayPrompt && (
+              <div className="rounded-lg border border-accent/35 bg-accent-soft/40 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[11px] font-medium text-accent-soft-fg">Tối qua ghi cho sáng nay:</p>
+                  <p className="text-xs font-medium text-ink break-words">{yesterdayNextStep}</p>
                 </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  disabled={upsertMit.isPending}
+                  onClick={handleUseYesterdayPlan}
+                  className="shrink-0 self-start sm:self-center"
+                >
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                  <span>Chốt MIT #1</span>
+                </Button>
+              </div>
+            )}
 
-                {roadmapSuggestions.length > 0 && !title.trim() && (
-                  <div className="space-y-1">
-                    <span className="text-[11px] text-ink-muted">
-                      Hoặc chọn nhanh từ Việc Lộ trình tuần này:
-                    </span>
-                    <div className="flex flex-wrap gap-1">
-                      {roadmapSuggestions.slice(0, 4).map((sug) => (
-                        <button
-                          key={sug.id}
-                          type="button"
-                          onClick={() => setTitle(`[${sug.tag}] ${sug.text}`.slice(0, 160))}
-                          className="rounded border border-border bg-surface hover:bg-accent-soft hover:border-accent/40 px-2 py-1 text-[11px] text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
-                        >
-                          <span className="font-mono text-accent mr-1">{sug.tag}</span>
-                          {sug.text.length > 48 ? `${sug.text.slice(0, 48)}…` : sug.text}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label htmlFor={`mit-task-${slot}`} className="text-xs text-ink-muted">
-                      Liên kết với việc có sẵn (tùy chọn)
-                    </Label>
-                    <select
-                      id={`mit-task-${slot}`}
-                      value={linkedTaskId}
-                      onChange={(e) => handleSelectTask(e.target.value)}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                    >
-                      <option value={AUTO_CREATE_TASK_OPTION}>Tự tạo &amp; đồng bộ Việc mới</option>
-                      <option value="">Không liên kết / Gỡ liên kết Việc</option>
-                      {tasks
-                        .filter((t) => t.status !== 'archived')
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.title}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor={`mit-proj-${slot}`} className="text-xs text-ink-muted">
-                      Dự án WIP (tùy chọn)
-                    </Label>
-                    <select
-                      id={`mit-proj-${slot}`}
-                      value={projectId}
-                      onChange={(e) => setProjectId(e.target.value)}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                    >
-                      <option value="">Không gắn dự án</option>
-                      {activeProjects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div className="flex items-center justify-end gap-2">
-                  <Button type="button" size="xs" variant="ghost" onClick={() => setEditingSlot(null)}>
-                    Huỷ
-                  </Button>
-                  <Button type="submit" size="xs" disabled={upsertMit.isPending || !title.trim()}>
-                    Lưu MIT #{slot}
-                  </Button>
-                </div>
-              </form>
-            );
-          }
-
-          if (!mit) {
-            return (
-              <button
-                key={slot}
-                type="button"
-                onClick={() => startEdit(slot)}
-                className="w-full min-h-11 sm:min-h-9 rounded-lg border border-dashed border-border hover:border-accent/60 hover:bg-surface-2/50 px-3 py-2 text-left text-xs text-ink-muted flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Plus className="size-3.5" />
-                <span>Chọn việc trọng tâm MIT #{slot}…</span>
-              </button>
-            );
-          }
-
-          const isDone = mit.status === 'done';
-          return (
-            <div
-              key={mit.id}
-              data-testid={`mit-slot-${slot}`}
-              className={cn(
-                'rounded-lg border border-border bg-bg px-3 py-2 flex items-start gap-2 transition-colors',
-                isDone && 'bg-surface-2/50'
-              )}
-            >
-              <label className="flex items-start gap-2.5 flex-1 min-w-0 cursor-pointer py-0.5 min-h-10 sm:min-h-8">
-                <Checkbox
-                  className="mt-0.5"
-                  aria-label={`Đánh dấu MIT #${slot}: ${mit.title}`}
-                  checked={isDone}
-                  onCheckedChange={(v) =>
-                    toggleMit.mutate({ id: mit.id, status: v ? 'done' : 'todo' })
-                  }
-                />
-                <span className="flex-1 min-w-0 text-left">
-                  <span
-                    className={cn(
-                      'text-sm font-medium block line-clamp-2 break-words leading-snug transition-colors',
-                      isDone ? 'line-through text-ink-muted' : 'text-ink'
-                    )}
+            {([1, 2, 3] as const).map((slot) => {
+              const mit = bySlot.get(slot);
+              if (editingSlot === slot) {
+                return (
+                  <form
+                    key={slot}
+                    onSubmit={handleSave}
+                    className="rounded-lg border border-accent/45 bg-surface-2/60 p-3 space-y-2.5"
                   >
-                    {mit.title}
-                  </span>
-                  {!compact && (mit.projectTitle || mit.taskId) && (
-                    <span className="inline-flex items-center gap-1.5 flex-wrap text-[11px] text-ink-muted mt-1">
-                      {mit.projectTitle && <span>{mit.projectTitle}</span>}
-                      {mit.taskId && (
-                        <span className="inline-flex items-center gap-0.5 text-accent">
-                          <Link2 className="size-3" />
-                          Đồng bộ Việc &amp; Lịch
+                    <div className="space-y-1">
+                      <Label htmlFor={`mit-title-${slot}`} className="text-xs">
+                        MIT #{slot}
+                      </Label>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          id={`mit-title-${slot}`}
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                          placeholder="Gõ việc trọng tâm rồi nhấn Enter…"
+                          autoFocus
+                          className="h-9 bg-surface"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={upsertMit.isPending || !title.trim()}
+                          className="h-9 shrink-0 px-3"
+                        >
+                          Lưu MIT #{slot}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {roadmapSuggestions.length > 0 && !title.trim() && (
+                      <div className="flex flex-wrap gap-1">
+                        {roadmapSuggestions.slice(0, 4).map((sug) => (
+                          <button
+                            key={sug.id}
+                            type="button"
+                            onClick={() => setTitle(`[${sug.tag}] ${sug.text}`.slice(0, 160))}
+                            className="rounded border border-border bg-surface hover:bg-accent-soft hover:border-accent/40 px-2 py-1 text-[11px] text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
+                          >
+                            <span className="font-mono text-accent mr-1">{sug.tag}</span>
+                            {sug.text.length > 48 ? `${sug.text.slice(0, 48)}…` : sug.text}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                      <div className="space-y-1">
+                        <Label htmlFor={`mit-task-${slot}`} className="text-[11px] text-ink-muted">
+                          Liên kết việc (tuỳ chọn)
+                        </Label>
+                        <select
+                          id={`mit-task-${slot}`}
+                          value={linkedTaskId}
+                          onChange={(e) => handleSelectTask(e.target.value)}
+                          className="h-8 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          <option value={AUTO_CREATE_TASK_OPTION}>Tự tạo &amp; đồng bộ Việc mới</option>
+                          <option value="">Không liên kết</option>
+                          {tasks
+                            .filter((t) => t.status !== 'archived')
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.title}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`mit-proj-${slot}`} className="text-[11px] text-ink-muted">
+                          Dự án (tuỳ chọn)
+                        </Label>
+                        <select
+                          id={`mit-proj-${slot}`}
+                          value={projectId}
+                          onChange={(e) => setProjectId(e.target.value)}
+                          className="h-8 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
+                        >
+                          <option value="">Không gắn dự án</option>
+                          {activeProjects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end">
+                      <Button type="button" size="xs" variant="ghost" onClick={() => setEditingSlot(null)}>
+                        Huỷ
+                      </Button>
+                    </div>
+                  </form>
+                );
+              }
+
+              if (!mit) {
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => startEdit(slot)}
+                    className="w-full min-h-11 sm:min-h-9 rounded-lg border border-dashed border-border hover:border-accent/60 hover:bg-surface-2/50 px-3 py-2 text-left text-xs text-ink-muted flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Chọn việc trọng tâm MIT #{slot}…</span>
+                  </button>
+                );
+              }
+
+              const isDone = mit.status === 'done';
+              return (
+                <div
+                  key={mit.id}
+                  data-testid={`mit-slot-${slot}`}
+                  className={cn(
+                    'rounded-lg border border-border bg-bg px-3 py-2 flex items-start gap-2 transition-colors',
+                    isDone && 'bg-surface-2/50'
+                  )}
+                >
+                  <label className="flex items-start gap-2.5 flex-1 min-w-0 cursor-pointer py-0.5 min-h-10 sm:min-h-8">
+                    <Checkbox
+                      className="mt-0.5"
+                      aria-label={`Đánh dấu MIT #${slot}: ${mit.title}`}
+                      checked={isDone}
+                      onCheckedChange={(v) =>
+                        toggleMit.mutate({ id: mit.id, status: v ? 'done' : 'todo' })
+                      }
+                    />
+                    <span className="flex-1 min-w-0 text-left">
+                      <span
+                        className={cn(
+                          'text-sm font-medium block line-clamp-2 break-words leading-snug transition-colors',
+                          isDone ? 'line-through text-ink-muted' : 'text-ink'
+                        )}
+                      >
+                        {mit.title}
+                      </span>
+                      {!compact && (mit.projectTitle || mit.taskId) && (
+                        <span className="inline-flex items-center gap-1.5 flex-wrap text-[11px] text-ink-muted mt-1">
+                          {mit.projectTitle && <span>{mit.projectTitle}</span>}
+                          {mit.taskId && (
+                            <span className="inline-flex items-center gap-0.5 text-accent">
+                              <Link2 className="size-3" />
+                              Đã gắn việc
+                            </span>
+                          )}
                         </span>
                       )}
                     </span>
-                  )}
-                </span>
-              </label>
-              <div className="flex items-center gap-0.5 shrink-0">
-                <span className="font-mono text-[11px] text-ink-muted">#{slot}</span>
-                <Popover
-                  open={openMenuSlot === slot}
-                  onOpenChange={(open) => setOpenMenuSlot(open ? slot : null)}
-                >
-                  <PopoverTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={`Tuỳ chọn MIT #${slot}`}
-                        title="Tuỳ chọn"
-                        className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-1 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </button>
-                    }
-                  />
-                  <PopoverContent className="w-40 p-1.5 space-y-1" align="end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuSlot(null);
-                        startEdit(slot);
-                      }}
-                      aria-label={`Sửa MIT #${slot}`}
-                      className="w-full min-h-10 sm:min-h-8 px-2.5 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left"
+                  </label>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <span className="font-mono text-[11px] text-ink-muted">#{slot}</span>
+                    <Popover
+                      open={openMenuSlot === slot}
+                      onOpenChange={(open) => setOpenMenuSlot(open ? slot : null)}
                     >
-                      <Pencil className="size-3.5 text-ink-muted shrink-0" />
-                      <span>Sửa</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuSlot(null);
-                        deleteMit.mutate(mit.id);
-                      }}
-                      aria-label={`Xoá MIT #${slot}`}
-                      className="w-full min-h-10 sm:min-h-8 px-2.5 rounded-md flex items-center gap-2 text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft cursor-pointer text-left"
-                    >
-                      <Trash2 className="size-3.5 shrink-0" />
-                      <span>Xoá</span>
-                    </button>
-                  </PopoverContent>
-                </Popover>
-              </div>
-            </div>
-          );
-        })}
+                      <PopoverTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={`Tuỳ chọn MIT #${slot}`}
+                            title="Tuỳ chọn"
+                            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-1 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </button>
+                        }
+                      />
+                      <PopoverContent className="w-40 p-1.5 space-y-1" align="end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuSlot(null);
+                            startEdit(slot);
+                          }}
+                          aria-label={`Sửa MIT #${slot}`}
+                          className="w-full min-h-10 sm:min-h-8 px-2.5 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left"
+                        >
+                          <Pencil className="size-3.5 text-ink-muted shrink-0" />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuSlot(null);
+                            deleteMit.mutate(mit.id);
+                          }}
+                          aria-label={`Xoá MIT #${slot}`}
+                          className="w-full min-h-10 sm:min-h-8 px-2.5 rounded-md flex items-center gap-2 text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft cursor-pointer text-left"
+                        >
+                          <Trash2 className="size-3.5 shrink-0" />
+                          <span>Xoá</span>
+                        </button>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                </div>
+              );
+            })}
           </>
         )}
       </CardContent>

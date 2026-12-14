@@ -32,13 +32,13 @@ export function useSeedContentDemo() {
   return useMutation({
     mutationFn: () => api.seedContentDemo(),
     onSuccess: () => {
-      toast.success('Đã nạp kênh mẫu, tín hiệu nỗi đau khán giả và ý tưởng mẫu.');
+      toast.success('Đã nạp dữ liệu mẫu.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể nạp dữ liệu mẫu Nội dung.');
+        toast.error(err instanceof Error ? err.message : 'Không thể nạp dữ liệu mẫu.');
       }
     }
   });
@@ -55,13 +55,13 @@ export function useGenerateContentBridge() {
       pillarIndex?: 0 | 1 | 2;
     }) => api.generateContentBridge(payload),
     onSuccess: () => {
-      toast.success('Đã sinh 3 góc mở bài 3 giây và dàn ý 3 ý chính.');
+      toast.success('Đã tạo dàn ý.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể sinh dàn ý nội dung.');
+        toast.error(err instanceof Error ? err.message : 'Không thể tạo dàn ý.');
       }
     }
   });
@@ -77,7 +77,7 @@ export function useMarkIdeaCopiedToStudio() {
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái sao chép.');
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái.');
       }
     }
   });
@@ -97,11 +97,7 @@ export function useContentFeedback() {
         reasonTag: payload.reasonTag
       }),
     onSuccess: (_res, vars) => {
-      toast.success(
-        vars.vote === 1
-          ? 'Đã ghi nhận kiểu mở bài hợp giọng điệu của bạn.'
-          : 'Đã ghi nhận để tránh lối mở bài này lần sau.'
-      );
+      toast.success(vars.vote === 1 ? 'Đã lưu phản hồi.' : 'Đã hạ ưu tiên kiểu này.');
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
@@ -118,12 +114,12 @@ export function useAddYoutubeChannel() {
     mutationFn: (payload: { channelId: string; channelTitle: string; nicheTag?: string }) =>
       api.addYoutubeChannel(payload),
     onSuccess: () => {
-      toast.success('Đã thêm kênh YouTube vào radar RSS.');
+      toast.success('Đã thêm kênh RSS.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể thêm kênh YouTube.');
+        toast.error(err instanceof Error ? err.message : 'Không thể thêm kênh.');
       }
     }
   });
@@ -135,12 +131,12 @@ export function useDeleteYoutubeChannel() {
   return useMutation({
     mutationFn: (id: string) => api.deleteYoutubeChannel(id),
     onSuccess: () => {
-      toast.success('Đã xoá kênh khỏi danh sách theo dõi.');
+      toast.success('Đã xoá kênh.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể xoá kênh YouTube.');
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá kênh.');
       }
     }
   });
@@ -152,12 +148,12 @@ export function useSyncYoutubeRss() {
   return useMutation({
     mutationFn: () => api.syncYoutubeRss(),
     onSuccess: (res) => {
-      toast.success(`Đã quét RSS 0 quota (${res.syncedVideos} video mới).`);
+      toast.success(`Đã quét RSS (${res.syncedVideos} video mới).`);
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Không thể đồng bộ YouTube RSS.');
+        toast.error(err instanceof Error ? err.message : 'Không thể quét YouTube RSS.');
       }
     }
   });
@@ -173,12 +169,12 @@ export function useAnalyzeYoutubeVideo() {
       estimatedMinutes?: number;
     }) => api.analyzeYoutubeVideo(payload),
     onSuccess: () => {
-      toast.success('Đã phân tích cấu trúc mở bài và giữ chân khán giả.');
+      toast.success('Đã phân tích video.');
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
-        toast.error(err instanceof Error ? err.message : 'Đường dẫn YouTube chưa hợp lệ.');
+        toast.error(err instanceof Error ? err.message : 'Link YouTube chưa hợp lệ.');
       }
     }
   });

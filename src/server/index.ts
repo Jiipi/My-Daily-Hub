@@ -27,12 +27,13 @@ import {
   ToggleMitSchema,
   UpdateProjectStatusSchema,
   UpdateWardrobeItemSchema,
+  UpdateWeatherLocationSchema,
   UpsertMitSchema,
   WearOutfitSchema,
   WeatherOverrideSchema,
   WeeklyReviewSchema
 } from '../shared/schemas';
-import { getCityConfig, normalizeCity } from '../shared/city';
+import { resolveEffectiveLocation } from '../shared/city';
 import { addDaysVn, getVnDateParts } from '../shared/date-vn';
 import { extractCanonicalYoutubeChannelId } from '../shared/url-safety';
 import {
@@ -42,8 +43,18 @@ import {
   runMorningCronPipeline,
   runNightlyMaintenanceJob
 } from './domain/briefing-service';
-import { fetchDaNangWeather, setWeatherOverridePreset } from './domain/danang-weather';
-import { classifyDaNangClimate, DANANG_STARTER_CLOSET, renderStarterSvgGarment } from './domain/danang-outfit';
+import {
+  fetchDaNangWeather,
+  reverseGeocodeVietnamLocation,
+  searchVietnamLocations,
+  setWeatherOverridePreset
+} from './domain/danang-weather';
+import {
+  classifyDaNangClimate,
+  DANANG_STARTER_CLOSET,
+  renderStarterSvgGarment,
+  STARTER_SVG_VERSION
+} from './domain/danang-outfit';
 import {
   createCoolingItem,
   createMaintenanceAsset,
@@ -81,7 +92,7 @@ import { savedMovieRoutes } from './routes/saved-movies';
 import { genshinRoutes } from './routes/genshin';
 import { googleDriveRoutes } from './routes/google-drive';
 import { streamKitRoutes } from './routes/stream-kit';
-import type { DaNangClimateMode, WardrobeCategory } from '../shared/types';
+import type { DaNangClimateMode, ProfileDna, WardrobeCategory } from '../shared/types';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 const PUBLIC_WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -122,23 +133,23 @@ app.get('/api/health', (c) => c.json({ ok: true, service: 'my-daily-hub' }));
 app.get('/api/weather/public', async (c) => {
   const { dateVn, month } = getVnDateParts();
   const dna = await loadProfileDna(c.env.DB);
-  const activeCity = normalizeCity(dna.climatePrefs.city);
-  const cityCfg = getCityConfig(activeCity);
+  const loc = resolveEffectiveLocation(dna.climatePrefs);
   const now = Date.now();
   if (
     publicWeatherCache &&
     publicWeatherCache.expiresAt > now &&
     publicWeatherCache.data.dateVn === dateVn &&
-    (publicWeatherCache.data as { city?: string }).city === activeCity
+    (publicWeatherCache.data as { locationKey?: string }).locationKey === loc.locationKey
   ) {
     return c.json(publicWeatherCache.data);
   }
-  const weather = await fetchDaNangWeather('live', activeCity);
-  const climate = classifyDaNangClimate(weather, month, activeCity);
+  const weather = await fetchDaNangWeather('live', loc);
+  const climate = classifyDaNangClimate(weather, month, loc);
   const data = {
     dateVn,
-    city: activeCity,
-    cityName: cityCfg.name,
+    city: loc.city,
+    cityName: loc.name,
+    locationKey: loc.locationKey,
     climateMode: climate.mode,
     climateLabel: climate.label,
     summary: climate.summary,
@@ -786,7 +797,7 @@ app.post('/api/wardrobe/seed-demo', async (c) => {
   for (const seed of DANANG_STARTER_CLOSET) {
     const svgText = renderStarterSvgGarment(seed);
     const svgBytes = enc.encode(svgText);
-    const fileId = `file-${seed.id}`;
+    const fileId = `file-${STARTER_SVG_VERSION}-${seed.id}`;
 
     await c.env.DB.batch([
       c.env.DB.prepare(
@@ -812,7 +823,12 @@ app.post('/api/wardrobe/seed-demo', async (c) => {
         seed.formality,
         JSON.stringify(seed.climateModes),
         nowIso
-      )
+      ),
+      c.env.DB.prepare(
+        `UPDATE wardrobe_items
+         SET image_url = ?, image_file_id = ?
+         WHERE id = ? AND image_file_id LIKE 'file-%seed-%'`
+      ).bind(`/api/media/${fileId}`, fileId, seed.id)
     ]);
   }
 
@@ -1125,6 +1141,55 @@ app.delete('/api/wardrobe/wear/:id', async (c) => {
   ]);
 
   return c.json({ ok: true, revertedCount: itemIds.length });
+});
+
+app.post('/api/wardrobe/items/:id/image', async (c) => {
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(
+    `SELECT id, image_url, image_file_id FROM wardrobe_items WHERE id = ?`
+  )
+    .bind(id)
+    .first<{ id: string; image_url: string; image_file_id: string }>();
+
+  if (!existing) {
+    return c.json({ error: 'NOT_FOUND', message: 'Không tìm thấy món đồ này.' }, 404);
+  }
+
+  const form = await c.req.formData().catch(() => null);
+  const imageEntry = form?.get('image');
+  if (!(imageEntry instanceof File)) {
+    return c.json({ error: 'MISSING_IMAGE', message: 'Hãy chọn hoặc chụp một bức ảnh.' }, 400);
+  }
+
+  const bytes = new Uint8Array(await imageEntry.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_WARDROBE_IMAGE_BYTES) {
+    return c.json(
+      { error: 'PAYLOAD_TOO_LARGE', message: 'Ảnh món đồ tối đa 250KB.' },
+      413
+    );
+  }
+
+  const bgRemoved = String(form?.get('bgRemoved') ?? '0') === '1' ? 1 : 0;
+  let stored: { fileId: string; imageUrl: string };
+  try {
+    stored = await storeWardrobeImage(c.env, bytes);
+  } catch {
+    return c.json({ error: 'INVALID_IMAGE', message: 'Định dạng ảnh chưa hợp lệ.' }, 400);
+  }
+
+  if (existing.image_file_id && !existing.image_file_id.includes('seed-')) {
+    await deleteStoredMedia(c.env, existing.image_file_id, existing.image_url);
+  }
+
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE wardrobe_items SET image_url = ?, image_file_id = ?, bg_removed = ? WHERE id = ?`
+    ).bind(stored.imageUrl, stored.fileId, bgRemoved, id),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+
+  return c.json({ ok: true, imageUrl: stored.imageUrl, imageFileId: stored.fileId });
 });
 
 app.patch('/api/wardrobe/items/:id', async (c) => {
@@ -1590,6 +1655,70 @@ app.post('/api/reviews/weekly', async (c) => {
   ]);
 
   return c.json({ ok: true, weekVn: targetWeekVn });
+});
+
+app.get('/api/location/search', async (c) => {
+  const q = (c.req.query('q') ?? '').trim();
+  const results = await searchVietnamLocations(q.slice(0, 80));
+  return c.json({ results });
+});
+
+app.get('/api/location/reverse', async (c) => {
+  const lat = Number(c.req.query('lat'));
+  const lon = Number(c.req.query('lon'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return c.json({ error: 'INVALID_COORDS', message: 'Toạ độ định vị chưa hợp lệ.' }, 400);
+  }
+  const location = await reverseGeocodeVietnamLocation(lat, lon);
+  return c.json({ location });
+});
+
+app.put('/api/location', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpdateWeatherLocationSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_LOCATION', message: 'Khu vực thời tiết chưa hợp lệ.' }, 400);
+  }
+
+  const dna = await loadProfileDna(c.env.DB);
+  const out = parsed.output;
+  const resolved = resolveEffectiveLocation({
+    city: out.city ?? dna.climatePrefs.city,
+    locationName: out.locationName,
+    latitude: out.latitude,
+    longitude: out.longitude,
+    locationSource: out.locationSource
+  });
+
+  const nextClimatePrefs: ProfileDna['climatePrefs'] = {
+    ...dna.climatePrefs,
+    city: out.city ?? resolved.city,
+    locationName: resolved.name,
+    latitude: resolved.latitude,
+    longitude: resolved.longitude,
+    locationSource: resolved.source
+  };
+
+  const nowIso = new Date().toISOString();
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE profile_dna SET climate_prefs_json = ?, updated_at = ? WHERE id = 1`
+    ).bind(JSON.stringify(nextClimatePrefs), nowIso),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+  publicWeatherCache = null;
+
+  return c.json({
+    ok: true,
+    location: {
+      name: resolved.name,
+      latitude: resolved.latitude,
+      longitude: resolved.longitude,
+      source: resolved.source,
+      city: resolved.city
+    }
+  });
 });
 
 app.get('/api/profile-dna', async (c) => {

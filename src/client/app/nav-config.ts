@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CheckSquare,
   Clapperboard,
+  Compass,
   Flame,
   HardDrive,
   Palette,
@@ -11,14 +12,13 @@ import {
   Radio,
   Settings,
   Shirt,
-  Sparkles,
   Sun,
   Target,
   Video,
   type LucideIcon
 } from 'lucide-react';
 
-export type NavGroupId = 'core' | 'roadmap' | 'life' | 'system';
+export type NavGroupId = 'core' | 'roadmap' | 'life' | 'vault' | 'system';
 
 export interface NavItemConfig {
   id: string;
@@ -34,8 +34,9 @@ export interface NavItemConfig {
 
 export const NAV_GROUPS: Array<{ id: NavGroupId; label: string }> = [
   { id: 'core', label: 'Hằng ngày' },
-  { id: 'roadmap', label: 'Lộ trình 90 ngày' },
+  { id: 'roadmap', label: 'Lộ trình' },
   { id: 'life', label: 'Đời sống' },
+  { id: 'vault', label: 'Kho & Tiện ích' },
   { id: 'system', label: 'Hệ thống' }
 ];
 
@@ -48,7 +49,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'core',
     icon: Sun,
     shortcut: '1',
-    description: 'Bản tin sáng, dòng thời gian hôm nay, MITs và tick trong ngày'
+    description: 'Lịch hôm nay, MIT, thời tiết, tick ngày'
   },
   {
     id: 'calendar',
@@ -58,7 +59,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'core',
     icon: CalendarDays,
     shortcut: '2',
-    description: 'Xem Tháng, Tuần, Ngày, Lịch trình cùng sự kiện và khung ngày mẫu'
+    description: 'Tháng, tuần, ngày, lịch trình'
   },
   {
     id: 'tasks',
@@ -68,7 +69,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'core',
     icon: CheckSquare,
     shortcut: '3',
-    description: 'Hộp thư, 1–3 MITs hôm nay, việc sắp tới và rào chắn WIP 3 dự án'
+    description: 'Hộp thư, MIT, việc sắp tới, dự án'
   },
   {
     id: 'habits',
@@ -78,7 +79,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'core',
     icon: Flame,
     shortcut: '4',
-    description: 'Mục tiêu tuần, chuỗi ngày, lưới 13 tuần và thói quen cá nhân'
+    description: 'Chỉ số tuần, chuỗi ngày, thói quen'
   },
   {
     id: 'goals',
@@ -87,7 +88,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/goals',
     group: 'roadmap',
     icon: Target,
-    description: 'Bản đồ nhiệt 90 ngày, 3 giai đoạn và tiến độ quỹ tiết kiệm'
+    description: 'Bản đồ 90 ngày, giai đoạn, quỹ tiết kiệm'
   },
   {
     id: 'cv',
@@ -96,7 +97,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/cv',
     group: 'roadmap',
     icon: Briefcase,
-    description: 'Nhật ký ứng tuyển và tỷ lệ phản hồi theo từng hướng IT'
+    description: 'Ứng tuyển IT và tỷ lệ phản hồi'
   },
   {
     id: 'wardrobe',
@@ -105,61 +106,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/wardrobe',
     group: 'life',
     icon: Shirt,
-    description: 'Tủ đồ theo thời tiết, khoá giặt 3 ngày và tách nền tự động'
-  },
-  {
-    id: 'content',
-    label: 'Nội dung',
-    shortLabel: 'Nội dung',
-    path: '/content',
-    group: 'life',
-    icon: Video,
-    description: 'Xưởng ý tưởng YouTube và cầu nối Đời sống → Nội dung'
-  },
-  {
-    id: 'stream',
-    label: 'Stream',
-    shortLabel: 'Stream',
-    path: '/stream',
-    group: 'life',
-    icon: Radio,
-    description: 'Trạm setup OBS nhanh ở tiệm net, lọc ồn mic và kho backup OBS cá nhân'
-  },
-  {
-    id: 'movies',
-    label: 'Phim',
-    shortLabel: 'Phim',
-    path: '/movies',
-    group: 'life',
-    icon: Clapperboard,
-    description: 'Tủ lưu poster phim theo quốc gia và đài truyền hình phát sóng'
-  },
-  {
-    id: 'genshin',
-    label: 'Genshin',
-    shortLabel: 'Genshin',
-    path: '/genshin',
-    group: 'life',
-    icon: Sparkles,
-    description: 'Theo dõi Nhựa nguyên chất theo thời gian thực, Ủy thác và Nhân vật qua HoYoLAB'
-  },
-  {
-    id: 'drive',
-    label: 'Drive',
-    shortLabel: 'Drive',
-    path: '/drive',
-    group: 'life',
-    icon: HardDrive,
-    description: 'Quản lý dung lượng GB, cây thư mục và tệp nặng trên nhiều tài khoản Google Drive'
-  },
-  {
-    id: 'saved',
-    label: 'Đã lưu',
-    shortLabel: 'Đã lưu',
-    path: '/saved',
-    group: 'life',
-    icon: Bookmark,
-    description: 'Nhạc, video và bài hay từ YouTube, Facebook, TikTok: ảnh bìa, mở đúng bài'
+    description: 'Quần áo, đồ giặt, phối đồ'
   },
   {
     id: 'wealth',
@@ -168,7 +115,61 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/wealth',
     group: 'life',
     icon: PiggyBank,
-    description: 'Kho làm nguội 48h–60d, bảo dưỡng thiết bị và radar đáy giá game'
+    description: 'Chờ mua, giá Steam, bảo dưỡng'
+  },
+  {
+    id: 'content',
+    label: 'Nội dung',
+    shortLabel: 'Nội dung',
+    path: '/content',
+    group: 'life',
+    icon: Video,
+    description: 'Dàn ý video, YouTube, kết quả 48h'
+  },
+  {
+    id: 'movies',
+    label: 'Phim',
+    shortLabel: 'Phim',
+    path: '/movies',
+    group: 'vault',
+    icon: Clapperboard,
+    description: 'Tủ poster phim, chọn nhanh tối nay'
+  },
+  {
+    id: 'saved',
+    label: 'Đã lưu',
+    shortLabel: 'Đã lưu',
+    path: '/saved',
+    group: 'vault',
+    icon: Bookmark,
+    description: 'Link YouTube, Facebook, TikTok'
+  },
+  {
+    id: 'drive',
+    label: 'Drive',
+    shortLabel: 'Drive',
+    path: '/drive',
+    group: 'vault',
+    icon: HardDrive,
+    description: 'Dung lượng, thư mục, tệp nặng Google Drive'
+  },
+  {
+    id: 'stream',
+    label: 'Stream',
+    shortLabel: 'Stream',
+    path: '/stream',
+    group: 'vault',
+    icon: Radio,
+    description: 'OBS tiệm net, lọc mic, backup OBS'
+  },
+  {
+    id: 'genshin',
+    label: 'Genshin',
+    shortLabel: 'Genshin',
+    path: '/genshin',
+    group: 'vault',
+    icon: Compass,
+    description: 'Nhựa nguyên chất, ủy thác, nhân vật HoYoLAB'
   },
   {
     id: 'settings',
@@ -177,7 +178,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/settings',
     group: 'system',
     icon: Settings,
-    description: 'Giao diện, ngày Grab, Hồ sơ DNA, nhập/xuất dữ liệu và PIN'
+    description: 'Giao diện, lịch Grab, ngữ cảnh, sao lưu'
   },
   {
     id: 'styleguide',
@@ -186,7 +187,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     path: '/styleguide',
     group: 'system',
     icon: Palette,
-    description: 'Hệ thống thiết kế Nhịp và trạng thái giao diện',
+    description: 'Hệ thống thiết kế Nhịp',
     hiddenInNav: true
   }
 ];
