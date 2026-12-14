@@ -38,6 +38,12 @@ const StreamPage = lazy(() =>
 const MoviesPage = lazy(() =>
   import('@/features/movies/MoviesPage').then((m) => ({ default: m.MoviesPage }))
 );
+const GenshinPage = lazy(() =>
+  import('@/features/genshin/GenshinPage').then((m) => ({ default: m.GenshinPage }))
+);
+const GoogleDrivePage = lazy(() =>
+  import('@/features/gdrive/GoogleDrivePage').then((m) => ({ default: m.GoogleDrivePage }))
+);
 const SavedLinksPage = lazy(() =>
   import('@/features/saved/SavedLinksPage').then((m) => ({ default: m.SavedLinksPage }))
 );
@@ -138,6 +144,8 @@ export function NhipApp() {
             <Route path="/content" element={<ContentPage />} />
             <Route path="/stream" element={<StreamPage />} />
             <Route path="/movies" element={<MoviesPage />} />
+            <Route path="/genshin" element={<GenshinPage />} />
+            <Route path="/drive" element={<GoogleDrivePage />} />
             <Route path="/saved" element={<SavedLinksPage />} />
             <Route path="/wealth" element={<WealthPage />} />
             <Route path="/settings" element={<SettingsPage />} />

@@ -866,3 +866,151 @@ export interface MovieSearchCandidate {
   posterUrl: string | null;
   subtitle: string | null;
 }
+
+// ─── Genshin Impact (HoYoLAB Battle Chronicle: Nhựa, Ủy thác & Nhân vật) ─────
+export type GenshinSyncStatus =
+  | 'ok'
+  | 'cookie_expired'
+  | 'verification_required'
+  | 'private_chronicle'
+  | 'error';
+
+export type GenshinElement =
+  | 'Pyro'
+  | 'Hydro'
+  | 'Anemo'
+  | 'Electro'
+  | 'Dendro'
+  | 'Cryo'
+  | 'Geo'
+  | 'Other';
+
+export interface GenshinExpeditionItem {
+  avatarSideIcon: string | null;
+  status: 'Ongoing' | 'Finished';
+  remainedSec: number;
+  finishAt: string | null;
+}
+
+export interface GenshinDailyNoteSnapshot {
+  currentResin: number;
+  maxResin: number;
+  resinRecoverySec: number;
+  resinFullAt: string | null;
+  finishedTasks: number;
+  totalTasks: number;
+  isExtraTaskRewardReceived: boolean;
+  currentHomeCoin: number;
+  maxHomeCoin: number;
+  homeCoinRecoverySec: number;
+  homeCoinFullAt: string | null;
+  remainResinDiscountNum: number;
+  resinDiscountNumLimit: number;
+  currentExpeditionNum: number;
+  maxExpeditionNum: number;
+  expeditions: GenshinExpeditionItem[];
+  transformer: {
+    obtained: boolean;
+    ready: boolean;
+    recoveryLabel: string;
+  };
+  fetchedAt: string;
+}
+
+export interface GenshinOverviewStats {
+  activeDays: number;
+  achievements: number;
+  avatarsCount: number;
+  spiralAbyss: string;
+  theaterProgress: string | null;
+  luxuriousChests: number;
+  preciousChests: number;
+}
+
+export interface GenshinCharacterWeapon {
+  name: string;
+  rarity: number;
+  level: number;
+  refinement: number;
+  icon: string | null;
+}
+
+export interface GenshinCharacterItem {
+  id: number;
+  name: string;
+  element: GenshinElement;
+  rarity: number;
+  level: number;
+  fetter: number;
+  constellation: number;
+  icon: string | null;
+  weapon: GenshinCharacterWeapon | null;
+}
+
+export interface GenshinAccountView {
+  id: string;
+  label: string;
+  gameUid: string;
+  region: string;
+  regionName: string;
+  nickname: string;
+  level: number;
+  cookieHint: string;
+  dailyNote: GenshinDailyNoteSnapshot | null;
+  stats: GenshinOverviewStats | null;
+  characters: GenshinCharacterItem[];
+  syncStatus: GenshinSyncStatus;
+  syncMessage: string | null;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ─── Quản lý nhiều tài khoản Google Drive (OAuth2 drive.metadata.readonly) ───
+export type GDriveSyncStatus = 'ok' | 'token_expired' | 'error';
+
+export interface GDriveOAuthConfigView {
+  configured: boolean;
+  source: 'env' | 'db' | 'none';
+  clientId: string;
+  redirectUri: string;
+}
+
+export interface GDriveAccountView {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  label: string | null;
+  quotaLimitBytes: number | null;
+  quotaUsageBytes: number;
+  quotaDriveBytes: number;
+  quotaTrashBytes: number;
+  quotaOtherBytes: number;
+  syncStatus: GDriveSyncStatus;
+  syncMessage: string | null;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GDriveFileItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  isFolder: boolean;
+  sizeBytes: number;
+  modifiedTime: string | null;
+  webViewLink: string | null;
+  accountId: string;
+  accountEmail: string;
+  accountLabel: string | null;
+}
+
+export interface GDriveBrowseResponse {
+  accountId: string;
+  folderId: string;
+  items: GDriveFileItem[];
+  nextPageToken: string | null;
+}
+

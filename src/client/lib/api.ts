@@ -19,6 +19,11 @@ import type {
   FashionWeeklyDigest,
   FormalityLevel,
   GameWatchItem,
+  GDriveAccountView,
+  GDriveBrowseResponse,
+  GDriveFileItem,
+  GDriveOAuthConfigView,
+  GenshinAccountView,
   GoogleTrendsVnDigest,
   Habit,
   HabitLog,
@@ -1016,5 +1021,111 @@ export const api = {
       {
         method: 'DELETE'
       }
-    )
+    ),
+
+  // --- Genshin Impact (HoYoLAB Battle Chronicle) ---
+  getGenshinAccounts: () =>
+    requestJson<{ accounts: GenshinAccountView[] }>('/api/genshin/accounts'),
+
+  connectGenshinAccount: (payload: {
+    label?: string;
+    cookieRaw?: string;
+    ltuidV2?: string;
+    ltokenV2?: string;
+    ltmidV2?: string;
+    cookieTokenV2?: string;
+    preferredUid?: string;
+  }) =>
+    requestJson<{ ok: true; importedCount: number; accounts: GenshinAccountView[] }>(
+      '/api/genshin/accounts',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+
+  syncGenshinAccount: (id: string, force = false) =>
+    requestJson<{ ok: true; throttled: boolean; account: GenshinAccountView }>(
+      `/api/genshin/accounts/${encodeURIComponent(id)}/sync${force ? '?force=1' : ''}`,
+      { method: 'POST' }
+    ),
+
+  updateGenshinAccount: (
+    id: string,
+    patch: {
+      label?: string;
+      cookieRaw?: string;
+      ltuidV2?: string;
+      ltokenV2?: string;
+      ltmidV2?: string;
+      cookieTokenV2?: string;
+    }
+  ) =>
+    requestJson<{ ok: true; account: GenshinAccountView }>(
+      `/api/genshin/accounts/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch)
+      }
+    ),
+
+  deleteGenshinAccount: (id: string) =>
+    requestJson<{ ok: true }>(`/api/genshin/accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  // --- Google Drive đa tài khoản (OAuth2 drive.metadata.readonly) ---
+  getGDriveOverview: () =>
+    requestJson<{ oauth: GDriveOAuthConfigView; accounts: GDriveAccountView[] }>(
+      '/api/gdrive/overview'
+    ),
+
+  saveGDriveOAuthConfig: (payload: { clientId: string; clientSecret?: string }) =>
+    requestJson<{ ok: true; oauth: GDriveOAuthConfigView }>('/api/gdrive/oauth/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+
+  startGDriveOAuth: () =>
+    requestJson<{ ok: true; authUrl: string }>('/api/gdrive/oauth/start', {
+      method: 'POST'
+    }),
+
+  syncAllGDriveAccounts: () =>
+    requestJson<{ ok: true; accounts: GDriveAccountView[] }>('/api/gdrive/accounts/sync-all', {
+      method: 'POST'
+    }),
+
+  syncGDriveAccount: (id: string) =>
+    requestJson<{ ok: true; account: GDriveAccountView }>(
+      `/api/gdrive/accounts/${encodeURIComponent(id)}/sync`,
+      { method: 'POST' }
+    ),
+
+  browseGDriveFolder: (accountId: string, folderId = 'root', pageToken?: string | null) => {
+    const q = new URLSearchParams({ folderId });
+    if (pageToken) q.set('pageToken', pageToken);
+    return requestJson<GDriveBrowseResponse>(
+      `/api/gdrive/accounts/${encodeURIComponent(accountId)}/files?${q.toString()}`
+    );
+  },
+
+  getGDriveHeavyFiles: (mode: 'heavy' | 'trash', accountId = 'all') =>
+    requestJson<{ mode: 'heavy' | 'trash'; items: GDriveFileItem[] }>(
+      `/api/gdrive/heavy-files?mode=${encodeURIComponent(mode)}&accountId=${encodeURIComponent(accountId)}`
+    ),
+
+  updateGDriveAccountLabel: (id: string, label: string | null) =>
+    requestJson<{ ok: true; account: GDriveAccountView }>(
+      `/api/gdrive/accounts/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ label })
+      }
+    ),
+
+  deleteGDriveAccount: (id: string) =>
+    requestJson<{ ok: true }>(`/api/gdrive/accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    })
 };

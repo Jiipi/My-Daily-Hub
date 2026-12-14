@@ -15,6 +15,8 @@ export interface Env {
   FASHION_RSS_URLS?: string;
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
 }
 
 export function isLoopbackRequest(requestUrl: string): boolean {

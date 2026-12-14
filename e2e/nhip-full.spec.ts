@@ -812,10 +812,240 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expectNoSeriousA11yIssues(page, 'movies-375');
   });
 
-  test('6. All 14 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
+  test('5e. Genshin Impact (Nhựa thời gian thực, Nhân vật) & Google Drive đa tài khoản (GB, thư mục, tệp nặng)', async ({
     page
   }) => {
-    test.setTimeout(270_000);
+    test.setTimeout(90_000);
+    await loginWithDevPin(page);
+
+    // 1. Kiểm tra trang Genshin Impact (trạng thái trống + mô phỏng kết nối HoYoLAB để kiểm tra giao diện đầy đủ)
+    const futureFullAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    await page.route('**/api/genshin/accounts', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          accounts: [
+            {
+              id: 'gi-e2e-1',
+              label: 'Acc Chính Asia',
+              gameUid: '801234567',
+              region: 'os_asia',
+              regionName: 'Asia Server',
+              nickname: 'HungTraveler',
+              level: 60,
+              cookieHint: 'ltuid_v2=801***67',
+              dailyNote: {
+                currentResin: 185,
+                maxResin: 200,
+                resinRecoverySec: 7200,
+                resinFullAt: futureFullAt,
+                finishedTasks: 4,
+                totalTasks: 4,
+                isExtraTaskRewardReceived: true,
+                currentHomeCoin: 1920,
+                maxHomeCoin: 2400,
+                homeCoinRecoverySec: 54000,
+                homeCoinFullAt: futureFullAt,
+                remainResinDiscountNum: 2,
+                resinDiscountNumLimit: 3,
+                currentExpeditionNum: 5,
+                maxExpeditionNum: 5,
+                expeditions: [{ avatarSideIcon: null, status: 'Finished', remainedSec: 0, finishAt: null }],
+                transformer: { obtained: true, ready: true, recoveryLabel: 'Sẵn sàng dùng ngay' },
+                fetchedAt: new Date().toISOString()
+              },
+              stats: {
+                activeDays: 912,
+                achievements: 1140,
+                avatarsCount: 62,
+                spiralAbyss: '12-3',
+                theaterProgress: 'Màn 10',
+                luxuriousChests: 190,
+                preciousChests: 430
+              },
+              characters: [
+                {
+                  id: 10000089,
+                  name: 'Furina',
+                  element: 'Hydro',
+                  rarity: 5,
+                  level: 90,
+                  fetter: 10,
+                  constellation: 2,
+                  icon: null,
+                  weapon: { name: 'Sắc Nước Lộng Lẫy', rarity: 5, level: 90, refinement: 1, icon: null }
+                },
+                {
+                  id: 10000032,
+                  name: 'Bennett',
+                  element: 'Pyro',
+                  rarity: 4,
+                  level: 90,
+                  fetter: 10,
+                  constellation: 6,
+                  icon: null,
+                  weapon: { name: 'Phong Ưng Kiếm', rarity: 5, level: 90, refinement: 1, icon: null }
+                }
+              ],
+              syncStatus: 'ok',
+              syncMessage: null,
+              lastSyncedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            }
+          ]
+        })
+      });
+    });
+
+    await page.goto('/genshin');
+    await expect(page.getByRole('heading', { level: 1, name: 'Genshin Impact' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nhựa Nguyên Chất' })).toBeVisible();
+    await expect(page.getByText('Furina')).toBeVisible();
+    await expect(page.getByText('Bennett')).toBeVisible();
+    await page.screenshot({ path: path.join(FINAL_SHOT_DIR, 'genshin-populated-1440.png'), fullPage: false });
+
+    // Lọc theo nguyên tố Thủy -> chỉ còn Furina
+    await page
+      .getByRole('group', { name: 'Lọc nhân vật theo nguyên tố và độ hiếm' })
+      .getByRole('button', { name: 'Thủy', exact: true })
+      .click();
+    await expect(page.getByText('Furina')).toBeVisible();
+    await expect(page.getByText('Bennett')).toHaveCount(0);
+
+    await expectNoHorizontalOverflow(page, 'genshin-1440');
+    await expectNoSeriousA11yIssues(page, 'genshin-1440');
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expectNoHorizontalOverflow(page, 'genshin-375');
+    await expectNoSeriousA11yIssues(page, 'genshin-375');
+
+    // 2. Kiểm tra trang Google Drive đa tài khoản (GB tổng + 2 acc + duyệt thư mục + Top tệp nặng)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/gdrive/overview', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          oauth: {
+            configured: true,
+            source: 'db',
+            clientId: '123456-e2e.apps.googleusercontent.com',
+            redirectUri: 'http://127.0.0.1:3198/api/gdrive/oauth/callback'
+          },
+          accounts: [
+            {
+              id: 'gd-e2e-1',
+              email: 'hung.main@gmail.com',
+              displayName: 'Hùng Chính',
+              avatarUrl: null,
+              label: 'Acc Chính',
+              quotaLimitBytes: 15 * 1024 ** 3,
+              quotaUsageBytes: 12 * 1024 ** 3,
+              quotaDriveBytes: 10 * 1024 ** 3,
+              quotaTrashBytes: 1 * 1024 ** 3,
+              quotaOtherBytes: 2 * 1024 ** 3,
+              syncStatus: 'ok',
+              syncMessage: null,
+              lastSyncedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            },
+            {
+              id: 'gd-e2e-2',
+              email: 'hung.stream@gmail.com',
+              displayName: 'Hùng Stream',
+              avatarUrl: null,
+              label: 'Acc Lưu Clip Stream',
+              quotaLimitBytes: 15 * 1024 ** 3,
+              quotaUsageBytes: 4 * 1024 ** 3,
+              quotaDriveBytes: 4 * 1024 ** 3,
+              quotaTrashBytes: 0,
+              quotaOtherBytes: 0,
+              syncStatus: 'ok',
+              syncMessage: null,
+              lastSyncedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            }
+          ]
+        })
+      });
+    });
+
+    await page.route('**/api/gdrive/accounts/*/files?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          accountId: 'gd-e2e-1',
+          folderId: 'root',
+          nextPageToken: null,
+          items: [
+            {
+              id: 'fld-1',
+              name: 'VOD Stream 2026',
+              mimeType: 'application/vnd.google-apps.folder',
+              isFolder: true,
+              sizeBytes: 0,
+              modifiedTime: new Date().toISOString(),
+              webViewLink: 'https://drive.google.com/drive/folders/fld-1',
+              accountId: 'gd-e2e-1',
+              accountEmail: 'hung.main@gmail.com',
+              accountLabel: 'Acc Chính'
+            }
+          ]
+        })
+      });
+    });
+
+    await page.route('**/api/gdrive/heavy-files?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          mode: 'heavy',
+          items: [
+            {
+              id: 'f-heavy-1',
+              name: 'stream-raw-4k.mkv',
+              mimeType: 'video/x-matroska',
+              isFolder: false,
+              sizeBytes: 5 * 1024 ** 3,
+              modifiedTime: new Date().toISOString(),
+              webViewLink: 'https://drive.google.com/file/d/f-heavy-1/view',
+              accountId: 'gd-e2e-2',
+              accountEmail: 'hung.stream@gmail.com',
+              accountLabel: 'Acc Lưu Clip Stream'
+            }
+          ]
+        })
+      });
+    });
+
+    await page.goto('/drive');
+    await expect(page.getByRole('heading', { level: 1, name: 'Google Drive' })).toBeVisible();
+    await expect(page.getByText('hung.main@gmail.com')).toBeVisible();
+    await expect(page.getByText('hung.stream@gmail.com')).toBeVisible();
+    await expect(page.getByText('VOD Stream 2026')).toBeVisible();
+    await page.screenshot({ path: path.join(FINAL_SHOT_DIR, 'drive-populated-1440.png'), fullPage: false });
+
+    await page.getByRole('button', { name: 'Top tệp nặng nhất' }).click();
+    await expect(page.getByText('stream-raw-4k.mkv')).toBeVisible();
+
+    await expectNoHorizontalOverflow(page, 'drive-1440');
+    await expectNoSeriousA11yIssues(page, 'drive-1440');
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expectNoHorizontalOverflow(page, 'drive-375');
+    await expectNoSeriousA11yIssues(page, 'drive-375');
+  });
+
+  test('6. All 16 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
+    page
+  }) => {
+    test.setTimeout(320_000);
     await loginWithDevPin(page);
 
     const routes = [
@@ -829,6 +1059,8 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { path: '/content', slug: 'content' },
       { path: '/stream', slug: 'stream' },
       { path: '/movies', slug: 'movies' },
+      { path: '/genshin', slug: 'genshin' },
+      { path: '/drive', slug: 'drive' },
       { path: '/wealth', slug: 'wealth' },
       { path: '/saved', slug: 'saved' },
       { path: '/settings', slug: 'settings' },

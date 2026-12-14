@@ -5,11 +5,13 @@ import {
   CheckSquare,
   Clapperboard,
   Flame,
+  HardDrive,
   Palette,
   PiggyBank,
   Radio,
   Settings,
   Shirt,
+  Sparkles,
   Sun,
   Target,
   Video,
@@ -131,6 +133,24 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'life',
     icon: Clapperboard,
     description: 'Tủ lưu poster phim theo quốc gia và đài truyền hình phát sóng'
+  },
+  {
+    id: 'genshin',
+    label: 'Genshin',
+    shortLabel: 'Genshin',
+    path: '/genshin',
+    group: 'life',
+    icon: Sparkles,
+    description: 'Theo dõi Nhựa nguyên chất theo thời gian thực, Ủy thác và Nhân vật qua HoYoLAB'
+  },
+  {
+    id: 'drive',
+    label: 'Drive',
+    shortLabel: 'Drive',
+    path: '/drive',
+    group: 'life',
+    icon: HardDrive,
+    description: 'Quản lý dung lượng GB, cây thư mục và tệp nặng trên nhiều tài khoản Google Drive'
   },
   {
     id: 'saved',

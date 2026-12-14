@@ -78,6 +78,8 @@ import { trackerRoutes } from './routes/tracker';
 import { phase3Routes } from './routes/phase3';
 import { savedLinkRoutes } from './routes/saved-links';
 import { savedMovieRoutes } from './routes/saved-movies';
+import { genshinRoutes } from './routes/genshin';
+import { googleDriveRoutes } from './routes/google-drive';
 import { streamKitRoutes } from './routes/stream-kit';
 import type { DaNangClimateMode, WardrobeCategory } from '../shared/types';
 
@@ -287,6 +289,8 @@ app.route('/api/tracker', trackerRoutes);
 app.route('/api', phase3Routes);
 app.route('/api', savedLinkRoutes);
 app.route('/api', savedMovieRoutes);
+app.route('/api', genshinRoutes);
+app.route('/api', googleDriveRoutes);
 app.route('/api', streamKitRoutes);
 
 app.get('/api/media/:fileId', async (c) => {

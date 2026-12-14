@@ -8,11 +8,13 @@ import {
   CalendarPlus,
   CheckSquare,
   Clapperboard,
+  HardDrive,
   Moon,
   Palette,
   PiggyBank,
   Search,
   Shirt,
+  Sparkles,
   Sun
 } from 'lucide-react';
 import { NAV_ITEMS } from '@/app/nav-config';
@@ -138,6 +140,22 @@ export function CommandPalette({
               >
                 <Clapperboard className="size-4 text-accent" />
                 <span className="flex-1">Lưu phim mới vào Tủ Phim</span>
+              </Command.Item>
+              <Command.Item
+                value="genshin impact nhua resin hoyolab nhan vat dong am uy thac"
+                onSelect={() => go('/genshin')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <Sparkles className="size-4 text-accent" />
+                <span className="flex-1">Mở Genshin Impact — Nhựa &amp; Nhân vật</span>
+              </Command.Item>
+              <Command.Item
+                value="google drive dung luong gb thu muc tep nang da tai khoan gmail"
+                onSelect={() => go('/drive')}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <HardDrive className="size-4 text-accent" />
+                <span className="flex-1">Mở Google Drive — Dung lượng nhiều tài khoản</span>
               </Command.Item>
             </Command.Group>
 

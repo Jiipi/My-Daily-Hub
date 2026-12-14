@@ -754,3 +754,34 @@ export const UpdateSavedMovieSchema = v.object({
   isFavorite: v.optional(v.boolean()),
   note: OptionalMovieNoteSchema
 });
+
+// ─── Genshin Impact (HoYoLAB Battle Chronicle) ───────────────────────────────
+export const ConnectGenshinAccountSchema = v.object({
+  label: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(60))),
+  cookieRaw: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8192))),
+  ltuidV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80))),
+  ltokenV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(512))),
+  ltmidV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(160))),
+  cookieTokenV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(512))),
+  preferredUid: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(20)))
+});
+
+export const UpdateGenshinAccountSchema = v.object({
+  label: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60))),
+  cookieRaw: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(8192))),
+  ltuidV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80))),
+  ltokenV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(512))),
+  ltmidV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(160))),
+  cookieTokenV2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(512)))
+});
+
+// ─── Quản lý nhiều tài khoản Google Drive ────────────────────────────────────
+export const SaveGDriveOAuthConfigSchema = v.object({
+  clientId: v.pipe(v.string(), v.trim(), v.minLength(10), v.maxLength(240)),
+  clientSecret: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)))
+});
+
+export const UpdateGDriveAccountSchema = v.object({
+  label: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(60)))
+});
+
