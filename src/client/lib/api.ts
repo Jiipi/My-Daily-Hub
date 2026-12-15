@@ -49,6 +49,14 @@ import type {
   SavedLink,
   SavedLinkList,
   SavedMovie,
+  SocialAccountRole,
+  SocialAccountStatus,
+  SocialAccountView,
+  SocialOverviewResponse,
+  SocialPlatformId,
+  SocialPostFormat,
+  SocialPostItem,
+  SocialPostStatus,
   StreamBackupPlatform,
   StreamKitConfig,
   StreamObsBackup,
@@ -1190,5 +1198,180 @@ export const api = {
   deleteGDriveAccount: (id: string) =>
     requestJson<{ ok: true }>(`/api/gdrive/accounts/${encodeURIComponent(id)}`, {
       method: 'DELETE'
-    })
+    }),
+
+  // --- Quản lý 10 Nền tảng Mạng xã hội (/socials) ---
+  getSocialsOverview: () => requestJson<SocialOverviewResponse>('/api/socials/overview'),
+
+  createSocialAccount: (payload: {
+    platform: SocialPlatformId;
+    displayName: string;
+    handle?: string;
+    profileUrl?: string | null;
+    studioUrl?: string | null;
+    avatarUrl?: string | null;
+    role?: SocialAccountRole;
+    status?: SocialAccountStatus;
+    bioNote?: string;
+    postingCadenceDays?: number;
+    monthlyGoalLabel?: string | null;
+    monthlyGoalTarget?: number | null;
+    metricPrimary?: number;
+    metricSecondary?: number;
+    metricTertiary?: number;
+    credential?: string | null;
+  }) =>
+    requestJson<{ account: SocialAccountView }>('/api/socials/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateSocialAccount: (
+    id: string,
+    payload: {
+      displayName?: string;
+      handle?: string;
+      profileUrl?: string | null;
+      studioUrl?: string | null;
+      avatarUrl?: string | null;
+      role?: SocialAccountRole;
+      status?: SocialAccountStatus;
+      bioNote?: string;
+      postingCadenceDays?: number;
+      monthlyGoalLabel?: string | null;
+      monthlyGoalTarget?: number | null;
+      metricPrimary?: number;
+      metricSecondary?: number;
+      metricTertiary?: number;
+      credential?: string | null;
+      clearCredential?: boolean;
+      lastPostAt?: string | null;
+    }
+  ) =>
+    requestJson<{ account: SocialAccountView }>(`/api/socials/accounts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteSocialAccount: (id: string) =>
+    requestJson<{ ok: true }>(`/api/socials/accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  syncSocialAccount: (id: string) =>
+    requestJson<{ ok: boolean; message: string; account: SocialAccountView }>(
+      `/api/socials/accounts/${encodeURIComponent(id)}/sync`,
+      { method: 'POST' }
+    ),
+
+  syncAllSocialAccounts: () =>
+    requestJson<{
+      ok: boolean;
+      totalAttempted: number;
+      syncedCount: number;
+      failedCount: number;
+      results: Array<{
+        accountId: string;
+        displayName: string;
+        platform: SocialPlatformId;
+        ok: boolean;
+        message: string;
+      }>;
+    }>('/api/socials/sync-all', { method: 'POST' }),
+
+  batchSaveSocialSnapshots: (payload: {
+    dateVn?: string;
+    entries: Array<{
+      accountId: string;
+      metricPrimary: number;
+      metricSecondary?: number;
+      metricTertiary?: number;
+      note?: string | null;
+    }>;
+  }) =>
+    requestJson<{ ok: boolean; dateVn: string; updatedCount: number }>(
+      '/api/socials/snapshots/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+
+  createSocialPost: (payload: {
+    accountId?: string | null;
+    platform: SocialPlatformId;
+    title: string;
+    format?: SocialPostFormat;
+    status?: SocialPostStatus;
+    scheduledDateVn?: string | null;
+    scheduledTime?: string | null;
+    postUrl?: string | null;
+    captionDraft?: string;
+    tags?: string[];
+    sourceIdeaId?: string | null;
+    pushToCalendar?: boolean;
+  }) =>
+    requestJson<{ post: SocialPostItem }>('/api/socials/posts', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  createSocialCampaign: (payload: {
+    title: string;
+    captionDraft?: string;
+    scheduledDateVn?: string | null;
+    scheduledTime?: string | null;
+    status?: SocialPostStatus;
+    platforms: SocialPlatformId[];
+    tags?: string[];
+    sourceIdeaId?: string | null;
+    pushToCalendar?: boolean;
+  }) =>
+    requestJson<{ campaignGroupId: string; posts: SocialPostItem[] }>('/api/socials/campaigns', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateSocialPost: (
+    id: string,
+    payload: {
+      accountId?: string | null;
+      title?: string;
+      format?: SocialPostFormat;
+      status?: SocialPostStatus;
+      scheduledDateVn?: string | null;
+      scheduledTime?: string | null;
+      postUrl?: string | null;
+      captionDraft?: string;
+      tags?: string[];
+      views?: number;
+      likes?: number;
+      comments?: number;
+      shares?: number;
+    }
+  ) =>
+    requestJson<{ post: SocialPostItem }>(`/api/socials/posts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+
+  deleteSocialPost: (id: string) =>
+    requestJson<{ ok: true }>(`/api/socials/posts/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  pushSocialPostToCalendar: (id: string) =>
+    requestJson<{ ok: boolean; calendarEventId: string; dateVn: string }>(
+      `/api/socials/posts/${encodeURIComponent(id)}/push-calendar`,
+      { method: 'POST' }
+    ),
+
+  notifyDiscordSocialPost: (id: string, payload: { discordAccountId?: string; customMessage?: string } = {}) =>
+    requestJson<{ ok: boolean; message: string }>(
+      `/api/socials/posts/${encodeURIComponent(id)}/notify-discord`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    )
 };

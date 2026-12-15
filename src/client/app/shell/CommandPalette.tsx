@@ -12,6 +12,7 @@ import {
   Palette,
   PiggyBank,
   Search,
+  Share2,
   Sun,
   Timer
 } from 'lucide-react';
@@ -20,7 +21,12 @@ import { useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { normalizeVietnameseSearch } from '@/lib/platform';
-import type { PlannerTask, SavedLink, SavedMovie } from '../../../shared/types';
+import type {
+  PlannerTask,
+  SavedLink,
+  SavedMovie,
+  SocialOverviewResponse
+} from '../../../shared/types';
 import type { QuickCaptureTab } from './QuickCaptureSheet';
 
 function accentInsensitiveFilter(value: string, search: string, keywords?: string[]): number {
@@ -57,14 +63,24 @@ export function CommandPalette({
   const { startFocus } = useFocusTimer();
 
   const cachedData = useMemo(() => {
-    if (!open) return { tasks: [] as PlannerTask[], movies: [] as SavedMovie[], links: [] as SavedLink[] };
+    if (!open) {
+      return {
+        tasks: [] as PlannerTask[],
+        movies: [] as SavedMovie[],
+        links: [] as SavedLink[],
+        socials: [] as SocialOverviewResponse['accounts']
+      };
+    }
     const taskCache = queryClient.getQueriesData<{ tasks: PlannerTask[] }>({ queryKey: ['tasks'] });
     const tasks = (taskCache.find(([, d]) => Array.isArray(d?.tasks))?.[1]?.tasks ?? [])
       .filter((t) => t.status === 'todo')
       .slice(0, 6);
     const movies = (queryClient.getQueryData<{ movies: SavedMovie[] }>(['movies'])?.movies ?? []).slice(0, 6);
     const links = (queryClient.getQueryData<{ links: SavedLink[] }>(['saved-links'])?.links ?? []).slice(0, 6);
-    return { tasks, movies, links };
+    const socials = (
+      queryClient.getQueryData<SocialOverviewResponse>(['socials', 'overview'])?.accounts ?? []
+    ).slice(0, 8);
+    return { tasks, movies, links, socials };
   }, [open, queryClient]);
 
   const run = (fn: () => void) => {
@@ -148,7 +164,10 @@ export function CommandPalette({
               </Command.Item>
             </Command.Group>
 
-            {(cachedData.tasks.length > 0 || cachedData.movies.length > 0 || cachedData.links.length > 0) && (
+            {(cachedData.tasks.length > 0 ||
+              cachedData.movies.length > 0 ||
+              cachedData.links.length > 0 ||
+              cachedData.socials.length > 0) && (
               <Command.Group heading="Dữ liệu gần đây">
                 {cachedData.tasks.map((t) => (
                   <Command.Item
@@ -187,6 +206,19 @@ export function CommandPalette({
                     <Bookmark className="size-3.5 text-ink-muted shrink-0" />
                     <span className="flex-1 truncate">{l.title}</span>
                     <span className="text-[10px] font-mono text-ink-muted">Đã lưu</span>
+                  </Command.Item>
+                ))}
+                {cachedData.socials.map((s) => (
+                  <Command.Item
+                    key={`soc-${s.id}`}
+                    value={`${s.displayName} ${s.handle}`}
+                    keywords={[s.platform, 'mang xa hoi', 'social', 'kenh']}
+                    onSelect={() => go('/socials')}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                  >
+                    <Share2 className="size-3.5 text-ink-muted shrink-0" />
+                    <span className="flex-1 truncate">{s.displayName}</span>
+                    <span className="text-[10px] font-mono text-ink-muted uppercase">{s.platform}</span>
                   </Command.Item>
                 ))}
               </Command.Group>

@@ -799,3 +799,162 @@ export const UpdateGDriveAccountSchema = v.object({
   label: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(60)))
 });
 
+// ─── Quản lý 10 Nền tảng Mạng xã hội (/socials) ──────────────────────────────
+export const SocialPlatformIdSchema = v.picklist([
+  'youtube',
+  'tiktok',
+  'facebook',
+  'instagram',
+  'discord',
+  'threads',
+  'linkedin',
+  'reddit',
+  'github',
+  'pinterest'
+]);
+export const SocialAccountRoleSchema = v.picklist([
+  'primary',
+  'secondary',
+  'page',
+  'community',
+  'portfolio'
+]);
+export const SocialAccountStatusSchema = v.picklist([
+  'active',
+  'growing',
+  'paused',
+  'archived'
+]);
+export const SocialPostStatusSchema = v.picklist([
+  'idea',
+  'drafting',
+  'scheduled',
+  'published',
+  'archived'
+]);
+export const SocialPostFormatSchema = v.picklist([
+  'video',
+  'short',
+  'reel',
+  'post',
+  'thread',
+  'pin',
+  'repo',
+  'announcement'
+]);
+
+const NonNegIntSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(2_000_000_000));
+const OptionalSocialTimeSchema = v.optional(
+  v.nullable(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.check((val) => val === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(val), 'Giờ phải dạng HH:mm')
+    )
+  )
+);
+
+export const CreateSocialAccountSchema = v.object({
+  platform: SocialPlatformIdSchema,
+  displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  handle: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120)), ''),
+  profileUrl: SafeOptionalHttpUrlSchema,
+  studioUrl: SafeOptionalHttpUrlSchema,
+  avatarUrl: SafeOptionalHttpUrlSchema,
+  role: v.optional(SocialAccountRoleSchema, 'primary'),
+  status: v.optional(SocialAccountStatusSchema, 'active'),
+  bioNote: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(600)), ''),
+  postingCadenceDays: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(90)), 7),
+  monthlyGoalLabel: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80)))),
+  monthlyGoalTarget: v.optional(v.nullable(NonNegIntSchema)),
+  metricPrimary: v.optional(NonNegIntSchema, 0),
+  metricSecondary: v.optional(NonNegIntSchema, 0),
+  metricTertiary: v.optional(NonNegIntSchema, 0),
+  credential: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(1024))))
+});
+
+export const UpdateSocialAccountSchema = v.object({
+  displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+  handle: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120))),
+  profileUrl: SafeOptionalHttpUrlSchema,
+  studioUrl: SafeOptionalHttpUrlSchema,
+  avatarUrl: SafeOptionalHttpUrlSchema,
+  role: v.optional(SocialAccountRoleSchema),
+  status: v.optional(SocialAccountStatusSchema),
+  bioNote: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(600))),
+  postingCadenceDays: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(90))),
+  monthlyGoalLabel: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80)))),
+  monthlyGoalTarget: v.optional(v.nullable(NonNegIntSchema)),
+  metricPrimary: v.optional(NonNegIntSchema),
+  metricSecondary: v.optional(NonNegIntSchema),
+  metricTertiary: v.optional(NonNegIntSchema),
+  credential: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(1024)))),
+  clearCredential: v.optional(v.boolean()),
+  lastPostAt: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(40))))
+});
+
+export const BatchSocialSnapshotsSchema = v.object({
+  dateVn: v.optional(IsoDateSchema),
+  entries: v.pipe(
+    v.array(
+      v.object({
+        accountId: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+        metricPrimary: NonNegIntSchema,
+        metricSecondary: v.optional(NonNegIntSchema),
+        metricTertiary: v.optional(NonNegIntSchema),
+        note: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200))))
+      })
+    ),
+    v.minLength(1),
+    v.maxLength(50)
+  )
+});
+
+export const CreateSocialPostSchema = v.object({
+  accountId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
+  platform: SocialPlatformIdSchema,
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180)),
+  format: v.optional(SocialPostFormatSchema),
+  status: v.optional(SocialPostStatusSchema, 'idea'),
+  scheduledDateVn: v.optional(v.nullable(IsoDateSchema)),
+  scheduledTime: OptionalSocialTimeSchema,
+  postUrl: SafeOptionalHttpUrlSchema,
+  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000)), ''),
+  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(10)), []),
+  sourceIdeaId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
+  pushToCalendar: v.optional(v.boolean(), false)
+});
+
+export const CreateSocialCampaignSchema = v.object({
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180)),
+  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000)), ''),
+  scheduledDateVn: v.optional(v.nullable(IsoDateSchema)),
+  scheduledTime: OptionalSocialTimeSchema,
+  status: v.optional(SocialPostStatusSchema, 'idea'),
+  platforms: v.pipe(v.array(SocialPlatformIdSchema), v.minLength(1), v.maxLength(10)),
+  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(10)), []),
+  sourceIdeaId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
+  pushToCalendar: v.optional(v.boolean(), false)
+});
+
+export const UpdateSocialPostSchema = v.object({
+  accountId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180))),
+  format: v.optional(SocialPostFormatSchema),
+  status: v.optional(SocialPostStatusSchema),
+  scheduledDateVn: v.optional(v.nullable(IsoDateSchema)),
+  scheduledTime: OptionalSocialTimeSchema,
+  postUrl: SafeOptionalHttpUrlSchema,
+  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000))),
+  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(10))),
+  views: v.optional(NonNegIntSchema),
+  likes: v.optional(NonNegIntSchema),
+  comments: v.optional(NonNegIntSchema),
+  shares: v.optional(NonNegIntSchema)
+});
+
+export const NotifyDiscordPostSchema = v.object({
+  discordAccountId: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
+  customMessage: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(400)))
+});
+

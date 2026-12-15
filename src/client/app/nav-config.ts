@@ -11,6 +11,7 @@ import {
   PiggyBank,
   Radio,
   Settings,
+  Share2,
   Shirt,
   Sun,
   Target,
@@ -125,6 +126,15 @@ export const NAV_ITEMS: NavItemConfig[] = [
     group: 'life',
     icon: Video,
     description: 'Dàn ý video, YouTube, kết quả 48h'
+  },
+  {
+    id: 'socials',
+    label: 'Mạng xã hội',
+    shortLabel: 'Mạng XH',
+    path: '/socials',
+    group: 'life',
+    icon: Share2,
+    description: '10 nền tảng: YT, TikTok, Meta, Discord, GitHub…'
   },
   {
     id: 'movies',

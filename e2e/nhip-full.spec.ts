@@ -1093,7 +1093,55 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expectNoSeriousA11yIssues(page, 'drive-375');
   });
 
-  test('6. All 16 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
+  test('5f. Mạng xã hội 10 nền tảng: thêm kênh nhận URL tự động, Check-in 10s, chiến dịch 1->10 & chi tiết', async ({
+    page
+  }) => {
+    await loginWithDevPin(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/socials');
+    await expect(page.getByRole('heading', { level: 1, name: 'Mạng xã hội' })).toBeVisible();
+
+    // 1. Thêm tài khoản GitHub bằng cách dán link -> tự nhận nền tảng & handle
+    await page.getByRole('button', { name: /Thêm tài khoản/i }).first().click();
+    await page.getByLabel(/Dán nhanh link profile/i).fill('https://github.com/hungdev-vn');
+    await expect(page.getByLabel('Tên kênh / Tài khoản *')).toHaveValue('hungdev-vn');
+    await page.getByLabel('Tên kênh / Tài khoản *').fill('GitHub Chính');
+    await page.locator('#social-m1').fill('120');
+    await page.getByRole('button', { name: 'Thêm tài khoản' }).last().click();
+    await expect(page.getByRole('heading', { name: 'GitHub Chính' })).toBeVisible({ timeout: 8000 });
+
+    // 2. Thêm tài khoản TikTok
+    await page.getByRole('button', { name: /Thêm tài khoản/i }).first().click();
+    await page.getByLabel(/Dán nhanh link profile/i).fill('https://www.tiktok.com/@hungdaily');
+    await page.getByLabel('Tên kênh / Tài khoản *').fill('TikTok Đà Nẵng');
+    await page.locator('#social-m1').fill('2500');
+    await page.getByRole('button', { name: 'Thêm tài khoản' }).last().click();
+    await expect(page.getByRole('heading', { name: 'TikTok Đà Nẵng' })).toBeVisible({ timeout: 8000 });
+
+    await page.screenshot({
+      path: path.join(FINAL_SHOT_DIR, 'socials-populated-1440.png'),
+      fullPage: false
+    });
+
+    // 3. Chạy Check-in 10s
+    await page.getByRole('tab', { name: /Check-in 10s/i }).click();
+    await page.getByRole('button', { name: /Lưu toàn bộ/i }).click();
+    await expect(page.getByText(/Đã lưu số liệu Check-in/i)).toBeVisible({ timeout: 8000 });
+
+    // 4. Tạo chiến dịch đa nền tảng 1 -> N
+    await page.getByRole('tab', { name: /Lịch & Bài/i }).click();
+    await page.getByRole('button', { name: /Tạo chiến dịch 1→10/i }).click();
+    await page.getByLabel(/Chủ đề \/ Tiêu đề gốc/i).fill('Video mở hộp góc làm việc 2026');
+    await page.getByRole('button', { name: /Tạo 3 bài đa nền tảng/i }).click();
+    await expect(page.getByText('Video mở hộp góc làm việc 2026').first()).toBeVisible({
+      timeout: 8000
+    });
+
+    await expectNoHorizontalOverflow(page, 'socials-populated-1440');
+    await expectNoSeriousA11yIssues(page, 'socials-populated-1440');
+  });
+
+  test('6. All 17 routes × 4 viewports (375/768/1024/1440), Axe WCAG 2.1 AA & final screenshots', async ({
     page
   }) => {
     test.setTimeout(320_000);
@@ -1108,6 +1156,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       { path: '/cv', slug: 'cv' },
       { path: '/wardrobe', slug: 'wardrobe' },
       { path: '/content', slug: 'content' },
+      { path: '/socials', slug: 'socials' },
       { path: '/stream', slug: 'stream' },
       { path: '/movies', slug: 'movies' },
       { path: '/genshin', slug: 'genshin' },

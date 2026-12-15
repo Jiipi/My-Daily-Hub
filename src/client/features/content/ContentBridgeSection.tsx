@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -9,6 +10,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Share2,
   ThumbsDown,
   ThumbsUp,
   X
@@ -82,6 +84,7 @@ export function ContentBridgeSection({
   onSeedDemo,
   onStartRetro
 }: ContentBridgeSectionProps) {
+  const navigate = useNavigate();
   const generateMutation = useGenerateContentBridge();
   const markCopiedMutation = useMarkIdeaCopiedToStudio();
   const feedbackMutation = useContentFeedback();
@@ -485,7 +488,7 @@ export function ContentBridgeSection({
                         </div>
 
                         <div className="pt-2 border-t border-border flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             {onStartRetro && (
                               <Button
                                 type="button"
@@ -498,6 +501,33 @@ export function ContentBridgeSection({
                                 <span>{hasRetro ? 'Ghi thêm 48h' : 'Ghi 48h'}</span>
                               </Button>
                             )}
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={() =>
+                                startTransition(() =>
+                                  navigate('/socials', {
+                                    state: {
+                                      campaignPrefill: {
+                                        title: idea.sourceSummary.slice(0, 180),
+                                        caption: [
+                                          idea.hooks3s[0] ?? '',
+                                          ...idea.outline3Points.map((pt) => `• ${pt}`)
+                                        ]
+                                          .filter(Boolean)
+                                          .join('\n'),
+                                        sourceIdeaId: idea.id
+                                      }
+                                    }
+                                  })
+                                )
+                              }
+                              className="bg-surface text-ink min-h-10 sm:min-h-8"
+                            >
+                              <Share2 className="size-3 text-accent" aria-hidden="true" />
+                              <span>Phân phối 10 nền tảng</span>
+                            </Button>
                           </div>
 
                           <div className="flex items-center gap-1.5">

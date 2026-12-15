@@ -92,6 +92,7 @@ import { savedMovieRoutes } from './routes/saved-movies';
 import { genshinRoutes } from './routes/genshin';
 import { googleDriveRoutes } from './routes/google-drive';
 import { streamKitRoutes } from './routes/stream-kit';
+import { socialRoutes } from './routes/socials';
 import type { DaNangClimateMode, ProfileDna, WardrobeCategory } from '../shared/types';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
@@ -303,6 +304,7 @@ app.route('/api', savedMovieRoutes);
 app.route('/api', genshinRoutes);
 app.route('/api', googleDriveRoutes);
 app.route('/api', streamKitRoutes);
+app.route('/api', socialRoutes);
 
 app.get('/api/media/:fileId', async (c) => {
   const fileId = c.req.param('fileId');

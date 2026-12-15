@@ -32,6 +32,7 @@ function getContextualCaptureLabel(pathname: string): string {
   if (pathname.startsWith('/wealth')) return 'Chờ mua';
   if (pathname.startsWith('/saved')) return 'Lưu link';
   if (pathname.startsWith('/tasks')) return 'Thêm việc';
+  if (pathname.startsWith('/socials')) return 'Thêm nhanh';
   return 'Thêm nhanh';
 }
 

@@ -32,6 +32,9 @@ const WardrobePage = lazy(() =>
 const ContentPage = lazy(() =>
   import('@/features/content/ContentPage').then((m) => ({ default: m.ContentPage }))
 );
+const SocialsPage = lazy(() =>
+  import('@/features/socials/SocialsPage').then((m) => ({ default: m.SocialsPage }))
+);
 const StreamPage = lazy(() =>
   import('@/features/stream/StreamPage').then((m) => ({ default: m.StreamPage }))
 );
@@ -142,6 +145,7 @@ export function NhipApp() {
             <Route path="/cv" element={<CvPage />} />
             <Route path="/wardrobe" element={<WardrobePage />} />
             <Route path="/content" element={<ContentPage />} />
+            <Route path="/socials" element={<SocialsPage />} />
             <Route path="/stream" element={<StreamPage />} />
             <Route path="/movies" element={<MoviesPage />} />
             <Route path="/genshin" element={<GenshinPage />} />

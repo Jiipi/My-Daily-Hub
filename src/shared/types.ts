@@ -1027,3 +1027,131 @@ export interface GDriveBrowseResponse {
   nextPageToken: string | null;
 }
 
+// ─── Quản lý Chi tiết 10 Nền tảng Mạng xã hội (/socials) ─────────────────────
+export type SocialPlatformId =
+  | 'youtube'
+  | 'tiktok'
+  | 'facebook'
+  | 'instagram'
+  | 'discord'
+  | 'threads'
+  | 'linkedin'
+  | 'reddit'
+  | 'github'
+  | 'pinterest';
+
+export type SocialAccountRole = 'primary' | 'secondary' | 'page' | 'community' | 'portfolio';
+export type SocialAccountStatus = 'active' | 'growing' | 'paused' | 'archived';
+export type SocialSyncMode = 'manual' | 'public_api' | 'token_api' | 'webhook';
+export type SocialPostStatus = 'idea' | 'drafting' | 'scheduled' | 'published' | 'archived';
+export type SocialPostFormat =
+  | 'video'
+  | 'short'
+  | 'reel'
+  | 'post'
+  | 'thread'
+  | 'pin'
+  | 'repo'
+  | 'announcement';
+
+export interface SocialExtraFeedItem {
+  title: string;
+  url: string;
+  subtitle?: string | null;
+  thumbnailUrl?: string | null;
+  publishedAt?: string | null;
+  metricLabel?: string | null;
+}
+
+export interface SocialAccountExtra {
+  bio?: string | null;
+  channelId?: string | null;
+  recentItems?: SocialExtraFeedItem[];
+  languages?: string[];
+  serverName?: string | null;
+}
+
+export interface SocialAccountView {
+  id: string;
+  platform: SocialPlatformId;
+  displayName: string;
+  handle: string;
+  profileUrl: string;
+  studioUrl: string | null;
+  avatarUrl: string | null;
+  role: SocialAccountRole;
+  status: SocialAccountStatus;
+  bioNote: string;
+  postingCadenceDays: number;
+  monthlyGoalLabel: string | null;
+  monthlyGoalTarget: number | null;
+  metricPrimary: number;
+  metricSecondary: number;
+  metricTertiary: number;
+  deltaPrimary7d: number | null;
+  extra: SocialAccountExtra;
+  syncMode: SocialSyncMode;
+  hasCredential: boolean;
+  credentialHint: string | null;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+  lastPostAt: string | null;
+  daysSinceLastPost: number | null;
+  isStaleToPost: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SocialMetricSnapshot {
+  id: string;
+  accountId: string;
+  dateVn: string;
+  metricPrimary: number;
+  metricSecondary: number;
+  metricTertiary: number;
+  source: 'manual' | 'sync';
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SocialPostItem {
+  id: string;
+  campaignGroupId: string | null;
+  accountId: string | null;
+  platform: SocialPlatformId;
+  title: string;
+  format: SocialPostFormat;
+  status: SocialPostStatus;
+  scheduledDateVn: string | null;
+  scheduledTime: string | null;
+  publishedAt: string | null;
+  postUrl: string | null;
+  thumbnailUrl: string | null;
+  captionDraft: string;
+  tags: string[];
+  views: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  sourceIdeaId: string | null;
+  calendarEventId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SocialOverviewResponse {
+  accounts: SocialAccountView[];
+  snapshotsByAccount: Record<string, SocialMetricSnapshot[]>;
+  posts: SocialPostItem[];
+  summary: {
+    totalAccounts: number;
+    coveredPlatforms: number;
+    totalPrimaryReach: number;
+    totalDelta7d: number;
+    scheduledPostsCount: number;
+    publishedThisWeekCount: number;
+    staleAccountsCount: number;
+  };
+}
+
