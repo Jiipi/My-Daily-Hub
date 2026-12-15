@@ -11,19 +11,16 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CloudRain,
-  CloudSun,
+  Clapperboard,
   Database,
   Flame,
+  Gamepad2,
   Minus,
+  Moon,
+  PiggyBank,
   Plus,
-  RefreshCw,
-  Shirt,
-  Sun,
   Target,
-  ThumbsDown,
-  ThumbsUp,
-  Wind
+  Wrench
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -34,7 +31,7 @@ import { useHabitLogs, useHabits, useUpsertHabitLog } from '@/features/habits/qu
 import { getHabitColorMeta } from '@/features/habits/colors';
 import { usePreferences } from '@/features/preferences/queries';
 import { MitBlock } from '@/features/tasks/MitBlock';
-import { LocationPickerPopover } from './LocationPickerPopover';
+import { WeatherOutfitCard } from './WeatherOutfitCard';
 import {
   useCreateTask,
   useMitsByDate,
@@ -56,7 +53,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
+import { RingProgress } from '@/components/ui/ring-progress';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import { useDirtyFormGuard, useTodayVn } from '@/lib/use-today-vn';
@@ -161,9 +158,7 @@ export function TodayPage() {
   const habitLogsQuery = useHabitLogs(selectedDate, selectedDate);
   const upsertHabitLog = useUpsertHabitLog();
 
-  // Outfit switcher, downvote picker & progressive disclosure sections
-  const [outfitIdx, setOutfitIdx] = useState(0);
-  const [downvoteMenuOpen, setDownvoteMenuOpen] = useState(false);
+  // Progressive disclosure sections (auto-open tick/review hint in evening)
   const [mobileAlertsOpen, setMobileAlertsOpen] = useState(false);
   const [tickOpen, setTickOpen] = useState(false);
   const [roadmapOpen, setRoadmapOpen] = useState(false);
@@ -485,7 +480,6 @@ export function TodayPage() {
   const feedbackMutation = useMutation({
     mutationFn: api.sendFeedback,
     onSuccess: (_res, vars) => {
-      setDownvoteMenuOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['memory'] });
       toast.success(vars.vote === 1 ? 'Đã lưu phản hồi hợp gu' : 'Đã hạ ưu tiên phối đồ này');
       if (vars.vote === -1) void queryClient.invalidateQueries({ queryKey: ['briefing'] });
@@ -849,20 +843,53 @@ export function TodayPage() {
   const planIdx = idxOfPlanDay(selectedDate, roadmapStartVn) + 1;
   const dow = dayOfWeekVn(selectedDate);
 
-  const climateIcon =
-    b?.climate.mode === 'heavy_rain' ? (
-      <CloudRain className="size-5 text-accent" />
-    ) : b?.climate.mode === 'extreme_heat' ? (
-      <Sun className="size-5 text-status-warning" />
-    ) : b?.climate.mode === 'cool_humid' ? (
-      <Wind className="size-5 text-accent" />
-    ) : (
-      <CloudSun className="size-5 text-status-warning" />
-    );
-
   const parsedMoneyVnd = parseThousandVndInput(moneyInput);
   const hasWrittenReview = Boolean(r1.trim() || r2.trim() || r3.trim());
   const roadmapDoneCount = roadmapWeekItems.filter((i) => i.done).length;
+  const isEvening = isToday && vnNow.hour >= 19;
+  const greetingLabel =
+    vnNow.hour < 11
+      ? 'Chào buổi sáng'
+      : vnNow.hour < 14
+        ? 'Buổi trưa'
+        : vnNow.hour < 18
+          ? 'Buổi chiều'
+          : 'Buổi tối';
+
+  const mitDoneCount = mits.filter((m) => m.status === 'done').length;
+  const dailyPulseTotal = (mits.length || 3) + customHabits.length;
+  const dailyPulseDone = mitDoneCount + doneHabitIdsOnDate.size;
+  const dailyPulsePct =
+    dailyPulseTotal > 0 ? Math.round((dailyPulseDone / dailyPulseTotal) * 100) : 0;
+
+  const getAlertTone = (type: ConditionalAlertCard['type']) => {
+    if (type === 'game_deal') {
+      return {
+        card: 'border-status-success/40 bg-status-success-soft/40',
+        fg: 'text-status-success-fg',
+        icon: <Gamepad2 className="size-3.5 text-status-success-fg shrink-0" aria-hidden="true" />
+      };
+    }
+    if (type === 'cooling_expired') {
+      return {
+        card: 'border-accent/40 bg-accent-soft/45',
+        fg: 'text-accent-soft-fg',
+        icon: <PiggyBank className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+      };
+    }
+    if (type === 'maintenance_due') {
+      return {
+        card: 'border-status-warning/45 bg-status-warning-soft/45',
+        fg: 'text-status-warning-fg',
+        icon: <Wrench className="size-3.5 text-status-warning-fg shrink-0" aria-hidden="true" />
+      };
+    }
+    return {
+      card: 'border-accent/35 bg-accent-soft/35',
+      fg: 'text-accent-soft-fg',
+      icon: <BellRing className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+    };
+  };
 
   return (
     <div className="space-y-6">
@@ -926,8 +953,14 @@ export function TodayPage() {
 
       {/* Date Masthead */}
       <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-ink-muted">
+            {isToday && (
+              <>
+                <span className="font-sans font-medium text-ink-secondary">{greetingLabel}</span>
+                <span>·</span>
+              </>
+            )}
             <span>
               {inCurrentPlan
                 ? `Ngày ${planIdx}/${ROADMAP_DAYS} · Tuần ${selectedPlanWeek}`
@@ -946,72 +979,124 @@ export function TodayPage() {
             <h1 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight text-ink leading-tight min-w-0">
               {WD_FULL[dow]}, {selectedDate.slice(8, 10)} tháng {Number(selectedDate.slice(5, 7))}
             </h1>
-            <div className="inline-flex items-center shrink-0 sm:rounded-md sm:border sm:border-border sm:bg-surface sm:p-0.5 sm:ml-1">
-              <button
-                type="button"
-                onClick={() => setDate(addDaysVn(selectedDate, -1))}
-                aria-label="Ngày trước"
-                className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-md text-ink-secondary hover:text-ink sm:hover:bg-surface-2 transition-colors cursor-pointer"
-              >
-                <span className="size-8 sm:size-auto rounded-full sm:rounded-none border border-border sm:border-0 bg-surface sm:bg-transparent inline-flex items-center justify-center">
-                  <ChevronLeft className="size-4 sm:size-3.5" />
-                </span>
-              </button>
+            <div className="inline-flex items-center gap-1 shrink-0 sm:ml-1">
               {!isToday && (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="xs"
                   onClick={() => setDate(todayVn)}
-                  className="min-h-11 sm:min-h-7 px-2"
+                  className="min-h-10 sm:min-h-7 px-2.5 bg-surface"
                 >
                   Hôm nay
                 </Button>
               )}
-              <button
-                type="button"
-                onClick={() => setDate(addDaysVn(selectedDate, 1))}
-                aria-label="Ngày sau"
-                className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-md text-ink-secondary hover:text-ink sm:hover:bg-surface-2 transition-colors cursor-pointer"
-              >
-                <span className="size-8 sm:size-auto rounded-full sm:rounded-none border border-border sm:border-0 bg-surface sm:bg-transparent inline-flex items-center justify-center">
+              <div className="inline-flex items-center rounded-md border border-border bg-surface p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setDate(addDaysVn(selectedDate, -1))}
+                  aria-label="Ngày trước"
+                  className="min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="size-4 sm:size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDate(addDaysVn(selectedDate, 1))}
+                  aria-label="Ngày sau"
+                  className="min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                >
                   <ChevronRight className="size-4 sm:size-3.5" />
-                </span>
-              </button>
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Grab / Free segmented switch */}
-        <div
-          role="group"
-          aria-label="Loại ngày"
-          className="inline-flex rounded-md border border-border bg-surface-2 p-0.5 self-start sm:self-end shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => handleToggleDayType('grab')}
-            aria-pressed={g}
-            className={cn(
-              'px-3 h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
-              g ? 'bg-accent text-accent-fg font-semibold' : 'text-ink-muted hover:text-ink'
-            )}
+        {/* Daily Progress Pulse + Grab / Free segmented switch */}
+        <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+          <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 shadow-[var(--shadow-sm)]">
+            <RingProgress
+              value={dailyPulsePct}
+              size={30}
+              strokeWidth={3.5}
+              tone={dailyPulsePct >= 100 ? 'success' : 'accent'}
+              ariaLabel={`Nhịp hôm nay ${dailyPulsePct}%`}
+            />
+            <div className="leading-tight">
+              <span className="block font-mono text-xs font-semibold tabular-nums text-ink">
+                {dailyPulseDone}/{dailyPulseTotal}
+              </span>
+              <span className="block text-[10px] text-ink-muted">Nhịp ngày</span>
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Loại ngày"
+            className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5 shrink-0"
           >
-            Chạy Grab
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToggleDayType('free')}
-            aria-pressed={!g}
-            className={cn(
-              'px-3 h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
-              !g ? 'bg-accent text-accent-fg font-semibold' : 'text-ink-muted hover:text-ink'
-            )}
-          >
-            Ngày tự do
-          </button>
+            <button
+              type="button"
+              onClick={() => handleToggleDayType('grab')}
+              aria-pressed={g}
+              className={cn(
+                'px-3 min-h-9 sm:min-h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
+                g ? 'bg-accent text-accent-fg font-semibold' : 'text-ink-muted hover:text-ink'
+              )}
+            >
+              Chạy Grab
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleDayType('free')}
+              aria-pressed={!g}
+              className={cn(
+                'px-3 min-h-9 sm:min-h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
+                !g ? 'bg-accent text-accent-fg font-semibold' : 'text-ink-muted hover:text-ink'
+              )}
+            >
+              Ngày tự do
+            </button>
+          </div>
         </div>
       </section>
+
+      {/* Evening Wind-Down Bar (Adaptive Evening Rhythm after 19:00 VN) */}
+      {isEvening && !hasWrittenReview && (
+        <div className="rounded-[var(--radius-lg)] border border-accent/30 bg-accent-soft/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm text-ink">
+            <Moon className="size-4 text-accent shrink-0" aria-hidden="true" />
+            <span className="font-medium truncate">
+              Chốt ngày nhẹ nhàng trong 60 giây hoặc chọn 1 phim thư giãn tối nay.
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="bg-surface min-h-9 sm:min-h-7"
+              onClick={() => {
+                setTickOpen(true);
+                setReviewOpen(true);
+              }}
+            >
+              Mở chốt ngày
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="min-h-9 sm:min-h-7 text-accent"
+              onClick={() => startTransition(() => navigate('/movies'))}
+            >
+              <Clapperboard className="size-3.5" aria-hidden="true" />
+              <span>Xem phim?</span>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Calm Celebration Banner */}
       {allTodayFocusDone && (
@@ -1089,21 +1174,28 @@ export function TodayPage() {
             )}
           </section>
 
-          <section aria-label="Nhắc việc cần chú ý" className="hidden lg:grid gap-3 lg:grid-cols-3">
-            {b.conditionalCards.map((card) => (
-              <Card key={card.id} className="border-status-warning/40 bg-status-warning-soft/45">
-                <CardContent className="p-3.5 flex flex-col justify-between gap-2.5 h-full">
+          <section aria-label="Nhắc việc cần chú ý" className="hidden lg:grid gap-2.5 lg:grid-cols-3">
+            {b.conditionalCards.map((card) => {
+              const tone = getAlertTone(card.type);
+              return (
+                <div
+                  key={card.id}
+                  className={cn(
+                    'rounded-[var(--radius-lg)] border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors shadow-[var(--shadow-sm)]',
+                    tone.card
+                  )}
+                >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-1.5">
-                      <BellRing className="size-3.5 text-status-warning-fg shrink-0" />
-                      <span className="text-[11px] font-mono font-semibold text-status-warning-fg">
+                      {tone.icon}
+                      <span className={cn('text-[11px] font-mono font-semibold', tone.fg)}>
                         {card.badgeText}
                       </span>
                     </div>
-                    <p className="text-sm font-semibold text-ink leading-snug line-clamp-2">
+                    <p className="text-xs font-semibold text-ink leading-snug line-clamp-1" title={card.title}>
                       {card.title}
                     </p>
-                    <p className="text-xs text-ink-secondary leading-relaxed line-clamp-2">
+                    <p className="text-[11px] text-ink-secondary leading-snug line-clamp-1" title={card.subtitle}>
                       {card.subtitle}
                     </p>
                   </div>
@@ -1112,13 +1204,13 @@ export function TodayPage() {
                     size="xs"
                     variant="outline"
                     onClick={() => void handleAlertAction(card)}
-                    className="self-start bg-surface"
+                    className="shrink-0 bg-surface"
                   >
                     {card.actionLabel}
                   </Button>
-                </CardContent>
-              </Card>
-            ))}
+                </div>
+              );
+            })}
           </section>
         </>
       )}
@@ -1152,6 +1244,8 @@ export function TodayPage() {
               dateVn={selectedDate}
               items={calendarQuery.data?.items ?? []}
               loading={calendarQuery.isLoading}
+              isError={calendarQuery.isError}
+              onRetry={() => void calendarQuery.refetch()}
               trackerState={trackerState}
               showTemplateSchedule={preferences.showTemplateSchedule}
               deepWorkWindow={dnaQuery.data?.boundaries.deepWorkWindow}
@@ -1236,8 +1330,10 @@ export function TodayPage() {
                       <div
                         key={t.id}
                         className={cn(
-                          'rounded-lg border bg-bg px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 text-sm',
-                          isOverdue ? 'border-status-danger/40 bg-status-danger-soft/25' : 'border-border'
+                          'rounded-lg border bg-bg px-3 py-2 flex gap-2 text-sm',
+                          isOverdue
+                            ? 'flex-col sm:flex-row sm:items-center border-status-danger/40 bg-status-danger-soft/25'
+                            : 'flex-row items-center justify-between border-border'
                         )}
                       >
                         <label className="flex items-start gap-2.5 flex-1 min-w-0 cursor-pointer py-0.5 min-h-8">
@@ -1258,7 +1354,12 @@ export function TodayPage() {
                             {t.title}
                           </span>
                         </label>
-                        <div className="flex items-center gap-1.5 flex-wrap shrink-0 pl-7 sm:pl-0">
+                        <div
+                          className={cn(
+                            'flex items-center gap-1 shrink-0',
+                            isOverdue ? 'flex-wrap pl-7 sm:pl-0' : ''
+                          )}
+                        >
                           {isOverdue ? (
                             <>
                               <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[10px] shrink-0">
@@ -1332,282 +1433,20 @@ export function TodayPage() {
 
         {/* Column 2 (5 cols on desktop): Weather & Outfit + Compact Daily Log Triggers */}
         <div className="contents lg:flex lg:flex-col lg:gap-4 lg:col-span-5 min-w-0">
-          <Card className="order-3 lg:order-none min-w-0">
-            <CardHeader className="flex flex-row items-start justify-between gap-2">
-              <div className="min-w-0 space-y-1.5">
-                <CardTitle className="flex items-center gap-2">
-                  {climateIcon}
-                  <span className="truncate">
-                    {briefingQuery.isError
-                      ? `Thời tiết ${cityName}`
-                      : (b?.climate.label ?? `Thời tiết ${cityName}`)}
-                  </span>
-                </CardTitle>
-                <div className="flex flex-wrap items-center gap-2">
-                  <LocationPickerPopover
-                    currentName={cityName}
-                    currentSource={locationSource}
-                    compact
-                  />
-                  <span className="text-xs font-mono tabular-nums text-ink-muted">
-                    {briefingQuery.isError
-                      ? 'Không tải được dữ liệu'
-                      : b
-                        ? `${Math.round(b.weather.tempMinC)}–${Math.round(b.weather.tempMaxC)}°C · Mưa ${b.weather.maxRainProbPct}% · Ẩm ${b.weather.humidityPct}%`
-                        : 'Đang tải…'}
-                  </span>
-                </div>
-              </div>
-              {!briefingQuery.isError && (
-                <span className="font-display text-2xl font-semibold tabular-nums text-ink shrink-0">
-                  {b ? `${Math.round(b.weather.tempCurrentC)}°C` : '—'}
-                </span>
-              )}
-            </CardHeader>
-
-            <CardContent className="space-y-3">
-              {briefingQuery.isLoading ? (
-                <Skeleton className="h-24 w-full rounded-lg" />
-              ) : briefingQuery.isError ? (
-                <div className="rounded-lg border border-status-danger/35 bg-status-danger-soft/40 p-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-status-danger-fg">Không tải được thời tiết và phối đồ.</p>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => void briefingQuery.refetch()}
-                    className="bg-surface text-ink min-h-9 sm:min-h-7"
-                  >
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                    <span>Thử lại</span>
-                  </Button>
-                </div>
-              ) : b ? (
-                <>
-                  {b.calendarAlerts.map((al, i) => (
-                    <div
-                      key={i}
-                      className="rounded-lg bg-status-warning-soft text-status-warning-fg px-3 py-2 text-xs flex items-start gap-2"
-                    >
-                      <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
-                      <span>{al}</span>
-                    </div>
-                  ))}
-
-                  {b.outfitPicks.length > 0 ? (
-                    (() => {
-                      const safeIdx = outfitIdx % b.outfitPicks.length;
-                      const pick = b.outfitPicks[safeIdx];
-                      const itemIds = pick.items.map((it) => it.id);
-                      return (
-                        <div className="rounded-xl border border-border bg-bg p-3 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-ink truncate">{pick.title}</span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {b.outfitPicks.length > 1 && (
-                                <div className="inline-flex items-center rounded border border-border bg-surface p-0.5 mr-1">
-                                  <button
-                                    type="button"
-                                    aria-label="Set đồ trước"
-                                    onClick={() => {
-                                      setDownvoteMenuOpen(false);
-                                      setOutfitIdx(
-                                        (prev) => (prev - 1 + b.outfitPicks.length) % b.outfitPicks.length
-                                      );
-                                    }}
-                                    className="min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
-                                  >
-                                    <ChevronLeft className="size-3.5 sm:size-3" />
-                                  </button>
-                                  <span className="font-mono text-[10px] px-1 text-ink-secondary tabular-nums">
-                                    {safeIdx + 1}/{b.outfitPicks.length}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    aria-label="Set đồ khác"
-                                    onClick={() => {
-                                      setDownvoteMenuOpen(false);
-                                      setOutfitIdx((prev) => (prev + 1) % b.outfitPicks.length);
-                                    }}
-                                    className="min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
-                                  >
-                                    <ChevronRight className="size-3.5 sm:size-3" />
-                                  </button>
-                                </div>
-                              )}
-                              {pick.isWornToday && (
-                                <Badge variant="outline" className="text-[10px]">
-                                  Đã mặc
-                                </Badge>
-                              )}
-                            </div>
-                          </div>
-                          <div
-                            className={cn(
-                              'grid gap-2',
-                              pick.items.length === 4 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
-                            )}
-                          >
-                            {pick.items.map((it) => {
-                              const catShort =
-                                it.category === 'top'
-                                  ? 'Áo'
-                                  : it.category === 'bottom'
-                                    ? 'Quần'
-                                    : it.category === 'outerwear'
-                                      ? 'Áo khoác'
-                                      : it.category === 'shoes'
-                                        ? 'Giày'
-                                        : it.category === 'onepiece'
-                                          ? 'Nguyên bộ'
-                                          : 'Phụ kiện';
-                              return (
-                                <div
-                                  key={it.id}
-                                  className="min-w-0 rounded-lg border border-border bg-surface p-1.5 space-y-1.5"
-                                >
-                                  <div className="relative aspect-square w-full overflow-hidden rounded-md bg-surface-2">
-                                    <img
-                                      src={it.imageUrl}
-                                      alt={it.name}
-                                      className="size-full object-contain p-1"
-                                    />
-                                    <span className="pointer-events-none absolute top-1 left-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
-                                      {catShort}
-                                    </span>
-                                  </div>
-                                  <p
-                                    className="text-[11px] font-medium leading-tight text-ink line-clamp-2 min-h-[2rem]"
-                                    title={it.name}
-                                  >
-                                    {it.name}
-                                  </p>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          {pick.items.some((it) => it.imageFileId.includes('seed-')) && (
-                            <div className="flex items-center justify-between gap-2 rounded-md bg-surface-2/70 px-2.5 py-1.5 text-[11px] text-ink-muted">
-                              <span>Đang dùng ảnh minh hoạ mẫu</span>
-                              <button
-                                type="button"
-                                onClick={() => startTransition(() => navigate('/wardrobe'))}
-                                className="cursor-pointer font-medium text-accent hover:underline shrink-0"
-                              >
-                                Đổi ảnh đồ thật →
-                              </button>
-                            </div>
-                          )}
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                            <Button
-                              size="xs"
-                              className="flex-1 min-h-11 sm:min-h-8"
-                              disabled={wearOutfitMutation.isPending || pick.isWornToday}
-                              onClick={() =>
-                                wearOutfitMutation.mutate({ itemIds, source: pick.source })
-                              }
-                            >
-                              <Shirt className="size-3.5" />
-                              <span>{pick.isWornToday ? 'Đã mặc set này' : 'Mặc set này'}</span>
-                            </Button>
-                            <Button
-                              size="icon-xs"
-                              variant="outline"
-                              aria-label="Hợp gu hôm nay"
-                              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
-                              onClick={() =>
-                                feedbackMutation.mutate({
-                                  domain: 'outfit',
-                                  targetRefId: pick.id,
-                                  vote: 1,
-                                  reasonTag: 'used_now',
-                                  context: { climateMode: b.climate.mode, itemIds }
-                                })
-                              }
-                            >
-                              <ThumbsUp className="size-3.5" />
-                            </Button>
-                            <Button
-                              size="icon-xs"
-                              variant={downvoteMenuOpen ? 'secondary' : 'outline'}
-                              aria-label="Chưa hợp gu hôm nay"
-                              aria-expanded={downvoteMenuOpen}
-                              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
-                              onClick={() => setDownvoteMenuOpen((o) => !o)}
-                            >
-                              <ThumbsDown className="size-3.5" />
-                            </Button>
-                          </div>
-
-                          {downvoteMenuOpen && (
-                            <div className="rounded-lg border border-border bg-surface p-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                              <span className="text-ink-muted">Lý do:</span>
-                              <div className="flex items-center gap-1">
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={feedbackMutation.isPending}
-                                  onClick={() =>
-                                    feedbackMutation.mutate({
-                                      domain: 'outfit',
-                                      targetRefId: pick.id,
-                                      vote: -1,
-                                      reasonTag: 'too_hot',
-                                      context: { climateMode: b.climate.mode, itemIds }
-                                    })
-                                  }
-                                >
-                                  Nóng / bí
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={feedbackMutation.isPending}
-                                  onClick={() =>
-                                    feedbackMutation.mutate({
-                                      domain: 'outfit',
-                                      targetRefId: pick.id,
-                                      vote: -1,
-                                      reasonTag: 'wrong_style',
-                                      context: { climateMode: b.climate.mode, itemIds }
-                                    })
-                                  }
-                                >
-                                  Chưa hợp gu
-                                </Button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    <div className="rounded-lg border border-dashed border-border bg-surface-2/50 p-4 text-center space-y-2.5">
-                      <p className="text-xs text-ink-secondary">Tủ đồ chưa có món sạch.</p>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <Button
-                          size="xs"
-                          disabled={seedClosetMutation.isPending}
-                          onClick={() => seedClosetMutation.mutate()}
-                        >
-                          Nạp 10 món mẫu
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => startTransition(() => navigate('/wardrobe'))}
-                        >
-                          Mở Tủ đồ
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : null}
-            </CardContent>
-          </Card>
+          <WeatherOutfitCard
+            briefing={b}
+            isLoading={briefingQuery.isLoading}
+            isError={briefingQuery.isError}
+            cityName={cityName}
+            locationSource={locationSource}
+            onRetry={() => void briefingQuery.refetch()}
+            onWearOutfit={(payload) => wearOutfitMutation.mutate(payload)}
+            wearingOutfit={wearOutfitMutation.isPending}
+            onSeedCloset={() => seedClosetMutation.mutate()}
+            seedingCloset={seedClosetMutation.isPending}
+            onFeedback={(payload) => feedbackMutation.mutate(payload)}
+            sendingFeedback={feedbackMutation.isPending}
+          />
 
           {/* Collapsible 1: Tick trong ngày & Thói quen */}
           <Card className="order-5 lg:order-none min-w-0 py-0 overflow-hidden">

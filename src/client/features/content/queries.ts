@@ -5,7 +5,9 @@ import type { ContentSourceType } from '../../../shared/types';
 
 export const CONTENT_KEYS = {
   all: ['content'] as const,
-  overview: () => ['content', 'overview'] as const
+  overview: () => ['content', 'overview'] as const,
+  retro: () => ['content', 'retro'] as const,
+  trendsVn: () => ['content', 'trends-vn'] as const
 };
 
 function isUnauthorizedError(err: unknown): boolean {
@@ -24,6 +26,38 @@ export function useContentOverview() {
     signals: query.data?.signals ?? [],
     ideas: query.data?.ideas ?? []
   };
+}
+
+export function useContentRetroSummary() {
+  return useQuery({
+    queryKey: CONTENT_KEYS.retro(),
+    queryFn: () => api.getContentRetroSummary()
+  });
+}
+
+export function useGoogleTrendsVn() {
+  return useQuery({
+    queryKey: CONTENT_KEYS.trendsVn(),
+    queryFn: () => api.getGoogleTrendsVn(),
+    staleTime: 10 * 60_000
+  });
+}
+
+export function useRefreshGoogleTrendsVn() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.refreshGoogleTrendsVn(),
+    onSuccess: (res) => {
+      queryClient.setQueryData(CONTENT_KEYS.trendsVn(), res);
+      toast.success('Đã cập nhật Google Trends VN.');
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể làm mới xu hướng VN.');
+      }
+    }
+  });
 }
 
 export function useSeedContentDemo() {
@@ -53,9 +87,15 @@ export function useGenerateContentBridge() {
       sourceRefId?: string | null;
       sourceSummary: string;
       pillarIndex?: 0 | 1 | 2;
-    }) => api.generateContentBridge(payload),
-    onSuccess: () => {
-      toast.success('Đã tạo dàn ý.');
+      suppressDefaultToast?: boolean;
+    }) => {
+      const { suppressDefaultToast: _ignore, ...body } = payload;
+      return api.generateContentBridge(body);
+    },
+    onSuccess: (_res, vars) => {
+      if (!vars.suppressDefaultToast) {
+        toast.success('Đã tạo dàn ý.');
+      }
       void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },

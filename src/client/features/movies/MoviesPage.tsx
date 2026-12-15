@@ -1,26 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   Check,
   Clapperboard,
+  Clock,
   Eye,
   Filter,
   Loader2,
   Plus,
   Search,
   Shuffle,
+  Sparkles,
   Star,
   Tv,
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { normalizeVietnameseSearch } from '@/lib/platform';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
 import {
   buildMovieCanonicalKey,
   MOVIE_KIND_LABELS,
@@ -29,6 +33,9 @@ import {
   MOVIE_WATCH_STATUS_LABELS
 } from '../../../shared/movie-catalog';
 import type {
+  EntertainmentBacklogItem,
+  EntertainmentDurationBucket,
+  EntertainmentMoodTag,
   MovieKind,
   MovieRegion,
   MovieSearchCandidate,
@@ -48,9 +55,14 @@ import {
 type RegionFilter = 'all' | MovieRegion;
 type KindFilter = 'all' | MovieKind;
 type WatchFilter = 'all' | MovieWatchStatus;
+type MovieSort = 'watching_first' | 'newest' | 'year_desc' | 'title_asc';
+
+type QuickPickState =
+  | { source: 'library'; movieId: string; reason?: string }
+  | { source: 'backlog'; item: EntertainmentBacklogItem; reason: string };
 
 const CHIP =
-  'inline-flex min-h-9 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors';
+  'inline-flex min-h-10 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors';
 const CHIP_ON = 'border-accent bg-accent-soft text-accent-soft-fg';
 const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
 
@@ -60,6 +72,23 @@ const QUICK_SEARCH_EXAMPLES = [
   'Interstellar',
   'Frieren'
 ] as const;
+
+const DURATION_PRESETS: Array<{ value: EntertainmentDurationBucket; label: string }> = [
+  { value: '30m', label: '30p' },
+  { value: '60m', label: '60p' },
+  { value: '2h_plus', label: '2h+' }
+];
+
+const MOOD_PRESETS: Array<{ value: EntertainmentMoodTag; label: string }> = [
+  { value: 'chill', label: 'Thư giãn' },
+  { value: 'engaging', label: 'Muốn cuốn' }
+];
+
+const WATCH_STATUS_RANK: Record<MovieWatchStatus, number> = {
+  watching: 0,
+  want: 1,
+  watched: 2
+};
 
 export function MoviesPage() {
   const { movies, isLoading, isError, error, refetch } = useSavedMovies();
@@ -72,25 +101,39 @@ export function MoviesPage() {
   const [debouncedLookup, setDebouncedLookup] = useState('');
   const [savingCandidateKey, setSavingCandidateKey] = useState<string | null>(null);
 
-  // Bộ lọc trong tủ phim
+  // Bộ lọc & sắp xếp trong tủ phim
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('all');
   const [networkFilter, setNetworkFilter] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [watchFilter, setWatchFilter] = useState<WatchFilter>('all');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [vaultQuery, setVaultQuery] = useState('');
+  const [sortBy, setSortBy] = useState<MovieSort>('watching_first');
   const [filterOpen, setFilterOpen] = useState(false);
 
-  // Chọn nhanh phim tối nay
-  const [quickPickId, setQuickPickId] = useState<string | null>(null);
-  const quickPick = useMemo(
-    () => (quickPickId ? (movies.find((m) => m.id === quickPickId) ?? null) : null),
-    [movies, quickPickId]
+  // Chọn nhanh "Tối nay xem gì?"
+  const [tonightDuration, setTonightDuration] = useState<EntertainmentDurationBucket | null>(null);
+  const [tonightMood, setTonightMood] = useState<EntertainmentMoodTag | null>(null);
+  const [pickingTonight, setPickingTonight] = useState(false);
+  const [quickPickState, setQuickPickState] = useState<QuickPickState | null>(null);
+
+  const quickPickMovie = useMemo(
+    () =>
+      quickPickState?.source === 'library'
+        ? (movies.find((m) => m.id === quickPickState.movieId) ?? null)
+        : null,
+    [movies, quickPickState]
   );
 
-  // Dialog thêm/chỉnh & làm nổi thẻ vừa lưu
+  // Dialog thêm/chỉnh & làm nổi thẻ vừa lưu (tự tắt sau 2600ms)
   const [dialogTarget, setDialogTarget] = useState<MovieDialogTarget | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const timer = window.setTimeout(() => setHighlightId(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [highlightId]);
 
   useEffect(() => {
     const trimmed = lookupInput.trim();
@@ -214,7 +257,7 @@ export function MoviesPage() {
 
   const filteredMovies = useMemo(() => {
     const q = normalizeVietnameseSearch(vaultQuery);
-    return movies.filter((m) => {
+    const list = movies.filter((m) => {
       if (regionFilter !== 'all' && m.region !== regionFilter) return false;
       if (
         networkFilter &&
@@ -234,20 +277,86 @@ export function MoviesPage() {
       }
       return true;
     });
-  }, [movies, regionFilter, networkFilter, kindFilter, watchFilter, favoriteOnly, vaultQuery]);
 
-  const handleQuickPick = () => {
-    if (movies.length === 0) return;
-    const preferred = movies.filter(
+    const sorted = [...list];
+    if (sortBy === 'watching_first') {
+      sorted.sort(
+        (a, b) =>
+          WATCH_STATUS_RANK[a.watchStatus] - WATCH_STATUS_RANK[b.watchStatus] ||
+          b.createdAt.localeCompare(a.createdAt)
+      );
+    } else if (sortBy === 'newest') {
+      sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    } else if (sortBy === 'year_desc') {
+      sorted.sort(
+        (a, b) => (b.year ?? 0) - (a.year ?? 0) || a.title.localeCompare(b.title, 'vi')
+      );
+    } else {
+      sorted.sort((a, b) => a.title.localeCompare(b.title, 'vi'));
+    }
+    return sorted;
+  }, [movies, regionFilter, networkFilter, kindFilter, watchFilter, favoriteOnly, vaultQuery, sortBy]);
+
+  const pickLocalFilteredMovie = (reason?: string) => {
+    const basePool = filteredMovies.length > 0 ? filteredMovies : movies;
+    if (basePool.length === 0) return;
+    const preferred = basePool.filter(
       (m) => m.watchStatus === 'want' || m.watchStatus === 'watching'
     );
-    const pool = preferred.length > 0 ? preferred : movies;
+    const pool = preferred.length > 0 ? preferred : basePool;
+    const currentId = quickPickState?.source === 'library' ? quickPickState.movieId : null;
     const candidates =
-      quickPick && pool.length > 1 ? pool.filter((m) => m.id !== quickPick.id) : pool;
+      currentId && pool.length > 1 ? pool.filter((m) => m.id !== currentId) : pool;
     const picked = candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
     if (picked) {
-      setQuickPickId(picked.id);
+      setQuickPickState({ source: 'library', movieId: picked.id, reason });
     }
+  };
+
+  const handleQuickPick = async () => {
+    if (movies.length === 0) return;
+
+    // Nếu người dùng chọn preset thời lượng / tâm trạng -> gọi AI/backlog picker rồi fallback về tủ phim hiện tại
+    if (tonightDuration !== null || tonightMood !== null) {
+      setPickingTonight(true);
+      try {
+        const excludeIds =
+          quickPickState?.source === 'backlog' ? [quickPickState.item.id] : undefined;
+        const res = await api.pickEntertainmentItem({
+          durationBucket: tonightDuration ?? '60m',
+          moodTag: tonightMood ?? 'chill',
+          excludeIds
+        });
+        if (res.item) {
+          const matchingLocal = movies.find(
+            (m) =>
+              normalizeVietnameseSearch(m.title) === normalizeVietnameseSearch(res.item!.title)
+          );
+          if (matchingLocal) {
+            setQuickPickState({
+              source: 'library',
+              movieId: matchingLocal.id,
+              reason: res.reason
+            });
+          } else {
+            setQuickPickState({
+              source: 'backlog',
+              item: res.item,
+              reason: res.reason
+            });
+          }
+          return;
+        }
+      } catch {
+        // Fallback mượt về chọn ngẫu nhiên từ tủ phim đang lọc
+      } finally {
+        setPickingTonight(false);
+      }
+      pickLocalFilteredMovie('Chọn ngẫu nhiên từ tủ phim đang hiển thị.');
+      return;
+    }
+
+    pickLocalFilteredMovie();
   };
 
   const handleQuickSaveCandidate = async (cand: MovieSearchCandidate) => {
@@ -282,6 +391,10 @@ export function MoviesPage() {
     }
   };
 
+  const showQuickPickBanner =
+    (quickPickState?.source === 'library' && quickPickMovie !== null) ||
+    quickPickState?.source === 'backlog';
+
   return (
     <div className="space-y-6">
       {/* Đầu trang */}
@@ -304,17 +417,6 @@ export function MoviesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {movies.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleQuickPick}
-              className="min-h-10"
-            >
-              <Shuffle className="size-4" aria-hidden="true" />
-              <span>Chọn nhanh</span>
-            </Button>
-          )}
           <Button
             type="button"
             onClick={() => setDialogTarget({ mode: 'create', candidate: null })}
@@ -326,85 +428,232 @@ export function MoviesPage() {
         </div>
       </header>
 
-      {/* Banner Chọn nhanh tối nay */}
-      {quickPick && (
+      {/* Thanh chọn nhanh "Tối nay xem gì?" */}
+      {movies.length > 0 && (
         <section
-          aria-label="Phim chọn nhanh"
-          className="flex flex-col gap-3 rounded-xl border border-accent/40 bg-accent-soft/30 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+          aria-label="Tối nay xem gì"
+          className="rounded-xl border border-border bg-surface p-3 sm:p-3.5 space-y-3"
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
-              {quickPick.posterUrl ? (
-                <img
-                  src={quickPick.posterUrl}
-                  alt={quickPick.title}
-                  referrerPolicy="no-referrer"
-                  className="size-full object-cover"
-                />
-              ) : (
-                <div className="flex size-full items-center justify-center text-ink-muted">
-                  <Clapperboard className="size-4" aria-hidden="true" />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
-                Gợi ý xem ngay
-              </p>
-              <p className="truncate text-sm font-semibold text-ink">{quickPick.title}</p>
-              <p className="text-xs text-ink-secondary">
-                {MOVIE_REGION_META[quickPick.region].shortLabel} · {quickPick.network} ·{' '}
-                {MOVIE_KIND_LABELS[quickPick.kind]}
-                {quickPick.year ? ` · ${quickPick.year}` : ''}
-              </p>
-            </div>
-          </div>
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink mr-1">
+                <Sparkles className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+                <span>Tối nay xem gì?</span>
+              </span>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {quickPick.watchStatus !== 'watching' && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={updateMovie.isPending}
-                onClick={() => {
-                  const title = quickPick.title;
-                  updateMovie.mutate(
-                    {
-                      id: quickPick.id,
-                      patch: { watchStatus: 'watching' }
-                    },
-                    {
-                      onSuccess: () => {
-                        toast.success(`Đã chuyển "${title}" sang Đang xem.`);
-                      }
-                    }
+              <div className="inline-flex items-center gap-1" role="group" aria-label="Thời lượng xem">
+                <Clock className="size-3 text-ink-muted mr-0.5 hidden sm:inline" aria-hidden="true" />
+                {DURATION_PRESETS.map((d) => {
+                  const active = tonightDuration === d.value;
+                  return (
+                    <button
+                      key={d.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setTonightDuration(active ? null : d.value)}
+                      className={cn(
+                        'min-h-9 sm:min-h-7 px-2 rounded-md border text-[11px] font-mono tabular-nums font-medium cursor-pointer transition-colors',
+                        active ? CHIP_ON : CHIP_OFF
+                      )}
+                    >
+                      {d.label}
+                    </button>
                   );
-                }}
-              >
-                <Eye className="size-3.5" aria-hidden="true" />
-                <span>Đang xem</span>
-              </Button>
-            )}
-            <Button type="button" size="sm" variant="outline" onClick={handleQuickPick}>
-              <Shuffle className="size-3.5" aria-hidden="true" />
-              <span>Chọn lại</span>
-            </Button>
+                })}
+              </div>
+
+              <span className="text-border-strong hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+
+              <div className="inline-flex items-center gap-1" role="group" aria-label="Tâm trạng xem">
+                {MOOD_PRESETS.map((m) => {
+                  const active = tonightMood === m.value;
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setTonightMood(active ? null : m.value)}
+                      className={cn(
+                        'min-h-9 sm:min-h-7 px-2.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors',
+                        active ? CHIP_ON : CHIP_OFF
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <Button
               type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Đóng gợi ý chọn nhanh"
-              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
-              onClick={() => setQuickPickId(null)}
+              variant="outline"
+              size="sm"
+              disabled={pickingTonight}
+              onClick={() => void handleQuickPick()}
+              className="min-h-10 sm:min-h-8 shrink-0 bg-surface self-start lg:self-auto"
             >
-              <X className="size-4" aria-hidden="true" />
+              {pickingTonight ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Shuffle className="size-3.5" aria-hidden="true" />
+              )}
+              <span>Chọn nhanh</span>
             </Button>
           </div>
+
+          {showQuickPickBanner && (
+            <div
+              role="region"
+              aria-label="Phim chọn nhanh"
+              className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent-soft/30 p-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              {quickPickState?.source === 'library' && quickPickMovie ? (
+                <>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
+                      {quickPickMovie.posterUrl ? (
+                        <img
+                          src={quickPickMovie.posterUrl}
+                          alt={quickPickMovie.title}
+                          referrerPolicy="no-referrer"
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-ink-muted">
+                          <Clapperboard className="size-4" aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
+                        Gợi ý xem ngay
+                      </p>
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {quickPickMovie.title}
+                      </p>
+                      <p className="text-xs text-ink-secondary">
+                        {MOVIE_REGION_META[quickPickMovie.region].shortLabel} ·{' '}
+                        {quickPickMovie.network} · {MOVIE_KIND_LABELS[quickPickMovie.kind]}
+                        {quickPickMovie.year ? ` · ${quickPickMovie.year}` : ''}
+                      </p>
+                      {quickPickState.reason && (
+                        <p className="text-[11px] text-ink-muted">{quickPickState.reason}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {quickPickMovie.watchStatus !== 'watching' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={updateMovie.isPending}
+                        onClick={() => {
+                          const title = quickPickMovie.title;
+                          updateMovie.mutate(
+                            {
+                              id: quickPickMovie.id,
+                              patch: { watchStatus: 'watching' }
+                            },
+                            {
+                              onSuccess: () => {
+                                toast.success(`Đã chuyển "${title}" sang Đang xem.`);
+                              }
+                            }
+                          );
+                        }}
+                        className="min-h-9 sm:min-h-8"
+                      >
+                        <Eye className="size-3.5" aria-hidden="true" />
+                        <span>Đang xem</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleQuickPick()}
+                      className="min-h-9 sm:min-h-8 bg-surface"
+                    >
+                      <Shuffle className="size-3.5" aria-hidden="true" />
+                      <span>Chọn lại</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Đóng gợi ý chọn nhanh"
+                      className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
+                      onClick={() => setQuickPickState(null)}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </>
+              ) : quickPickState?.source === 'backlog' ? (
+                <>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
+                      {quickPickState.item.posterUrl ? (
+                        <img
+                          src={quickPickState.item.posterUrl}
+                          alt={quickPickState.item.title}
+                          referrerPolicy="no-referrer"
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-ink-muted">
+                          <Clapperboard className="size-4" aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-accent">
+                        Gợi ý xem ngay
+                      </p>
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {quickPickState.item.title}
+                      </p>
+                      <p className="text-xs text-ink-secondary">{quickPickState.reason}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleQuickPick()}
+                      className="min-h-9 sm:min-h-8 bg-surface"
+                    >
+                      <Shuffle className="size-3.5" aria-hidden="true" />
+                      <span>Chọn lại</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Đóng gợi ý chọn nhanh"
+                      className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
+                      onClick={() => setQuickPickState(null)}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          )}
         </section>
       )}
 
       {/* Tìm & Thêm phim */}
-      <section aria-label="Tìm và thêm phim" className="space-y-2.5 rounded-xl border border-border bg-surface p-3 sm:p-3.5">
+      <section
+        aria-label="Tìm và thêm phim"
+        className="space-y-2.5 rounded-xl border border-border bg-surface p-3 sm:p-3.5"
+      >
         <div className="space-y-1.5">
           <Label htmlFor="movie-auto-lookup-input" className="text-xs font-medium text-ink">
             Thêm phim
@@ -420,7 +669,7 @@ export function MoviesPage() {
               maxLength={120}
               placeholder="Gõ tên phim để tìm & lưu…"
               onChange={(e) => setLookupInput(e.target.value)}
-              className="pr-11 sm:pr-9 pl-9"
+              className="min-h-11 sm:min-h-9 pr-11 sm:pr-9 pl-9"
             />
             {lookupInput && (
               <button
@@ -575,7 +824,7 @@ export function MoviesPage() {
                                 clearFilters();
                                 focusMovieCard(existingSaved.id);
                               }}
-                              className="h-8 px-2.5 text-xs"
+                              className="min-h-9 sm:min-h-8 px-2.5 text-xs"
                             >
                               <Check className="size-3.5 text-accent" aria-hidden="true" />
                               Đã có trong tủ
@@ -586,7 +835,7 @@ export function MoviesPage() {
                               size="sm"
                               disabled={createMovie.isPending}
                               onClick={() => void handleQuickSaveCandidate(cand)}
-                              className="h-8 px-2.5 text-xs"
+                              className="min-h-9 sm:min-h-8 px-2.5 text-xs"
                             >
                               {isSavingThis ? (
                                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -607,7 +856,7 @@ export function MoviesPage() {
         )}
       </section>
 
-      {/* Thanh lọc 1 hàng gọn nhẹ */}
+      {/* Thanh lọc + Sắp xếp gọn nhẹ */}
       {movies.length > 0 && (
         <section aria-label="Bộ lọc tủ phim" className="space-y-2.5">
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
@@ -762,31 +1011,50 @@ export function MoviesPage() {
               </Popover>
             </div>
 
-            <div className="relative w-full lg:w-64">
-              <Label htmlFor="movie-vault-filter-input" className="sr-only">
-                Tìm trong tủ phim
-              </Label>
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
-                aria-hidden="true"
-              />
-              <Input
-                id="movie-vault-filter-input"
-                value={vaultQuery}
-                placeholder="Lọc theo tên, đài, ghi chú…"
-                onChange={(e) => setVaultQuery(e.target.value)}
-                className="h-11 pr-11 pl-8 text-xs sm:h-8 sm:pr-8"
-              />
-              {vaultQuery && (
-                <button
-                  type="button"
-                  onClick={() => setVaultQuery('')}
-                  aria-label="Xoá chữ lọc tủ phim"
-                  className="absolute top-1/2 right-0 sm:right-1.5 flex min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+              <div className="relative flex-1 lg:w-56">
+                <Label htmlFor="movie-vault-filter-input" className="sr-only">
+                  Tìm trong tủ phim
+                </Label>
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="movie-vault-filter-input"
+                  value={vaultQuery}
+                  placeholder="Lọc theo tên, đài, ghi chú…"
+                  onChange={(e) => setVaultQuery(e.target.value)}
+                  className="h-10 pr-10 pl-8 text-sm sm:h-8 sm:pr-8 sm:text-xs"
+                />
+                {vaultQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setVaultQuery('')}
+                    aria-label="Xoá chữ lọc tủ phim"
+                    className="absolute top-1/2 right-0 sm:right-1.5 flex min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <div className="sm:w-40 shrink-0">
+                <Label htmlFor="movie-vault-sort" className="sr-only">
+                  Sắp xếp tủ phim
+                </Label>
+                <Select
+                  id="movie-vault-sort"
+                  selectSize="sm"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as MovieSort)}
                 >
-                  <X className="size-3.5" aria-hidden="true" />
-                </button>
-              )}
+                  <option value="watching_first">Đang xem trước</option>
+                  <option value="newest">Mới lưu</option>
+                  <option value="year_desc">Năm mới nhất</option>
+                  <option value="title_asc">A–Z</option>
+                </Select>
+              </div>
             </div>
           </div>
 
@@ -800,7 +1068,7 @@ export function MoviesPage() {
                 <button
                   type="button"
                   onClick={() => selectRegionFilter('all')}
-                  className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
+                  className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
                 >
                   {MOVIE_REGION_META[regionFilter].shortLabel}
                   <X className="size-3" aria-hidden="true" />
@@ -810,7 +1078,7 @@ export function MoviesPage() {
                 <button
                   type="button"
                   onClick={() => setNetworkFilter(null)}
-                  className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
+                  className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
                 >
                   {networkFilter}
                   <X className="size-3" aria-hidden="true" />
@@ -820,7 +1088,7 @@ export function MoviesPage() {
                 <button
                   type="button"
                   onClick={() => setKindFilter('all')}
-                  className="inline-flex items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
+                  className="inline-flex min-h-8 sm:min-h-6 items-center gap-1 rounded bg-accent-soft px-2 py-0.5 text-accent-soft-fg cursor-pointer"
                 >
                   {MOVIE_KIND_LABELS[kindFilter]}
                   <X className="size-3" aria-hidden="true" />
@@ -829,7 +1097,7 @@ export function MoviesPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="ml-auto cursor-pointer font-medium text-accent hover:underline"
+                className="ml-auto cursor-pointer font-medium text-accent hover:underline min-h-8 px-1"
               >
                 Xoá lọc
               </button>
@@ -841,6 +1109,7 @@ export function MoviesPage() {
       {/* Lưới Poster 2:3 */}
       {isLoading ? (
         <div
+          role="status"
           className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
           aria-label="Đang tải tủ phim"
         >
@@ -856,43 +1125,49 @@ export function MoviesPage() {
           ))}
         </div>
       ) : isError ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface p-8 text-center">
-          <AlertCircle className="size-6 text-status-danger-fg" aria-hidden="true" />
-          <p className="text-sm text-ink">
-            {error instanceof Error ? error.message : 'Chưa tải được danh sách tủ phim.'}
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-            Thử lại
-          </Button>
-        </div>
+        <ErrorState
+          title="Chưa tải được danh sách tủ phim"
+          description={
+            error instanceof Error ? error.message : 'Kết nối tạm gián đoạn. Vui lòng thử lại.'
+          }
+          onRetry={() => void refetch()}
+        />
       ) : movies.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-surface px-4 py-10 text-center sm:px-8">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-ink-muted">
-            <Clapperboard className="size-6" aria-hidden="true" />
-          </div>
-          <p className="text-sm text-ink-secondary max-w-md">
-            Chưa có phim nào. Gõ tên phim ở ô trên để tìm và lưu.
-          </p>
-          <div className="flex flex-wrap justify-center gap-1.5">
+        <EmptyState
+          icon={<Clapperboard className="size-6" />}
+          title="Chưa có phim nào"
+          description="Gõ tên phim ở ô trên để tìm và lưu poster theo Quốc gia & Đài."
+        >
+          <div className="flex flex-wrap justify-center gap-1.5 pt-1">
             {QUICK_SEARCH_EXAMPLES.map((sample) => (
               <button
                 key={sample}
                 type="button"
                 onClick={() => setLookupInput(sample)}
-                className="min-h-9 cursor-pointer rounded-md border border-border bg-surface-2 px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
+                className="min-h-10 sm:min-h-8 cursor-pointer rounded-md border border-border bg-surface-2 px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
               >
                 {sample}
               </button>
             ))}
           </div>
-        </div>
+        </EmptyState>
       ) : filteredMovies.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-surface p-8 text-center">
-          <p className="text-sm text-ink-secondary">Không có phim nào khớp bộ lọc.</p>
-          <Button type="button" size="sm" variant="outline" onClick={clearFilters}>
-            Xoá bộ lọc
-          </Button>
-        </div>
+        <EmptyState
+          compact
+          icon={<Clapperboard className="size-5" />}
+          title="Không có phim nào khớp bộ lọc"
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={clearFilters}
+              className="min-h-10 sm:min-h-8"
+            >
+              Xoá bộ lọc
+            </Button>
+          }
+        />
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
           {filteredMovies.map((movie) => (

@@ -147,6 +147,7 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
               maxLength={120}
               placeholder="Ví dụ: Đọc sách 20 phút, Uống đủ 2L nước"
               autoComplete="off"
+              autoFocus
               aria-invalid={Boolean(errorMsg)}
               className="bg-bg border-border text-ink"
             />
@@ -237,10 +238,15 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
             {isEdit ? (
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 onClick={handleArchiveClick}
                 disabled={isBusy}
-                className="min-h-10 sm:min-h-9"
+                className={cn(
+                  'min-h-10 sm:min-h-9 bg-surface',
+                  archiveArmed
+                    ? 'border-status-warning text-status-warning-fg bg-status-warning-soft/50 hover:bg-status-warning-soft'
+                    : 'text-ink-secondary hover:text-ink'
+                )}
               >
                 <Archive className="size-4" aria-hidden="true" />
                 <span>{archiveArmed ? 'Xác nhận lưu trữ?' : 'Lưu trữ'}</span>

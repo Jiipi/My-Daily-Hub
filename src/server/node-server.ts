@@ -55,7 +55,7 @@ if (fs.existsSync(CLIENT_DIR)) {
       return c.notFound();
     }
     const html = fs.readFileSync(filePath, 'utf8');
-    return c.html(html, 200, { 'Cache-Control': 'no-cache' });
+    return c.html(html, 200, { 'Cache-Control': 'no-store, no-cache, must-revalidate' });
   };
 
   rootApp.get('/', serveHtmlFile(indexHtmlPath));

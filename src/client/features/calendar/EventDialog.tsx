@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
@@ -52,6 +53,7 @@ export interface EventDialogDraft {
   formality: FormalityLevel;
   recurrenceDays?: number[];
   recurrenceUntil?: string;
+  preserveStyle?: boolean;
 }
 
 interface EventDialogProps {
@@ -97,11 +99,20 @@ function inferEventDefaultsFromTitle(rawTitle: string): {
   if (/gym|tập|chạy bộ|cầu lông|đá bóng|bơi|thể thao/.test(lower)) {
     return { category: 'workout', locationMode: 'indoor', formality: 'sporty', color: 'sage' };
   }
+  if (/stream|quay|dựng|video|content|tiktok|youtube/.test(lower)) {
+    return { category: 'deep_work', locationMode: 'indoor', formality: 'casual', color: 'amber' };
+  }
+  if (/học|tiếng|ngôn ngữ|đọc sách|ôn thi|khóa học/.test(lower)) {
+    return { category: 'deep_work', locationMode: 'indoor', formality: 'casual', color: 'plum' };
+  }
   if (/họp|phỏng vấn|gặp khách|meeting|review|báo cáo/.test(lower)) {
     return { category: 'work_meeting', locationMode: 'indoor', formality: 'smart_casual', color: 'cobalt' };
   }
-  if (/stream|quay|dựng|code|học|làm việc|tập trung/.test(lower)) {
-    return { category: 'deep_work', locationMode: 'indoor', formality: 'casual', color: 'plum' };
+  if (/code|làm việc|tập trung/.test(lower)) {
+    return { category: 'deep_work', locationMode: 'indoor', formality: 'casual', color: 'cobalt' };
+  }
+  if (/gấp|hạn chót|deadline/.test(lower)) {
+    return { category: 'general', locationMode: 'indoor', formality: 'casual', color: 'terracotta' };
   }
   if (/cà phê|cafe|ăn tối|đi chơi|grab|ra ngoài|mua|chạy xe/.test(lower)) {
     return { category: 'outdoor_errand', locationMode: 'outdoor', formality: 'casual', color: 'amber' };
@@ -147,7 +158,9 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     setRecurrenceDays(normalized);
     setRecurrenceUntil(draft.recurrenceUntil ?? '');
     setShowAdvanced(Boolean(draft.id && draft.notes.trim()));
-    setManualStyleTouched(Boolean(draft.id));
+    setManualStyleTouched(
+      Boolean(draft.id || draft.preserveStyle || (draft.title.trim().length > 0 && draft.color))
+    );
   }, [draft]);
 
   const isEdit = Boolean(draft?.id);
@@ -478,17 +491,17 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="space-y-1">
                     <Label htmlFor="ev-dlg-cat" className="text-xs">Nhóm</Label>
-                    <select
+                    <Select
                       id="ev-dlg-cat"
+                      selectSize="sm"
                       value={category}
                       onChange={(e) => {
                         setManualStyleTouched(true);
                         setCategory(e.target.value as CalendarCategory);
                       }}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                     >
                       <option value="work_meeting">Họp</option>
                       <option value="deep_work">Tập trung sâu</option>
@@ -496,40 +509,40 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                       <option value="social">Gặp gỡ</option>
                       <option value="workout">Thể thao</option>
                       <option value="general">Chung</option>
-                    </select>
+                    </Select>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="ev-dlg-loc" className="text-xs">Không gian</Label>
-                    <select
+                    <Select
                       id="ev-dlg-loc"
+                      selectSize="sm"
                       value={locationMode}
                       onChange={(e) => {
                         setManualStyleTouched(true);
                         setLocationMode(e.target.value as LocationMode);
                       }}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                     >
                       <option value="indoor">Trong nhà</option>
                       <option value="outdoor">Ngoài trời</option>
                       <option value="transit">Di chuyển</option>
-                    </select>
+                    </Select>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="ev-dlg-form" className="text-xs">Trang phục</Label>
-                    <select
+                    <Select
                       id="ev-dlg-form"
+                      selectSize="sm"
                       value={formality}
                       onChange={(e) => {
                         setManualStyleTouched(true);
                         setFormality(e.target.value as FormalityLevel);
                       }}
-                      className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                     >
                       <option value="casual">Thoải mái</option>
                       <option value="smart_casual">Lịch sự gọn</option>
                       <option value="formal">Trang trọng</option>
                       <option value="sporty">Thể thao</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 

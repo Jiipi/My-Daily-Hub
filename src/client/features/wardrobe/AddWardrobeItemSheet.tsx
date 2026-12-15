@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Camera, ChevronDown, Loader2, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Camera, ChevronDown, ImagePlus, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/cn';
 import { processWardrobePhoto, type ProcessedClothingImage } from '@/lib/image-pipeline';
 import type { WardrobeCategory } from '../../../shared/types';
 import { useUploadWardrobeItem } from './queries';
@@ -15,11 +17,10 @@ interface AddWardrobeItemSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const SELECT_CLS =
-  'h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-ink transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50';
-
 export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemSheetProps) {
   const uploadMutation = useUploadWardrobeItem();
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [rawFile, setRawFile] = useState<File | null>(null);
   const [processedImg, setProcessedImg] = useState<ProcessedClothingImage | null>(null);
@@ -34,7 +35,6 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
     'auto'
   );
 
-  // Clean up object URL when image changes or component unmounts
   useEffect(() => {
     const url = processedImg?.previewUrl;
     return () => {
@@ -42,7 +42,6 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
     };
   }, [processedImg]);
 
-  // Reset transient file preview when sheet closes
   useEffect(() => {
     if (!open) {
       setRawFile(null);
@@ -51,7 +50,6 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
     }
   }, [open]);
 
-  // Run 768px WebP EXIF-strip (+ optional AI cutout) whenever file or toggle changes
   useEffect(() => {
     if (!rawFile) return;
     let cancelled = false;
@@ -78,6 +76,15 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
       cancelled = true;
     };
   }, [rawFile, enableAiCutout]);
+
+  const handleFilePick = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Hãy chọn một file ảnh (JPG, PNG, WebP).');
+      return;
+    }
+    setRawFile(file);
+  };
 
   const resetForm = () => {
     setRawFile(null);
@@ -128,38 +135,55 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
 
         <form onSubmit={handleSubmit} className="px-4 pb-6 space-y-4">
           {/* File / Camera upload surface */}
-          <div className="space-y-1.5">
-            <Label htmlFor="wardrobe-photo-input">Ảnh trang phục</Label>
-            <label
-              htmlFor="wardrobe-photo-input"
-              className="block rounded-[var(--radius-lg)] border border-dashed border-border-strong bg-surface-2/70 hover:bg-surface-2 hover:border-accent transition-colors duration-120 p-4 cursor-pointer focus-within:ring-2 focus-within:ring-accent"
-            >
-              <input
-                id="wardrobe-photo-input"
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) setRawFile(file);
-                }}
-                className="sr-only"
-              />
+          <div className="space-y-2.5">
+            <span className="block text-sm font-medium text-ink">Ảnh trang phục</span>
 
+            <input
+              ref={galleryInputRef}
+              id="wardrobe-photo-gallery"
+              type="file"
+              accept="image/*"
+              aria-label="Chọn ảnh từ máy"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                handleFilePick(file);
+              }}
+              className="sr-only"
+            />
+            <input
+              ref={cameraInputRef}
+              id="wardrobe-photo-camera"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              aria-label="Chụp ảnh mới"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                handleFilePick(file);
+              }}
+              className="sr-only"
+            />
+
+            <div className="rounded-[var(--radius-lg)] border border-dashed border-border-strong bg-surface-2/60 p-3.5 space-y-3">
               {processingImg ? (
-                <div className="py-5 flex flex-col items-center justify-center gap-2 text-center">
+                <div className="py-6 flex flex-col items-center justify-center gap-2 text-center">
                   <Loader2 className="size-5 animate-spin text-accent" aria-hidden="true" />
                   <p className="text-xs font-medium text-ink-secondary">
-                    {enableAiCutout ? 'Đang xử lý & tách nền…' : 'Đang xử lý ảnh…'}
+                    {enableAiCutout ? 'Đang xử lý & tách nền flat-lay…' : 'Đang nén ảnh WebP…'}
                   </p>
                 </div>
               ) : processedImg ? (
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="size-20 rounded-[var(--radius-md)] bg-surface border border-border p-1.5 shrink-0 flex items-center justify-center overflow-hidden">
+                  <div className="size-24 rounded-[var(--radius-md)] bg-surface-2 border border-border shrink-0 flex items-center justify-center overflow-hidden">
                     <img
                       src={processedImg.previewUrl}
                       alt="Ảnh xem trước món đồ"
-                      className="w-full h-full object-contain"
+                      className={cn(
+                        'w-full h-full',
+                        processedImg.bgRemoved ? 'object-contain p-2' : 'object-cover'
+                      )}
                     />
                   </div>
                   <div className="min-w-0 space-y-1">
@@ -173,20 +197,66 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                       Màu: <strong className="text-ink">{processedImg.dominantColorVi}</strong>
                       {processedImg.bgRemoved ? ' · Đã tách nền' : ''}
                     </p>
-                    <p className="text-[11px] text-ink-muted">Chạm để đổi ảnh</p>
+                    <p className="text-[11px] text-ink-muted">
+                      Đã xoá EXIF &amp; vị trí trên máy
+                    </p>
                   </div>
                 </div>
               ) : (
-                <div className="py-4 flex flex-col items-center text-center gap-1.5">
+                <div className="py-3 flex flex-col items-center text-center gap-1">
                   <div className="size-10 rounded-[var(--radius-md)] bg-surface border border-border flex items-center justify-center text-ink-secondary">
-                    <Camera className="size-5" aria-hidden="true" />
+                    <ImagePlus className="size-5" aria-hidden="true" />
                   </div>
-                  <p className="text-sm font-medium text-ink">Chụp hoặc chọn ảnh</p>
+                  <p className="text-sm font-medium text-ink">Tải ảnh hoặc chụp trực tiếp</p>
                   <p className="text-xs text-ink-muted">
-                    Ảnh được nén &amp; xoá vị trí trên thiết bị
+                    Ảnh được nén &amp; xoá dữ liệu vị trí ngay trên thiết bị
                   </p>
                 </div>
               )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant={processedImg ? 'outline' : 'default'}
+                  disabled={processingImg}
+                  onClick={() => galleryInputRef.current?.click()}
+                  className={cn('min-h-10', processedImg && 'bg-surface')}
+                >
+                  <ImagePlus className="size-4" aria-hidden="true" />
+                  <span className="truncate">Chọn ảnh từ máy</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={processingImg}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="min-h-10 bg-surface"
+                >
+                  <Camera className="size-4" aria-hidden="true" />
+                  <span className="truncate">Chụp ảnh mới</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Flat-lay background removal toggle visibly below preview */}
+            <label
+              htmlFor="wardrobe-ai-cutout"
+              className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface-2/50 px-3 py-2.5 cursor-pointer min-h-11"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                  <Sparkles className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+                  <span>Tách nền flat-lay</span>
+                </span>
+                <span className="block text-[11px] text-ink-muted">
+                  Tự tách phông nền trên máy để món đồ nổi bật ở cả sáng &amp; tối
+                </span>
+              </div>
+              <Switch
+                id="wardrobe-ai-cutout"
+                checked={enableAiCutout}
+                onCheckedChange={(v) => setEnableAiCutout(Boolean(v))}
+              />
             </label>
           </div>
 
@@ -205,36 +275,23 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
           {/* Collapsed optional overrides */}
           <details className="group rounded-[var(--radius-md)] border border-border bg-surface-2/40">
             <summary className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer list-none min-h-10">
-              <span>Tuỳ chỉnh thêm (phân loại, chất liệu, tách nền)</span>
+              <span>Tuỳ chỉnh thêm (phân loại, chất liệu, đi mưa)</span>
               <ChevronDown
                 className="size-3.5 transition-transform duration-180 group-open:rotate-180"
                 aria-hidden="true"
               />
             </summary>
 
-            <div className="px-3 pb-3 pt-1 space-y-3 border-t border-border">
-              <label
-                htmlFor="wardrobe-ai-cutout"
-                className="flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2 cursor-pointer min-h-10"
-              >
-                <span className="text-xs font-medium text-ink">Tách nền ảnh trên máy</span>
-                <Switch
-                  id="wardrobe-ai-cutout"
-                  checked={enableAiCutout}
-                  onCheckedChange={(v) => setEnableAiCutout(Boolean(v))}
-                />
-              </label>
-
+            <div className="px-3 pb-3 pt-2.5 space-y-3 border-t border-border">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="space-y-1 min-w-0">
                   <Label htmlFor="wardrobe-category" className="text-xs">
                     Phân loại
                   </Label>
-                  <select
+                  <Select
                     id="wardrobe-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as WardrobeCategory | 'auto')}
-                    className={SELECT_CLS}
                   >
                     <option value="auto">Tự động</option>
                     <option value="top">Áo</option>
@@ -243,18 +300,17 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                     <option value="shoes">Giày</option>
                     <option value="onepiece">Nguyên bộ</option>
                     <option value="accessory">Phụ kiện</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="space-y-1 min-w-0">
                   <Label htmlFor="wardrobe-material" className="text-xs">
                     Chất liệu
                   </Label>
-                  <select
+                  <Select
                     id="wardrobe-material"
                     value={material}
                     onChange={(e) => setMaterial(e.target.value)}
-                    className={SELECT_CLS}
                   >
                     <option value="auto">Tự động</option>
                     <option value="cotton">Cotton</option>
@@ -265,7 +321,7 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                     <option value="suede">Da lộn</option>
                     <option value="denim">Denim / Jean</option>
                     <option value="knit">Len / Dệt kim</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -274,35 +330,33 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
                   <Label htmlFor="wardrobe-water-safe" className="text-xs">
                     Chịu nước
                   </Label>
-                  <select
+                  <Select
                     id="wardrobe-water-safe"
                     value={waterSafeMode}
                     onChange={(e) => setWaterSafeMode(e.target.value as 'auto' | '1' | '0')}
-                    className={SELECT_CLS}
                   >
                     <option value="auto">Tự động</option>
                     <option value="1">Chịu nước</option>
                     <option value="0">Tránh mưa</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="space-y-1 min-w-0">
                   <Label htmlFor="wardrobe-hem-clearance" className="text-xs">
                     Độ cao gấu
                   </Label>
-                  <select
+                  <Select
                     id="wardrobe-hem-clearance"
                     value={hemClearance}
                     onChange={(e) =>
                       setHemClearance(e.target.value as 'auto' | 'high' | 'normal' | 'floor_drag')
                     }
-                    className={SELECT_CLS}
                   >
                     <option value="auto">Tự động</option>
                     <option value="high">Cao / ngắn</option>
                     <option value="normal">Vừa gọn</option>
                     <option value="floor_drag">Dài quét đất (kỵ mưa)</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
             </div>
@@ -313,14 +367,14 @@ export function AddWardrobeItemSheet({ open, onOpenChange }: AddWardrobeItemShee
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="h-10"
+              className="min-h-10"
             >
               Đóng
             </Button>
             <Button
               type="submit"
               disabled={!processedImg || processingImg || uploadMutation.isPending}
-              className="flex-1 h-10"
+              className="flex-1 min-h-10"
             >
               {uploadMutation.isPending ? (
                 <>

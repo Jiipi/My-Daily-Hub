@@ -58,10 +58,12 @@ const HCM_AFTERNOON_RAIN_SNAPSHOT: Omit<WeatherSnapshot, 'fetchedAt'> = {
   uvIndexMax: 7.5,
   peakRainHours: ['15:00', '16:00', '17:00', '18:00'],
   hourlySample: [
-    { hour: '08:00', tempC: 28, rainProb: 20, precipMm: 0 },
-    { hour: '12:00', tempC: 32, rainProb: 35, precipMm: 0.4 },
-    { hour: '17:00', tempC: 27, rainProb: 78, precipMm: 9.2 },
-    { hour: '20:00', tempC: 26, rainProb: 45, precipMm: 1.5 }
+    { hour: '07:00', tempC: 27, rainProb: 15, precipMm: 0 },
+    { hour: '10:00', tempC: 30, rainProb: 22, precipMm: 0 },
+    { hour: '13:00', tempC: 32, rainProb: 40, precipMm: 0.5 },
+    { hour: '16:00', tempC: 28, rainProb: 78, precipMm: 9.2 },
+    { hour: '19:00', tempC: 26, rainProb: 55, precipMm: 2.1 },
+    { hour: '22:00', tempC: 25, rainProb: 30, precipMm: 0.4 }
   ],
   source: 'fallback_seasonal'
 };
@@ -78,10 +80,12 @@ const PRESET_SNAPSHOTS: Record<Exclude<WeatherOverridePreset, 'live'>, Omit<Weat
     uvIndexMax: 3.5,
     peakRainHours: ['08:00', '16:00', '17:00', '18:00'],
     hourlySample: [
-      { hour: '08:00', tempC: 24, rainProb: 82, precipMm: 6.2 },
-      { hour: '12:00', tempC: 27, rainProb: 55, precipMm: 1.8 },
-      { hour: '17:00', tempC: 25, rainProb: 88, precipMm: 11.4 },
-      { hour: '20:00', tempC: 24, rainProb: 70, precipMm: 4.5 }
+      { hour: '07:00', tempC: 24, rainProb: 82, precipMm: 6.2 },
+      { hour: '10:00', tempC: 25, rainProb: 68, precipMm: 3.1 },
+      { hour: '13:00', tempC: 27, rainProb: 55, precipMm: 1.8 },
+      { hour: '16:00', tempC: 25, rainProb: 88, precipMm: 11.4 },
+      { hour: '19:00', tempC: 24, rainProb: 74, precipMm: 4.8 },
+      { hour: '22:00', tempC: 23, rainProb: 60, precipMm: 2.2 }
     ],
     source: 'simulated_preset'
   },
@@ -96,10 +100,12 @@ const PRESET_SNAPSHOTS: Record<Exclude<WeatherOverridePreset, 'live'>, Omit<Weat
     uvIndexMax: 10.5,
     peakRainHours: [],
     hourlySample: [
-      { hour: '08:00', tempC: 31, rainProb: 5, precipMm: 0 },
-      { hour: '12:00', tempC: 37, rainProb: 10, precipMm: 0 },
-      { hour: '17:00', tempC: 33, rainProb: 15, precipMm: 0 },
-      { hour: '20:00', tempC: 29, rainProb: 10, precipMm: 0 }
+      { hour: '07:00', tempC: 29, rainProb: 5, precipMm: 0 },
+      { hour: '10:00', tempC: 34, rainProb: 8, precipMm: 0 },
+      { hour: '13:00', tempC: 37, rainProb: 10, precipMm: 0 },
+      { hour: '16:00', tempC: 35, rainProb: 15, precipMm: 0 },
+      { hour: '19:00', tempC: 31, rainProb: 12, precipMm: 0 },
+      { hour: '22:00', tempC: 28, rainProb: 8, precipMm: 0 }
     ],
     source: 'simulated_preset'
   },
@@ -114,10 +120,12 @@ const PRESET_SNAPSHOTS: Record<Exclude<WeatherOverridePreset, 'live'>, Omit<Weat
     uvIndexMax: 4.8,
     peakRainHours: [],
     hourlySample: [
-      { hour: '08:00', tempC: 18, rainProb: 30, precipMm: 0.3 },
-      { hour: '12:00', tempC: 23, rainProb: 20, precipMm: 0 },
-      { hour: '17:00', tempC: 20, rainProb: 35, precipMm: 0.4 },
-      { hour: '20:00', tempC: 18, rainProb: 25, precipMm: 0.2 }
+      { hour: '07:00', tempC: 18, rainProb: 32, precipMm: 0.3 },
+      { hour: '10:00', tempC: 21, rainProb: 25, precipMm: 0.1 },
+      { hour: '13:00', tempC: 23, rainProb: 20, precipMm: 0 },
+      { hour: '16:00', tempC: 20, rainProb: 35, precipMm: 0.4 },
+      { hour: '19:00', tempC: 19, rainProb: 28, precipMm: 0.2 },
+      { hour: '22:00', tempC: 17, rainProb: 22, precipMm: 0.1 }
     ],
     source: 'simulated_preset'
   },
@@ -132,10 +140,12 @@ const PRESET_SNAPSHOTS: Record<Exclude<WeatherOverridePreset, 'live'>, Omit<Weat
     uvIndexMax: 8.2,
     peakRainHours: [],
     hourlySample: [
-      { hour: '08:00', tempC: 24, rainProb: 5, precipMm: 0 },
-      { hour: '12:00', tempC: 29, rainProb: 10, precipMm: 0 },
-      { hour: '17:00', tempC: 26, rainProb: 12, precipMm: 0 },
-      { hour: '20:00', tempC: 24, rainProb: 8, precipMm: 0 }
+      { hour: '07:00', tempC: 23, rainProb: 5, precipMm: 0 },
+      { hour: '10:00', tempC: 27, rainProb: 8, precipMm: 0 },
+      { hour: '13:00', tempC: 29, rainProb: 10, precipMm: 0 },
+      { hour: '16:00', tempC: 27, rainProb: 12, precipMm: 0 },
+      { hour: '19:00', tempC: 25, rainProb: 8, precipMm: 0 },
+      { hour: '22:00', tempC: 23, rainProb: 6, precipMm: 0 }
     ],
     source: 'simulated_preset'
   }
@@ -222,7 +232,7 @@ export async function fetchDaNangWeather(
 
     const peakRainHours: string[] = [];
     const daytimeProbs: number[] = [];
-    const targetHours = new Set(['08:00', '12:00', '17:00', '20:00']);
+    const targetHours = new Set(['07:00', '10:00', '13:00', '16:00', '19:00', '22:00']);
     const hourlySample: HourlyRainWindow[] = [];
 
     for (let i = 0; i < times.length; i++) {

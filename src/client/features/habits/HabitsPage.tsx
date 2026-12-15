@@ -2,17 +2,17 @@ import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import NumberFlow from '@number-flow/react';
 import {
-  AlertCircle,
   Archive,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Flame,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
+  Sparkles,
   Trash2,
   TrendingDown,
   Wallet
@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { useTrackerDocs } from '@/features/tracker/queries';
@@ -126,13 +127,57 @@ export function HabitsPage() {
   const upsertHabitLog = useUpsertHabitLog();
 
   const activeHabits = useMemo(
-    () => habitsQuery.habits.filter((h) => !h.archivedAt),
+    () =>
+      habitsQuery.habits
+        .filter((h) => !h.archivedAt)
+        .slice()
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt)),
     [habitsQuery.habits]
   );
   const archivedHabits = useMemo(
     () => habitsQuery.habits.filter((h) => Boolean(h.archivedAt)),
     [habitsQuery.habits]
   );
+
+  const handleMoveHabit = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= activeHabits.length) return;
+    const current = activeHabits[index];
+    const neighbor = activeHabits[targetIdx];
+
+    if (direction === -1) {
+      if (targetIdx === 0) {
+        updateHabit.mutate({ id: current.id, payload: { sortOrder: neighbor.sortOrder - 100 } });
+        return;
+      }
+      const beforeNeighbor = activeHabits[targetIdx - 1];
+      if (neighbor.sortOrder - beforeNeighbor.sortOrder >= 2) {
+        const mid = Math.floor((beforeNeighbor.sortOrder + neighbor.sortOrder) / 2);
+        updateHabit.mutate({ id: current.id, payload: { sortOrder: mid } });
+        return;
+      }
+    } else {
+      if (targetIdx === activeHabits.length - 1) {
+        updateHabit.mutate({ id: current.id, payload: { sortOrder: neighbor.sortOrder + 100 } });
+        return;
+      }
+      const afterNeighbor = activeHabits[targetIdx + 1];
+      if (afterNeighbor.sortOrder - neighbor.sortOrder >= 2) {
+        const mid = Math.floor((neighbor.sortOrder + afterNeighbor.sortOrder) / 2);
+        updateHabit.mutate({ id: current.id, payload: { sortOrder: mid } });
+        return;
+      }
+    }
+
+    // Fallback when two neighbors have identical or adjacent sortOrder integers
+    const currentOrder = current.sortOrder;
+    const neighborOrder =
+      neighbor.sortOrder === currentOrder
+        ? currentOrder + direction * 10
+        : neighbor.sortOrder;
+    updateHabit.mutate({ id: current.id, payload: { sortOrder: neighborOrder } });
+    updateHabit.mutate({ id: neighbor.id, payload: { sortOrder: currentOrder } });
+  };
 
   const handleRestoreHabit = (habit: Habit) => {
     updateHabit.mutate({ id: habit.id, payload: { archivedAt: null } });
@@ -245,6 +290,11 @@ export function HabitsPage() {
     return set;
   }, [logsQuery.logs]);
 
+  const todayHabitsDoneCount = useMemo(
+    () => activeHabits.filter((h) => habitLogKeySet.has(`${h.id}:${todayVn}`)).length,
+    [activeHabits, habitLogKeySet, todayVn]
+  );
+
   const openDayInToday = (dateKey: string) => {
     startTransition(() => {
       navigate(`/?date=${dateKey}`);
@@ -301,65 +351,44 @@ export function HabitsPage() {
           </h1>
         </div>
 
-        {/* Live Streak KPI + Quick Add */}
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-2.5 min-w-0">
-            <div className="size-9 rounded-lg bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
-              <Flame className="size-4" aria-hidden="true" />
-            </div>
-            <div className="leading-tight">
-              <div className="flex items-baseline gap-1.5">
-                <NumberFlow
-                  value={streakDays}
-                  locales="vi-VN"
-                  className="font-display text-2xl font-semibold tabular-nums text-ink"
-                />
-                <span className="text-xs font-medium text-ink-secondary">ngày</span>
-              </div>
-              <div className="text-[11px] font-mono text-ink-muted">Chuỗi liên tiếp</div>
-            </div>
+        {/* Live Streak Hero KPI (single clear focus in header) */}
+        <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-2.5 shrink-0 shadow-[var(--shadow-card),var(--card-inset-highlight)]">
+          <div className="size-9 rounded-lg bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
+            <Flame className="size-4" aria-hidden="true" />
           </div>
-
-          <Button onClick={openCreateDialog} className="min-h-11 sm:min-h-10">
-            <Plus className="size-4" aria-hidden="true" />
-            <span>Thói quen mới</span>
-          </Button>
+          <div className="leading-tight">
+            <div className="flex items-baseline gap-1.5">
+              <NumberFlow
+                value={streakDays}
+                locales="vi-VN"
+                className="font-display text-2xl font-semibold tabular-nums text-ink"
+              />
+              <span className="text-xs font-medium text-ink-secondary">ngày</span>
+            </div>
+            <div className="text-[11px] font-mono text-ink-muted">Chuỗi liên tiếp</div>
+          </div>
         </div>
       </section>
 
-      {/* SECTION 1: Tổng quan Tuần */}
-      <section aria-labelledby="week-overview-heading" className="space-y-4">
-        {tracker.isLoading ? (
-          <Card>
-            <CardHeader className="space-y-2">
-              <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-4 w-72 max-w-full" />
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-7 gap-1.5">
-                {Array.from({ length: 7 }).map((_, i) => (
-                  <Skeleton key={i} className="h-18 rounded-lg" />
-                ))}
-              </div>
-              <Skeleton className="h-11 w-full rounded-lg" />
-            </CardContent>
-          </Card>
-        ) : tracker.isError ? (
-          <Card className="border-status-danger/40">
-            <CardContent className="py-6 flex flex-col items-center text-center gap-3">
-              <div className="size-10 rounded-xl bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
-                <AlertCircle className="size-5" aria-hidden="true" />
-              </div>
-              <h2 id="week-overview-heading" className="text-base font-semibold text-ink">
-                Không tải được dữ liệu tuần
-              </h2>
-              <Button variant="outline" size="sm" onClick={() => void tracker.refetch()}>
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                <span>Thử lại</span>
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
+      {/* SECTION 1: Tổng quan Tuần (TrackerLoadGuard handles tracker.isError at top) */}
+      {!tracker.isError && (
+        <section aria-labelledby="week-overview-heading" className="space-y-4">
+          {tracker.isLoading ? (
+            <Card>
+              <CardHeader className="space-y-2">
+                <Skeleton className="h-6 w-48" />
+                <Skeleton className="h-4 w-72 max-w-full" />
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-7 gap-1.5">
+                  {Array.from({ length: 7 }).map((_, i) => (
+                    <Skeleton key={i} className="h-18 rounded-lg" />
+                  ))}
+                </div>
+                <Skeleton className="h-11 w-full rounded-lg" />
+              </CardContent>
+            </Card>
+          ) : (
           <Card className="min-w-0">
             <CardHeader className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -649,19 +678,34 @@ export function HabitsPage() {
               </div>
             </CardContent>
           </Card>
-        )}
-      </section>
+          )}
+        </section>
+      )}
 
       {/* SECTION 2: Thói quen cá nhân */}
       <section aria-labelledby="custom-habits-heading" className="space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-0.5 min-w-0">
-            <h2
-              id="custom-habits-heading"
-              className="font-display text-2xl font-semibold text-ink"
-            >
-              Thói quen cá nhân
-            </h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="custom-habits-heading"
+                className="font-display text-2xl font-semibold text-ink"
+              >
+                Thói quen cá nhân
+              </h2>
+              {activeHabits.length > 0 && (
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-xs tabular-nums font-medium border',
+                    todayHabitsDoneCount === activeHabits.length
+                      ? 'bg-status-success-soft text-status-success-fg border-status-success/35'
+                      : 'bg-surface-2 text-ink-secondary border-border'
+                  )}
+                >
+                  Hôm nay: {todayHabitsDoneCount}/{activeHabits.length} thói quen
+                </span>
+              )}
+            </div>
             <p className="text-xs font-mono tabular-nums text-ink-muted">
               {planCompleted
                 ? `${formatVnShortDate(fullMonToSun[0])}–${formatVnShortDate(fullMonToSun[6])}`
@@ -700,19 +744,20 @@ export function HabitsPage() {
                 </Button>
               </div>
             )}
-            {activeHabits.length > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={openCreateDialog}
-                className="min-h-10 sm:min-h-9"
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span>Thêm thói quen</span>
-              </Button>
-            )}
+            <Button onClick={openCreateDialog} size="sm" className="min-h-10 sm:min-h-9">
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Thói quen mới</span>
+            </Button>
           </div>
         </div>
+
+        {logsQuery.isError && (
+          <ErrorState
+            compact
+            title="Không tải được nhật ký tick thói quen"
+            onRetry={() => void logsQuery.refetch()}
+          />
+        )}
 
         {habitsQuery.isLoading ? (
           <Card>
@@ -722,43 +767,42 @@ export function HabitsPage() {
             </CardContent>
           </Card>
         ) : habitsQuery.isError ? (
-          <Card className="border-status-danger/40">
-            <CardContent className="py-6 flex flex-col items-center text-center gap-3">
-              <p className="text-sm font-semibold text-ink">Không tải được danh sách thói quen</p>
-              <Button variant="outline" size="sm" onClick={() => void habitsQuery.refetch()}>
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                <span>Thử lại</span>
-              </Button>
-            </CardContent>
-          </Card>
+          <ErrorState
+            title="Không tải được danh sách thói quen"
+            onRetry={() => void habitsQuery.refetch()}
+          />
         ) : activeHabits.length === 0 ? (
-          <Card>
-            <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-              <p className="text-sm text-ink-secondary">Chưa có thói quen cá nhân nào.</p>
+          <EmptyState
+            icon={<Sparkles className="size-5" />}
+            title="Chưa có thói quen cá nhân nào"
+            description="Thêm 2–3 thói quen nhỏ hằng ngày như đọc sách, uống nước hoặc giãn cơ để duy trì chuỗi."
+            action={
               <Button onClick={openCreateDialog} className="min-h-10">
                 <Plus className="size-4" aria-hidden="true" />
                 <span>Thêm thói quen</span>
               </Button>
-            </CardContent>
-          </Card>
+            }
+          />
         ) : (
           <Card className="min-w-0">
             <CardContent className="pt-4 pb-2 px-3 sm:px-4">
               <div
                 aria-hidden="true"
-                className="hidden md:grid md:grid-cols-[minmax(0,1fr)_322px_124px_36px] items-center gap-3 pb-2.5 border-b border-border text-xs font-mono text-ink-muted"
+                className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_322px_124px_96px] items-center gap-3 pb-2.5 border-b border-border text-xs font-mono text-ink-muted"
               >
                 <span>Thói quen</span>
                 <div className="grid grid-cols-7 gap-1 text-center">
                   {fullMonToSun.map((d) => {
                     const dow = dayOfWeekVn(d);
                     const isToday = d === todayVn;
+                    const isFuture = d > todayVn;
                     return (
                       <div
                         key={d}
                         className={cn(
                           'flex flex-col items-center leading-tight',
-                          isToday && 'text-accent font-semibold'
+                          isToday && 'text-accent font-semibold',
+                          isFuture && 'opacity-55'
                         )}
                       >
                         <span>{WD_SHORT[dow]}</span>
@@ -772,18 +816,20 @@ export function HabitsPage() {
               </div>
 
               <div className="divide-y divide-border">
-                {activeHabits.map((habit) => {
+                {activeHabits.map((habit, habitIdx) => {
                   const colorMeta = getHabitColorMeta(habit.color);
                   const doneInWeek = fullMonToSun.filter((d) =>
                     habitLogKeySet.has(`${habit.id}:${d}`)
                   ).length;
                   const habitStreak = computeCustomHabitStreak(habit.id, habitLogKeySet, todayVn);
                   const metTarget = doneInWeek >= habit.targetPerWeek;
+                  const isFirst = habitIdx === 0;
+                  const isLast = habitIdx === activeHabits.length - 1;
 
                   return (
                     <div
                       key={habit.id}
-                      className="py-3.5 first:pt-2 md:first:pt-3.5 flex flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_322px_124px_36px] md:items-center md:gap-3 min-w-0"
+                      className="py-3.5 first:pt-2 lg:first:pt-3.5 flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_322px_124px_96px] lg:items-center lg:gap-3 min-w-0"
                     >
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -794,13 +840,13 @@ export function HabitsPage() {
                           />
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-ink truncate">{habit.name}</p>
-                            <p className="text-xs text-ink-muted font-mono tabular-nums md:hidden">
+                            <p className="text-xs text-ink-muted font-mono tabular-nums lg:hidden">
                               Mục tiêu {habit.targetPerWeek}/tuần
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0 md:hidden">
+                        <div className="flex items-center gap-1.5 shrink-0 lg:hidden">
                           <span
                             className={cn(
                               'font-mono text-xs tabular-nums font-semibold px-2 py-0.5 rounded-full',
@@ -818,6 +864,32 @@ export function HabitsPage() {
                             <Flame className="size-3.5 text-accent" aria-hidden="true" />
                             <NumberFlow value={habitStreak} locales="vi-VN" />
                           </span>
+                          {activeHabits.length > 1 && (
+                            <div className="inline-flex items-center">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={isFirst || updateHabit.isPending}
+                                onClick={() => handleMoveHabit(habitIdx, -1)}
+                                aria-label={`Đưa thói quen ${habit.name} lên`}
+                                className="min-h-9 min-w-8 text-ink-muted hover:text-ink"
+                              >
+                                <ChevronUp className="size-3.5" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={isLast || updateHabit.isPending}
+                                onClick={() => handleMoveHabit(habitIdx, 1)}
+                                aria-label={`Đưa thói quen ${habit.name} xuống`}
+                                className="min-h-9 min-w-8 text-ink-muted hover:text-ink"
+                              >
+                                <ChevronDown className="size-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          )}
                           <Button
                             type="button"
                             variant="ghost"
@@ -840,14 +912,19 @@ export function HabitsPage() {
                           const dow = dayOfWeekVn(dateKey);
                           const isDone = habitLogKeySet.has(`${habit.id}:${dateKey}`);
                           const isToday = dateKey === todayVn;
+                          const isFuture = dateKey > todayVn;
 
                           return (
                             <div key={dateKey} className="flex flex-col items-center gap-1 min-w-0">
                               <span
                                 aria-hidden="true"
                                 className={cn(
-                                  'md:hidden text-[10px] font-mono tabular-nums',
-                                  isToday ? 'text-accent font-semibold' : 'text-ink-muted'
+                                  'lg:hidden text-[10px] font-mono tabular-nums',
+                                  isToday
+                                    ? 'text-accent font-semibold'
+                                    : isFuture
+                                      ? 'text-ink-muted opacity-55'
+                                      : 'text-ink-muted'
                                 )}
                               >
                                 {WD_SHORT[dow]}
@@ -856,9 +933,9 @@ export function HabitsPage() {
                                 type="button"
                                 role="checkbox"
                                 aria-checked={isDone}
-                                aria-label={`${habit.name} · ${WD_FULL[dow]} ${formatVnShortDate(dateKey)}: ${isDone ? 'Đã hoàn thành' : 'Chưa làm'}`}
+                                aria-label={`${habit.name} · ${WD_FULL[dow]} ${formatVnShortDate(dateKey)}: ${isDone ? 'Đã hoàn thành' : isFuture ? 'Ngày chưa tới' : 'Chưa làm'}`}
                                 onClick={() => handleToggleHabitDay(habit.id, dateKey, isDone)}
-                                className="flex items-center justify-center w-full min-h-11 md:min-h-10 rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
+                                className="flex items-center justify-center w-full min-h-11 lg:min-h-10 rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
                               >
                                 <span
                                   className={cn(
@@ -869,7 +946,9 @@ export function HabitsPage() {
                                           colorMeta.fgClass,
                                           colorMeta.borderClass
                                         )
-                                      : 'border-border bg-bg text-transparent hover:border-border-strong hover:bg-surface-2',
+                                      : isFuture
+                                        ? 'border-dashed border-border bg-bg/50 text-transparent opacity-55 hover:opacity-85 hover:border-border-strong'
+                                        : 'border-border bg-bg text-transparent hover:border-border-strong hover:bg-surface-2',
                                     isToday && !isDone && 'border-accent/60'
                                   )}
                                 >
@@ -881,7 +960,7 @@ export function HabitsPage() {
                         })}
                       </div>
 
-                      <div className="hidden md:flex items-center justify-end gap-2.5 shrink-0">
+                      <div className="hidden lg:flex items-center justify-end gap-2.5 shrink-0">
                         <span
                           className={cn(
                             'font-mono text-xs tabular-nums font-semibold px-2 py-0.5 rounded-full',
@@ -902,16 +981,42 @@ export function HabitsPage() {
                         </span>
                       </div>
 
-                      <div className="hidden md:flex justify-end">
+                      <div className="hidden lg:flex items-center justify-end gap-0.5">
+                        {activeHabits.length > 1 && (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={isFirst || updateHabit.isPending}
+                              onClick={() => handleMoveHabit(habitIdx, -1)}
+                              aria-label={`Đưa thói quen ${habit.name} lên`}
+                              className="size-7 text-ink-muted hover:text-ink"
+                            >
+                              <ChevronUp className="size-3.5" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={isLast || updateHabit.isPending}
+                              onClick={() => handleMoveHabit(habitIdx, 1)}
+                              aria-label={`Đưa thói quen ${habit.name} xuống`}
+                              className="size-7 text-ink-muted hover:text-ink"
+                            >
+                              <ChevronDown className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          </>
+                        )}
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
                           onClick={() => openEditDialog(habit)}
                           aria-label={`Chỉnh sửa thói quen ${habit.name}`}
-                          className="size-9 text-ink-muted hover:text-ink"
+                          className="size-8 text-ink-muted hover:text-ink"
                         >
-                          <Pencil className="size-4" aria-hidden="true" />
+                          <Pencil className="size-3.5" aria-hidden="true" />
                         </Button>
                       </div>
                     </div>

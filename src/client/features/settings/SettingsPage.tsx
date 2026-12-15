@@ -3,12 +3,16 @@ import { useLocation } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
+  CalendarDays,
   Check,
   Download,
   Image as ImageIcon,
+  Keyboard,
   Loader2,
+  Lock,
   LogOut,
   RefreshCw,
+  Save,
   SlidersHorizontal,
   Target,
   Trash2,
@@ -18,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { compressWallpaperImage } from '@/lib/image-pipeline';
+import { getCmdShortcutLabel } from '@/lib/platform';
 import { useAuth } from '@/app/providers/AuthProvider';
 import {
   ACCENT_PRESETS,
@@ -57,6 +62,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/state-blocks';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
@@ -100,6 +108,18 @@ interface ImportPreviewState {
   appCount: number;
 }
 
+const WALLPAPER_OPACITY_PRESETS: Array<{ label: string; value: number }> = [
+  { label: 'Nhẹ 20%', value: 0.2 },
+  { label: 'Vừa 35%', value: 0.35 },
+  { label: 'Rõ 50%', value: 0.5 }
+];
+
+function splitDeepWorkTimes(raw: string): { start: string; end: string } {
+  const m = raw.trim().match(/^(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})$/);
+  if (m) return { start: m[1], end: m[2] };
+  return { start: '08:30', end: '11:30' };
+}
+
 function downloadJsonBlob(obj: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -115,7 +135,8 @@ export function SettingsPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const { logout } = useAuth();
-  const { theme, setTheme, accent, setAccent, reducedMotion, setReducedMotion } = useTheme();
+  const { theme, resolvedTheme, setTheme, accent, setAccent, reducedMotion, setReducedMotion } =
+    useTheme();
   const { preferences } = usePreferences();
   const updatePrefs = useUpdatePreferences();
   const uploadWallpaper = useUploadWallpaper();
@@ -158,19 +179,25 @@ export function SettingsPage() {
     }
   };
 
-  const handleWallpaperOpacityChange = (nextOpacity: number) => {
+  const handleWallpaperOpacityChange = (nextOpacity: number, immediate = false) => {
     const clamped = Math.min(0.65, Math.max(0.1, Math.round(nextOpacity * 100) / 100));
     queryClient.setQueryData<UserPreferences>(PREFERENCES_KEY, (prev) =>
       prev ? { ...prev, wallpaperOpacity: clamped } : { ...preferences, wallpaperOpacity: clamped }
     );
     if (wallpaperOpacityTimerRef.current !== null) {
       window.clearTimeout(wallpaperOpacityTimerRef.current);
+      wallpaperOpacityTimerRef.current = null;
+    }
+    if (immediate) {
+      updatePrefs.mutate({ wallpaperOpacity: clamped });
+      return;
     }
     wallpaperOpacityTimerRef.current = window.setTimeout(() => {
       wallpaperOpacityTimerRef.current = null;
       updatePrefs.mutate({ wallpaperOpacity: clamped });
     }, 200);
   };
+
   const tracker = useTrackerDocs();
   const { state: trackerState, rawDocs, hasAnySqlData, isReady: trackerIsReady } = tracker;
   const putDoc = usePutTrackerDoc();
@@ -286,15 +313,14 @@ export function SettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackerIsReady, savedRoadmapStart, savedBackbone]);
 
-  const handleSaveRoadmapCycle = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitRoadmapCycle = (): boolean => {
     if (!trackerIsReady) {
       toast.error('Dữ liệu Lộ trình chưa tải xong.');
-      return;
+      return false;
     }
     if (!isDayKey(roadmapStartDraft)) {
       toast.error('Ngày bắt đầu không hợp lệ.');
-      return;
+      return false;
     }
     const cleanBackbone = backboneDraft.trim().slice(0, 400);
     const {
@@ -317,11 +343,22 @@ export function SettingsPage() {
         }
       }
     );
+    return true;
+  };
+
+  const handleSaveRoadmapCycle = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitRoadmapCycle();
   };
 
   const handleResetRoadmapCycle = () => {
     setRoadmapStartDraft(ROADMAP_START_VN);
     setBackboneDraft(ROADMAP_BACKBONE_DEFAULT);
+  };
+
+  const revertRoadmapDraft = () => {
+    setRoadmapStartDraft(savedRoadmapStart);
+    setBackboneDraft(savedBackbone);
   };
 
   useDirtyFormGuard(dnaDirty || roadmapDirty);
@@ -373,14 +410,13 @@ export function SettingsPage() {
     onError: showSettingsError('Không thể lưu ngữ cảnh cá nhân')
   });
 
-  const handleSaveDna = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!dnaDraft) return;
+  const submitDna = (): boolean => {
+    if (!dnaDraft) return false;
     const rawDw = dnaDraft.boundaries.deepWorkWindow.trim() || '08:30 - 11:30';
     const parsedDw = parseDeepWorkWindow(rawDw);
     if (!parsedDw) {
-      toast.error('Khung tập trung sâu cần dạng HH:mm - HH:mm trong 07:35–12:55.');
-      return;
+      toast.error('Khung tập trung sâu cần nằm trong khoảng 07:35–12:55 và giờ kết thúc sau giờ bắt đầu.');
+      return false;
     }
     const normalizedDw = `${parsedDw.start} - ${parsedDw.end}`;
     const { hours48Max, days7Max, days30Max } = dnaDraft.boundaries.coolingTiersVnd;
@@ -394,7 +430,7 @@ export function SettingsPage() {
       !(hours48Max < days7Max && days7Max < days30Max)
     ) {
       toast.error('Ngưỡng Chờ mua phải tăng dần (48h < 7 ngày < 30 ngày).');
-      return;
+      return false;
     }
     const favoriteColors = favColorsInput
       .split(',')
@@ -428,6 +464,22 @@ export function SettingsPage() {
         deepWorkWindow: normalizedDw
       }
     });
+    return true;
+  };
+
+  const handleSaveDna = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitDna();
+  };
+
+  const handleDiscardAllPersonal = () => {
+    if (roadmapDirty) revertRoadmapDraft();
+    if (dnaDirty) resetDnaDraft();
+  };
+
+  const handleSaveAllPersonal = () => {
+    if (roadmapDirty) submitRoadmapCycle();
+    if (dnaDirty) submitDna();
   };
 
   // Connection status & DEV tools
@@ -609,22 +661,35 @@ export function SettingsPage() {
     updatePrefs.mutate({ reducedMotion: next });
   };
 
+  const deepWorkParts = useMemo(
+    () => splitDeepWorkTimes(dnaDraft?.boundaries.deepWorkWindow ?? '08:30 - 11:30'),
+    [dnaDraft?.boundaries.deepWorkWindow]
+  );
+
+  const shortcutItems = useMemo(
+    () => [
+      { keys: getCmdShortcutLabel(), desc: 'Mở Bảng lệnh nhanh (đi tới trang, đổi theme)' },
+      { keys: 'N', desc: 'Mở Thêm nhanh (Việc, Sự kiện, Link, Chờ mua)' },
+      { keys: '1 / T', desc: 'Về trang Hôm nay' },
+      { keys: '2', desc: 'Mở Lịch tuần / tháng' },
+      { keys: '3', desc: 'Mở danh sách Việc' },
+      { keys: '4', desc: 'Mở Thói quen & Tuần' },
+      { keys: 'Esc', desc: 'Đóng hộp thoại hoặc bảng lệnh' }
+    ],
+    []
+  );
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-5">
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-          Cài đặt
-        </h1>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void logout()}
-          className="min-h-9 text-status-danger-fg hover:bg-status-danger-soft hover:text-status-danger-fg"
-        >
-          <LogOut className="size-3.5" aria-hidden="true" />
-          <span>Khoá phiên PIN</span>
-        </Button>
+        <div className="min-w-0 space-y-1">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
+            Cài đặt
+          </h1>
+          <p className="text-xs sm:text-sm text-ink-secondary">
+            Tuỳ chỉnh giao diện, lịch trình cá nhân, quy tắc gợi ý và sao lưu dữ liệu.
+          </p>
+        </div>
       </header>
 
       <TrackerLoadGuard
@@ -663,257 +728,324 @@ export function SettingsPage() {
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: GIAO DIỆN */}
+        {/* TAB 1: GIAO DIỆN — Cân bằng 2 cột Desktop (Chủ đề & Ảnh nền + Lịch & Phím tắt) */}
         <TabsContent value="appearance">
-          <Card className="min-w-0 max-w-2xl">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <SlidersHorizontal className="size-4 text-accent" aria-hidden="true" />
-                <span>Hiển thị &amp; Chủ đề</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="space-y-2">
-                <span className="text-xs font-medium text-ink">Chế độ màu</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      ['light', 'Sáng'],
-                      ['dark', 'Tối'],
-                      ['system', 'Hệ thống']
-                    ] as const
-                  ).map(([m, label]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => handleThemeChange(m)}
-                      aria-pressed={theme === m}
-                      className={cn(
-                        'h-9 rounded-md border text-xs font-medium cursor-pointer transition-colors',
-                        theme === m
-                          ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
-                          : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <span className="text-xs font-medium text-ink">Màu điểm nhấn</span>
-                <div className="flex flex-wrap gap-2">
-                  {ACCENT_PRESETS.map((p) => {
-                    const active = accent === p.key;
-                    return (
+          <div className="grid gap-5 lg:grid-cols-2 items-start">
+            {/* Cột trái: Chủ đề & Ảnh nền */}
+            <Card className="min-w-0">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <SlidersHorizontal className="size-4 text-accent" aria-hidden="true" />
+                  <span>Chủ đề &amp; Ảnh nền</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-ink">Chế độ màu</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        ['light', 'Sáng'],
+                        ['dark', 'Tối'],
+                        ['system', 'Hệ thống']
+                      ] as const
+                    ).map(([m, label]) => (
                       <button
-                        key={p.key}
+                        key={m}
                         type="button"
-                        onClick={() => handleAccentChange(p.key)}
-                        aria-pressed={active}
+                        onClick={() => handleThemeChange(m)}
+                        aria-pressed={theme === m}
                         className={cn(
-                          'inline-flex items-center gap-2 rounded-md border px-3 h-9 text-xs font-medium cursor-pointer',
-                          active
-                            ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                            : 'border-border bg-bg text-ink hover:bg-surface-2'
+                          'min-h-10 sm:min-h-9 rounded-md border text-xs font-medium cursor-pointer transition-colors',
+                          theme === m
+                            ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
+                            : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
                         )}
                       >
-                        <span
-                          className="size-3 rounded-full border border-border-strong"
-                          style={{ backgroundColor: p.swatch }}
-                          aria-hidden="true"
-                        />
-                        <span>{p.label}</span>
-                        {active && <Check className="size-3.5" aria-hidden="true" />}
+                        {label}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label htmlFor="pref-weekstart" className="text-xs">
-                    Ngày đầu tuần
-                  </Label>
-                  <select
-                    id="pref-weekstart"
-                    value={preferences.weekStartsOn}
-                    onChange={(e) =>
-                      updatePrefs.mutate({ weekStartsOn: Number(e.target.value) as 0 | 1 })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
-                  >
-                    <option value={1}>Thứ Hai</option>
-                    <option value={0}>Chủ Nhật</option>
-                  </select>
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-ink">Màu điểm nhấn</span>
+                  <div className="flex flex-wrap gap-2">
+                    {ACCENT_PRESETS.map((p) => {
+                      const active = accent === p.key;
+                      const swatchColor = resolvedTheme === 'dark' ? p.swatchDark : p.swatch;
+                      return (
+                        <button
+                          key={p.key}
+                          type="button"
+                          onClick={() => handleAccentChange(p.key)}
+                          aria-pressed={active}
+                          className={cn(
+                            'inline-flex items-center gap-2 rounded-md border px-3 min-h-10 sm:min-h-9 text-xs font-medium cursor-pointer transition-colors',
+                            active
+                              ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                              : 'border-border bg-bg text-ink hover:bg-surface-2'
+                          )}
+                        >
+                          <span
+                            className="size-3.5 rounded-full border border-border-strong shrink-0"
+                            style={{ backgroundColor: swatchColor }}
+                            aria-hidden="true"
+                          />
+                          <span>{p.label}</span>
+                          {active && <Check className="size-3.5" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <Label htmlFor="pref-timefmt" className="text-xs">
-                    Định dạng giờ
-                  </Label>
-                  <select
-                    id="pref-timefmt"
-                    value={preferences.timeFormat}
-                    onChange={(e) =>
-                      updatePrefs.mutate({ timeFormat: e.target.value as '24h' | '12h' })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
-                  >
-                    <option value="24h">24 giờ (14:30)</option>
-                    <option value="12h">12 giờ (2:30 PM)</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="pref-calview" className="text-xs">
-                    Chế độ Lịch mặc định
-                  </Label>
-                  <select
-                    id="pref-calview"
-                    value={preferences.defaultCalendarView}
-                    onChange={(e) =>
-                      updatePrefs.mutate({
-                        defaultCalendarView: e.target.value as CalendarViewMode
-                      })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
-                  >
-                    <option value="week">Tuần</option>
-                    <option value="month">Tháng</option>
-                    <option value="day">Ngày</option>
-                    <option value="agenda">Lịch trình</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
+
+                <div className="space-y-1.5">
                   <Label htmlFor="pref-rm" className="text-xs">
                     Giảm chuyển động
                   </Label>
-                  <select
+                  <Select
                     id="pref-rm"
                     value={reducedMotion}
                     onChange={(e) =>
                       handleReducedMotionChange(e.target.value as ReducedMotionPref)
                     }
-                    className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-ink"
                   >
                     <option value="system">Theo hệ điều hành</option>
                     <option value="always">Luôn giảm</option>
                     <option value="never">Đầy đủ</option>
-                  </select>
+                  </Select>
                 </div>
-              </div>
 
-              <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg px-3 py-2.5 cursor-pointer">
-                <span className="text-xs font-medium text-ink">
-                  Hiện Khung ngày mẫu trên Hôm nay
-                </span>
-                <Switch
-                  checked={preferences.showTemplateSchedule}
-                  onCheckedChange={(v) =>
-                    updatePrefs.mutate({ showTemplateSchedule: Boolean(v) })
-                  }
-                />
-              </label>
+                {/* Ảnh nền tuỳ chỉnh (mặc định tắt) */}
+                <div className="rounded-lg border border-border bg-bg p-3 space-y-3">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="inline-flex items-center gap-2 text-xs font-medium text-ink">
+                      <ImageIcon className="size-3.5 text-ink-muted" aria-hidden="true" />
+                      <span>Ảnh nền tuỳ chỉnh</span>
+                    </span>
+                    <Switch
+                      aria-label="Bật ảnh nền tuỳ chỉnh"
+                      checked={preferences.wallpaperEnabled}
+                      onCheckedChange={(v) =>
+                        updatePrefs.mutate({ wallpaperEnabled: Boolean(v) })
+                      }
+                    />
+                  </label>
 
-              {/* Ảnh nền tuỳ chỉnh (mặc định tắt) */}
-              <div className="rounded-lg border border-border bg-bg p-3 space-y-3">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-ink">
-                    <ImageIcon className="size-3.5 text-ink-muted" aria-hidden="true" />
-                    <span>Ảnh nền tuỳ chỉnh</span>
-                  </span>
-                  <Switch
-                    aria-label="Bật ảnh nền tuỳ chỉnh"
-                    checked={preferences.wallpaperEnabled}
-                    onCheckedChange={(v) =>
-                      updatePrefs.mutate({ wallpaperEnabled: Boolean(v) })
-                    }
-                  />
-                </label>
-
-                {(preferences.wallpaperEnabled || Boolean(preferences.wallpaperUrl)) && (
-                  <div className="space-y-3 pt-2.5 border-t border-border">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {preferences.wallpaperUrl && (
-                        <div className="h-12 w-20 rounded-md border border-border overflow-hidden bg-surface shrink-0">
-                          <img
-                            src={preferences.wallpaperUrl}
-                            alt="Xem trước ảnh nền"
-                            className="size-full object-cover"
-                          />
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          ref={wallpaperInputRef}
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={(e) => void handleWallpaperFileChange(e)}
-                          className="sr-only"
-                          aria-label="Chọn tệp ảnh nền"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={compressingWallpaper || uploadWallpaper.isPending}
-                          onClick={() => wallpaperInputRef.current?.click()}
-                        >
-                          {compressingWallpaper || uploadWallpaper.isPending ? (
-                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Upload className="size-3.5" aria-hidden="true" />
-                          )}
-                          <span>{preferences.wallpaperUrl ? 'Đổi ảnh' : 'Tải ảnh lên'}</span>
-                        </Button>
+                  {(preferences.wallpaperEnabled || Boolean(preferences.wallpaperUrl)) && (
+                    <div className="space-y-3 pt-2.5 border-t border-border">
+                      <div className="flex flex-wrap items-center gap-3">
                         {preferences.wallpaperUrl && (
+                          <div className="h-12 w-20 rounded-md border border-border overflow-hidden bg-surface shrink-0">
+                            <img
+                              src={preferences.wallpaperUrl}
+                              alt="Xem trước ảnh nền"
+                              className="size-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            ref={wallpaperInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => void handleWallpaperFileChange(e)}
+                            className="sr-only"
+                            aria-label="Chọn tệp ảnh nền"
+                          />
                           <Button
                             type="button"
                             size="sm"
-                            variant="ghost"
-                            disabled={deleteWallpaper.isPending}
-                            onClick={() => deleteWallpaper.mutate()}
-                            className="text-ink-muted hover:text-status-danger-fg"
+                            variant="outline"
+                            disabled={compressingWallpaper || uploadWallpaper.isPending}
+                            onClick={() => wallpaperInputRef.current?.click()}
+                            className="min-h-10 sm:min-h-8"
                           >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
-                            <span>Xoá ảnh</span>
+                            {compressingWallpaper || uploadWallpaper.isPending ? (
+                              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Upload className="size-3.5" aria-hidden="true" />
+                            )}
+                            <span>{preferences.wallpaperUrl ? 'Đổi ảnh' : 'Tải ảnh lên'}</span>
                           </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    {preferences.wallpaperEnabled && preferences.wallpaperUrl && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <Label htmlFor="pref-wallpaper-opacity" className="text-xs text-ink-secondary">
-                            Độ rõ ảnh nền
-                          </Label>
-                          <span className="font-mono tabular-nums text-ink-muted">
-                            {Math.round(preferences.wallpaperOpacity * 100)}%
-                          </span>
+                          {preferences.wallpaperUrl && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={deleteWallpaper.isPending}
+                              onClick={() => deleteWallpaper.mutate()}
+                              className="min-h-10 sm:min-h-8 text-ink-muted hover:text-status-danger-fg"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                              <span>Xoá ảnh</span>
+                            </Button>
+                          )}
                         </div>
-                        <input
-                          id="pref-wallpaper-opacity"
-                          type="range"
-                          min={0.1}
-                          max={0.65}
-                          step={0.05}
-                          value={preferences.wallpaperOpacity}
-                          onChange={(e) => handleWallpaperOpacityChange(Number(e.target.value))}
-                          className="w-full accent-[var(--accent)] cursor-pointer"
-                        />
                       </div>
-                    )}
+
+                      {preferences.wallpaperEnabled && preferences.wallpaperUrl && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <Label
+                              htmlFor="pref-wallpaper-opacity"
+                              className="text-xs text-ink-secondary"
+                            >
+                              Độ rõ ảnh nền
+                            </Label>
+                            <span className="font-mono tabular-nums text-ink-muted">
+                              {Math.round(preferences.wallpaperOpacity * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            id="pref-wallpaper-opacity"
+                            type="range"
+                            min={0.1}
+                            max={0.65}
+                            step={0.05}
+                            value={preferences.wallpaperOpacity}
+                            onChange={(e) => handleWallpaperOpacityChange(Number(e.target.value))}
+                            className="w-full accent-[var(--accent)] cursor-pointer"
+                          />
+                          <div
+                            className="grid grid-cols-3 gap-1.5 pt-0.5"
+                            role="group"
+                            aria-label="Mức độ rõ ảnh nền nhanh"
+                          >
+                            {WALLPAPER_OPACITY_PRESETS.map((preset) => {
+                              const active = Math.abs(preferences.wallpaperOpacity - preset.value) < 0.025;
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => handleWallpaperOpacityChange(preset.value, true)}
+                                  className={cn(
+                                    'min-h-9 sm:min-h-8 cursor-pointer rounded-md border text-[11px] font-medium transition-colors',
+                                    active
+                                      ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                                      : 'border-border bg-surface text-ink-secondary hover:text-ink'
+                                  )}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Cột phải: Lịch & Phím tắt */}
+            <div className="space-y-5 min-w-0">
+              <Card className="min-w-0">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarDays className="size-4 text-accent" aria-hidden="true" />
+                    <span>Hiển thị Lịch</span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pref-weekstart" className="text-xs">
+                        Ngày đầu tuần
+                      </Label>
+                      <Select
+                        id="pref-weekstart"
+                        value={String(preferences.weekStartsOn)}
+                        onChange={(e) =>
+                          updatePrefs.mutate({ weekStartsOn: Number(e.target.value) as 0 | 1 })
+                        }
+                      >
+                        <option value="1">Thứ Hai</option>
+                        <option value="0">Chủ Nhật</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pref-timefmt" className="text-xs">
+                        Định dạng giờ
+                      </Label>
+                      <Select
+                        id="pref-timefmt"
+                        value={preferences.timeFormat}
+                        onChange={(e) =>
+                          updatePrefs.mutate({ timeFormat: e.target.value as '24h' | '12h' })
+                        }
+                      >
+                        <option value="24h">24 giờ (14:30)</option>
+                        <option value="12h">12 giờ (2:30 PM)</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="pref-calview" className="text-xs">
+                        Chế độ Lịch mặc định
+                      </Label>
+                      <Select
+                        id="pref-calview"
+                        value={preferences.defaultCalendarView}
+                        onChange={(e) =>
+                          updatePrefs.mutate({
+                            defaultCalendarView: e.target.value as CalendarViewMode
+                          })
+                        }
+                      >
+                        <option value="week">Tuần</option>
+                        <option value="month">Tháng</option>
+                        <option value="day">Ngày</option>
+                        <option value="agenda">Lịch trình</option>
+                      </Select>
+                    </div>
                   </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+
+                  <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border bg-bg px-3 py-2.5 cursor-pointer">
+                    <span className="text-xs font-medium text-ink">
+                      Hiện Khung ngày mẫu trên Hôm nay
+                    </span>
+                    <Switch
+                      checked={preferences.showTemplateSchedule}
+                      onCheckedChange={(v) =>
+                        updatePrefs.mutate({ showTemplateSchedule: Boolean(v) })
+                      }
+                    />
+                  </label>
+                </CardContent>
+              </Card>
+
+              <Card className="min-w-0">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Keyboard className="size-4 text-accent" aria-hidden="true" />
+                    <span>Phím tắt bàn phím</span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ul className="divide-y divide-border/70">
+                    {shortcutItems.map((sc) => (
+                      <li
+                        key={sc.keys}
+                        className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 text-xs"
+                      >
+                        <span className="text-ink-secondary">{sc.desc}</span>
+                        <kbd className="shrink-0 rounded-md border border-border bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+                          {sc.keys}
+                        </kbd>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
         </TabsContent>
 
         {/* TAB 2: CÁ NHÂN & LỊCH */}
-        <TabsContent value="personal">
+        <TabsContent value="personal" className="space-y-5">
           <div className="grid gap-5 lg:grid-cols-2 items-start">
             <div className="space-y-5 min-w-0">
               {/* Lịch Grab */}
@@ -992,7 +1124,7 @@ export function SettingsPage() {
                         type="date"
                         value={roadmapStartDraft}
                         onChange={(e) => setRoadmapStartDraft(e.target.value)}
-                        className="font-mono h-9 bg-bg"
+                        className="font-mono h-10 sm:h-9 bg-bg"
                       />
                       {isDayKey(roadmapStartDraft) && (
                         <p className="text-[11px] font-mono tabular-nums text-ink-muted">
@@ -1030,7 +1162,7 @@ export function SettingsPage() {
                         size="sm"
                         onClick={handleResetRoadmapCycle}
                         disabled={putDoc.isPending}
-                        className="text-xs text-ink-muted hover:text-ink"
+                        className="min-h-10 sm:min-h-8 text-xs text-ink-muted hover:text-ink"
                       >
                         Mặc định
                       </Button>
@@ -1038,6 +1170,7 @@ export function SettingsPage() {
                         type="submit"
                         size="sm"
                         disabled={putDoc.isPending || !trackerIsReady || !isDayKey(roadmapStartDraft)}
+                        className="min-h-10 sm:min-h-8"
                       >
                         {putDoc.isPending ? 'Đang lưu…' : 'Lưu lộ trình'}
                       </Button>
@@ -1047,363 +1180,497 @@ export function SettingsPage() {
               </Card>
             </div>
 
-            {/* Ngữ cảnh cá nhân */}
-            {dnaDraft && (
-              <Card className="min-w-0">
+            {/* Ngữ cảnh cá nhân — có Skeleton & ErrorState rõ ràng */}
+            {dnaQuery.isLoading ? (
+              <Card className="min-w-0" aria-busy="true" aria-label="Đang tải ngữ cảnh cá nhân">
                 <CardHeader>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <CardTitle className="text-base">Ngữ cảnh cá nhân</CardTitle>
-                    {dnaDirty && (
-                      <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
-                        Chưa lưu
-                      </Badge>
-                    )}
-                  </div>
+                  <Skeleton className="h-5 w-40" />
                 </CardHeader>
-                <CardContent>
-                  <form onSubmit={handleSaveDna} className="space-y-4">
-                    <div className="space-y-2.5">
-                      <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                        Thời tiết &amp; Trang phục
-                      </p>
-                      <div className="rounded-lg border border-border bg-bg p-3 flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-ink">
-                            Vị trí thời tiết (Định vị GPS / Chọn khu vực)
-                          </p>
-                          <p className="text-[11px] text-ink-muted">
-                            Dùng đúng toạ độ khu vực bạn chọn để dự báo thời tiết và gợi ý trang phục.
-                          </p>
-                        </div>
-                        <LocationPickerPopover
-                          currentName={
-                            dnaDraft.climatePrefs.locationName?.trim() ||
-                            (normalizeCity(dnaDraft.climatePrefs.city) === 'hcm'
-                              ? 'TP.HCM'
-                              : 'Đà Nẵng')
-                          }
-                          currentSource={dnaDraft.climatePrefs.locationSource}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-city" className="text-xs">
-                            Thành phố mặc định
-                          </Label>
-                          <select
-                            id="dna-city"
-                            value={normalizeCity(dnaDraft.climatePrefs.city)}
-                            onChange={(e) =>
-                              setDnaDraft({
-                                ...dnaDraft,
-                                climatePrefs: {
-                                  ...dnaDraft.climatePrefs,
-                                  city: e.target.value as SupportedCity,
-                                  locationName: null,
-                                  latitude: null,
-                                  longitude: null,
-                                  locationSource: 'preset'
-                                }
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                          >
-                            {SUPPORTED_CITY_LIST.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-commute" className="text-xs">
-                            Di chuyển
-                          </Label>
-                          <select
-                            id="dna-commute"
-                            value={dnaDraft.climatePrefs.commuteMode}
-                            onChange={(e) =>
-                              setDnaDraft({
-                                ...dnaDraft,
-                                climatePrefs: {
-                                  ...dnaDraft.climatePrefs,
-                                  commuteMode:
-                                    e.target.value as ProfileDna['climatePrefs']['commuteMode']
-                                }
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                          >
-                            <option value="motorbike">Xe máy</option>
-                            <option value="car">Ô tô</option>
-                            <option value="walk_bus">Đi bộ / Bus</option>
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-heat" className="text-xs">
-                            Nhạy cảm nhiệt
-                          </Label>
-                          <select
-                            id="dna-heat"
-                            value={dnaDraft.climatePrefs.heatSensitivity}
-                            onChange={(e) =>
-                              setDnaDraft({
-                                ...dnaDraft,
-                                climatePrefs: {
-                                  ...dnaDraft.climatePrefs,
-                                  heatSensitivity:
-                                    e.target.value as ProfileDna['climatePrefs']['heatSensitivity']
-                                }
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                          >
-                            <option value="normal">Bình thường</option>
-                            <option value="high_sweat">Dễ nóng</option>
-                            <option value="cold_sensitive">Sợ lạnh</option>
-                          </select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-style" className="text-xs">
-                            Phong cách
-                          </Label>
-                          <select
-                            id="dna-style"
-                            value={dnaDraft.styleDna.archetype}
-                            onChange={(e) =>
-                              setDnaDraft({
-                                ...dnaDraft,
-                                styleDna: {
-                                  ...dnaDraft.styleDna,
-                                  archetype: e.target.value as ProfileDna['styleDna']['archetype']
-                                }
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                          >
-                            <option value="minimalist">Tối giản</option>
-                            <option value="smart_casual">Gọn lịch sự</option>
-                            <option value="streetwear">Đường phố</option>
-                            <option value="sporty">Thể thao</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <label className="flex items-center justify-between gap-2 rounded-md border border-border bg-bg px-3 py-2 cursor-pointer">
-                        <span className="text-xs text-ink">Ưu tiên áo khoác trượt nước khi mưa</span>
-                        <Switch
-                          checked={dnaDraft.climatePrefs.preferWaterproofOuter}
-                          onCheckedChange={(v) =>
-                            setDnaDraft({
-                              ...dnaDraft,
-                              climatePrefs: {
-                                ...dnaDraft.climatePrefs,
-                                preferWaterproofOuter: Boolean(v)
-                              }
-                            })
-                          }
-                        />
-                      </label>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-colors" className="text-xs">
-                            Màu ưa thích
-                          </Label>
-                          <Input
-                            id="dna-colors"
-                            value={favColorsInput}
-                            onChange={(e) => setFavColorsInput(e.target.value)}
-                            placeholder="Đen, Trắng, Navy…"
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-never" className="text-xs">
-                            Tránh mặc
-                          </Label>
-                          <Input
-                            id="dna-never"
-                            value={neverWearInput}
-                            onChange={(e) => setNeverWearInput(e.target.value)}
-                            placeholder="Hồng neon, Da lộn khi mưa…"
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                      </div>
+                <CardContent className="space-y-4">
+                  <Skeleton className="h-14 w-full rounded-lg" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Skeleton className="h-10 rounded-md" />
+                    <Skeleton className="h-10 rounded-md" />
+                    <Skeleton className="h-10 rounded-md" />
+                    <Skeleton className="h-10 rounded-md" />
+                  </div>
+                  <Skeleton className="h-24 w-full rounded-lg" />
+                </CardContent>
+              </Card>
+            ) : dnaQuery.isError ? (
+              <ErrorState
+                title="Không tải được Ngữ cảnh cá nhân"
+                description={
+                  dnaQuery.error instanceof Error
+                    ? dnaQuery.error.message
+                    : 'Kết nối tạm gián đoạn. Thử tải lại cấu hình cá nhân của bạn.'
+                }
+                onRetry={() => void dnaQuery.refetch()}
+              />
+            ) : (
+              dnaDraft && (
+                <Card className="min-w-0">
+                  <CardHeader>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <CardTitle className="text-base">Ngữ cảnh cá nhân</CardTitle>
+                      {dnaDirty && (
+                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                          Chưa lưu
+                        </Badge>
+                      )}
                     </div>
-
-                    <div className="space-y-2.5 pt-3 border-t border-border">
-                      <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                        Nội dung
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        <div className="space-y-1">
-                          <Label htmlFor="dna-platform" className="text-xs">
-                            Nền tảng
-                          </Label>
-                          <select
-                            id="dna-platform"
-                            value={dnaDraft.contentDna.mainPlatform}
-                            onChange={(e) =>
-                              setDnaDraft({
-                                ...dnaDraft,
-                                contentDna: {
-                                  ...dnaDraft.contentDna,
-                                  mainPlatform:
-                                    e.target.value as ProfileDna['contentDna']['mainPlatform']
-                                }
-                              })
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleSaveDna} className="space-y-4">
+                      <div className="space-y-2.5">
+                        <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                          Thời tiết &amp; Trang phục
+                        </p>
+                        <div className="rounded-lg border border-border bg-bg p-3 flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-ink">
+                              Vị trí thời tiết (Định vị GPS / Chọn khu vực)
+                            </p>
+                            <p className="text-[11px] text-ink-muted">
+                              Dùng đúng toạ độ khu vực bạn chọn để dự báo thời tiết và gợi ý trang
+                              phục.
+                            </p>
+                          </div>
+                          <LocationPickerPopover
+                            currentName={
+                              dnaDraft.climatePrefs.locationName?.trim() ||
+                              (normalizeCity(dnaDraft.climatePrefs.city) === 'hcm'
+                                ? 'TP.HCM'
+                                : 'Đà Nẵng')
                             }
-                            className="h-9 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
-                          >
-                            <option value="youtube">YouTube</option>
-                            <option value="tiktok">TikTok</option>
-                            <option value="reels">Reels</option>
-                          </select>
-                        </div>
-                        <div className="sm:col-span-2 space-y-1">
-                          <Label htmlFor="dna-tone" className="text-xs">
-                            Giọng điệu
-                          </Label>
-                          <Input
-                            id="dna-tone"
-                            value={dnaDraft.contentDna.tone}
-                            onChange={(e) =>
-                              setDnaDraft({
-                                ...dnaDraft,
-                                contentDna: {
-                                  ...dnaDraft.contentDna,
-                                  tone: e.target.value
-                                }
-                              })
-                            }
-                            maxLength={160}
-                            placeholder="Gần gũi, thực tế…"
-                            className="h-9 text-xs"
+                            currentSource={dnaDraft.climatePrefs.locationSource}
                           />
                         </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        {([0, 1, 2] as const).map((idx) => (
-                          <div key={idx} className="space-y-1">
-                            <Label htmlFor={`dna-pillar-${idx}`} className="text-xs">
-                              Chủ đề #{idx + 1}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-city" className="text-xs">
+                              Thành phố mặc định
+                            </Label>
+                            <Select
+                              id="dna-city"
+                              selectSize="sm"
+                              value={normalizeCity(dnaDraft.climatePrefs.city)}
+                              onChange={(e) =>
+                                setDnaDraft({
+                                  ...dnaDraft,
+                                  climatePrefs: {
+                                    ...dnaDraft.climatePrefs,
+                                    city: e.target.value as SupportedCity,
+                                    locationName: null,
+                                    latitude: null,
+                                    longitude: null,
+                                    locationSource: 'preset'
+                                  }
+                                })
+                              }
+                            >
+                              {SUPPORTED_CITY_LIST.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-commute" className="text-xs">
+                              Di chuyển
+                            </Label>
+                            <Select
+                              id="dna-commute"
+                              selectSize="sm"
+                              value={dnaDraft.climatePrefs.commuteMode}
+                              onChange={(e) =>
+                                setDnaDraft({
+                                  ...dnaDraft,
+                                  climatePrefs: {
+                                    ...dnaDraft.climatePrefs,
+                                    commuteMode:
+                                      e.target.value as ProfileDna['climatePrefs']['commuteMode']
+                                  }
+                                })
+                              }
+                            >
+                              <option value="motorbike">Xe máy</option>
+                              <option value="car">Ô tô</option>
+                              <option value="walk_bus">Đi bộ / Bus</option>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-heat" className="text-xs">
+                              Nhạy cảm nhiệt
+                            </Label>
+                            <Select
+                              id="dna-heat"
+                              selectSize="sm"
+                              value={dnaDraft.climatePrefs.heatSensitivity}
+                              onChange={(e) =>
+                                setDnaDraft({
+                                  ...dnaDraft,
+                                  climatePrefs: {
+                                    ...dnaDraft.climatePrefs,
+                                    heatSensitivity:
+                                      e.target.value as ProfileDna['climatePrefs']['heatSensitivity']
+                                  }
+                                })
+                              }
+                            >
+                              <option value="normal">Bình thường</option>
+                              <option value="high_sweat">Dễ nóng</option>
+                              <option value="cold_sensitive">Sợ lạnh</option>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-style" className="text-xs">
+                              Phong cách
+                            </Label>
+                            <Select
+                              id="dna-style"
+                              selectSize="sm"
+                              value={dnaDraft.styleDna.archetype}
+                              onChange={(e) =>
+                                setDnaDraft({
+                                  ...dnaDraft,
+                                  styleDna: {
+                                    ...dnaDraft.styleDna,
+                                    archetype:
+                                      e.target.value as ProfileDna['styleDna']['archetype']
+                                  }
+                                })
+                              }
+                            >
+                              <option value="minimalist">Tối giản</option>
+                              <option value="smart_casual">Gọn lịch sự</option>
+                              <option value="streetwear">Đường phố</option>
+                              <option value="sporty">Thể thao</option>
+                            </Select>
+                          </div>
+                        </div>
+
+                        <label className="flex min-h-10 items-center justify-between gap-2 rounded-md border border-border bg-bg px-3 py-2 cursor-pointer">
+                          <span className="text-xs text-ink">
+                            Ưu tiên áo khoác trượt nước khi mưa
+                          </span>
+                          <Switch
+                            checked={dnaDraft.climatePrefs.preferWaterproofOuter}
+                            onCheckedChange={(v) =>
+                              setDnaDraft({
+                                ...dnaDraft,
+                                climatePrefs: {
+                                  ...dnaDraft.climatePrefs,
+                                  preferWaterproofOuter: Boolean(v)
+                                }
+                              })
+                            }
+                          />
+                        </label>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-colors" className="text-xs">
+                              Màu ưa thích
                             </Label>
                             <Input
-                              id={`dna-pillar-${idx}`}
-                              value={dnaDraft.contentDna.pillars[idx]}
-                              onChange={(e) => {
-                                const nextPillars: [string, string, string] = [
-                                  dnaDraft.contentDna.pillars[0],
-                                  dnaDraft.contentDna.pillars[1],
-                                  dnaDraft.contentDna.pillars[2]
-                                ];
-                                nextPillars[idx] = e.target.value;
+                              id="dna-colors"
+                              value={favColorsInput}
+                              onChange={(e) => setFavColorsInput(e.target.value)}
+                              placeholder="Đen, Trắng, Navy…"
+                              className="h-10 sm:h-9 text-xs"
+                            />
+                            <p className="text-[11px] text-ink-muted">
+                              Ngăn cách nhiều màu bằng dấu phẩy (,)
+                            </p>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-never" className="text-xs">
+                              Tránh mặc
+                            </Label>
+                            <Input
+                              id="dna-never"
+                              value={neverWearInput}
+                              onChange={(e) => setNeverWearInput(e.target.value)}
+                              placeholder="Hồng neon, Da lộn khi mưa…"
+                              className="h-10 sm:h-9 text-xs"
+                            />
+                            <p className="text-[11px] text-ink-muted">
+                              Ngăn cách nhiều món bằng dấu phẩy (,)
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 pt-3 border-t border-border">
+                        <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                          Nội dung
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div className="space-y-1">
+                            <Label htmlFor="dna-platform" className="text-xs">
+                              Nền tảng
+                            </Label>
+                            <Select
+                              id="dna-platform"
+                              selectSize="sm"
+                              value={dnaDraft.contentDna.mainPlatform}
+                              onChange={(e) =>
                                 setDnaDraft({
                                   ...dnaDraft,
                                   contentDna: {
                                     ...dnaDraft.contentDna,
-                                    pillars: nextPillars
-                                  }
-                                });
-                              }}
-                              maxLength={80}
-                              className="h-9 text-xs"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2.5 pt-3 border-t border-border">
-                      <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
-                        Tập trung &amp; Ngưỡng Chờ mua (VNĐ)
-                      </p>
-                      <div className="space-y-1">
-                        <Label htmlFor="dna-dw" className="text-xs">
-                          Khung tập trung sáng
-                        </Label>
-                        <Input
-                          id="dna-dw"
-                          value={dnaDraft.boundaries.deepWorkWindow}
-                          onChange={(e) =>
-                            setDnaDraft({
-                              ...dnaDraft,
-                              boundaries: {
-                                ...dnaDraft.boundaries,
-                                deepWorkWindow: e.target.value
-                              }
-                            })
-                          }
-                          placeholder="08:30 - 11:30"
-                          className="h-9 font-mono text-xs"
-                        />
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            ['hours48Max', '48h ≤'],
-                            ['days7Max', '7 ngày ≤'],
-                            ['days30Max', '30 ngày ≤']
-                          ] as const
-                        ).map(([field, label]) => (
-                          <div key={field} className="space-y-1">
-                            <Label htmlFor={`dna-tier-${field}`} className="text-[11px]">
-                              {label}
-                            </Label>
-                            <Input
-                              id={`dna-tier-${field}`}
-                              type="number"
-                              step={50000}
-                              min={10000}
-                              value={dnaDraft.boundaries.coolingTiersVnd[field]}
-                              onChange={(e) =>
-                                setDnaDraft({
-                                  ...dnaDraft,
-                                  boundaries: {
-                                    ...dnaDraft.boundaries,
-                                    coolingTiersVnd: {
-                                      ...dnaDraft.boundaries.coolingTiersVnd,
-                                      [field]: Number(e.target.value) || 0
-                                    }
+                                    mainPlatform:
+                                      e.target.value as ProfileDna['contentDna']['mainPlatform']
                                   }
                                 })
                               }
-                              className="h-9 font-mono text-xs tabular-nums"
-                            />
-                            <p className="text-[10px] font-mono tabular-nums text-ink-muted">
-                              {(dnaDraft.boundaries.coolingTiersVnd[field] || 0).toLocaleString(
-                                'vi-VN'
-                              )}
-                              ₫
-                            </p>
+                            >
+                              <option value="youtube">YouTube</option>
+                              <option value="tiktok">TikTok</option>
+                              <option value="reels">Reels</option>
+                            </Select>
                           </div>
-                        ))}
+                          <div className="sm:col-span-2 space-y-1">
+                            <Label htmlFor="dna-tone" className="text-xs">
+                              Giọng điệu
+                            </Label>
+                            <Input
+                              id="dna-tone"
+                              value={dnaDraft.contentDna.tone}
+                              onChange={(e) =>
+                                setDnaDraft({
+                                  ...dnaDraft,
+                                  contentDna: {
+                                    ...dnaDraft.contentDna,
+                                    tone: e.target.value
+                                  }
+                                })
+                              }
+                              maxLength={160}
+                              placeholder="Gần gũi, thực tế…"
+                              className="h-10 sm:h-9 text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {([0, 1, 2] as const).map((idx) => (
+                            <div key={idx} className="space-y-1">
+                              <Label htmlFor={`dna-pillar-${idx}`} className="text-xs">
+                                Chủ đề #{idx + 1}
+                              </Label>
+                              <Input
+                                id={`dna-pillar-${idx}`}
+                                value={dnaDraft.contentDna.pillars[idx]}
+                                onChange={(e) => {
+                                  const nextPillars: [string, string, string] = [
+                                    dnaDraft.contentDna.pillars[0],
+                                    dnaDraft.contentDna.pillars[1],
+                                    dnaDraft.contentDna.pillars[2]
+                                  ];
+                                  nextPillars[idx] = e.target.value;
+                                  setDnaDraft({
+                                    ...dnaDraft,
+                                    contentDna: {
+                                      ...dnaDraft.contentDna,
+                                      pillars: nextPillars
+                                    }
+                                  });
+                                }}
+                                maxLength={80}
+                                className="h-10 sm:h-9 text-xs"
+                              />
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      {dnaDirty && (
+                      <div className="space-y-3 pt-3 border-t border-border">
+                        <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                          Tập trung &amp; Ngưỡng Chờ mua (VNĐ)
+                        </p>
+
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-ink">
+                            Khung tập trung sáng (Deep Work)
+                          </span>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                              <Label htmlFor="dna-dw-start" className="text-[11px] text-ink-muted">
+                                Bắt đầu
+                              </Label>
+                              <Input
+                                id="dna-dw-start"
+                                type="time"
+                                min="07:35"
+                                max="12:50"
+                                value={deepWorkParts.start}
+                                onChange={(e) => {
+                                  const nextStart = e.target.value || '08:30';
+                                  setDnaDraft({
+                                    ...dnaDraft,
+                                    boundaries: {
+                                      ...dnaDraft.boundaries,
+                                      deepWorkWindow: `${nextStart} - ${deepWorkParts.end}`
+                                    }
+                                  });
+                                }}
+                                className="h-10 sm:h-9 font-mono text-xs tabular-nums"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label htmlFor="dna-dw-end" className="text-[11px] text-ink-muted">
+                                Kết thúc
+                              </Label>
+                              <Input
+                                id="dna-dw-end"
+                                type="time"
+                                min="07:40"
+                                max="12:55"
+                                value={deepWorkParts.end}
+                                onChange={(e) => {
+                                  const nextEnd = e.target.value || '11:30';
+                                  setDnaDraft({
+                                    ...dnaDraft,
+                                    boundaries: {
+                                      ...dnaDraft.boundaries,
+                                      deepWorkWindow: `${deepWorkParts.start} - ${nextEnd}`
+                                    }
+                                  });
+                                }}
+                                className="h-10 sm:h-9 font-mono text-xs tabular-nums"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] font-mono text-ink-muted">
+                            Hợp lệ trong khung 07:35–12:55 (trước giờ nghỉ trưa)
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              ['hours48Max', '48h ≤'],
+                              ['days7Max', '7 ngày ≤'],
+                              ['days30Max', '30 ngày ≤']
+                            ] as const
+                          ).map(([field, label]) => (
+                            <div key={field} className="space-y-1">
+                              <Label htmlFor={`dna-tier-${field}`} className="text-[11px]">
+                                {label}
+                              </Label>
+                              <Input
+                                id={`dna-tier-${field}`}
+                                type="number"
+                                step={50000}
+                                min={10000}
+                                value={dnaDraft.boundaries.coolingTiersVnd[field]}
+                                onChange={(e) =>
+                                  setDnaDraft({
+                                    ...dnaDraft,
+                                    boundaries: {
+                                      ...dnaDraft.boundaries,
+                                      coolingTiersVnd: {
+                                        ...dnaDraft.boundaries.coolingTiersVnd,
+                                        [field]: Number(e.target.value) || 0
+                                      }
+                                    }
+                                  })
+                                }
+                                className="h-10 sm:h-9 font-mono text-xs tabular-nums"
+                              />
+                              <p className="text-[10px] font-mono tabular-nums text-ink-muted">
+                                {(dnaDraft.boundaries.coolingTiersVnd[field] || 0).toLocaleString(
+                                  'vi-VN'
+                                )}
+                                ₫
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        {dnaDirty && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={resetDnaDraft}
+                            className="min-h-10 sm:min-h-8"
+                          >
+                            Huỷ thay đổi
+                          </Button>
+                        )}
                         <Button
-                          type="button"
+                          type="submit"
                           size="sm"
-                          variant="outline"
-                          onClick={resetDnaDraft}
+                          disabled={saveDnaMutation.isPending}
+                          className="min-h-10 sm:min-h-8"
                         >
-                          Huỷ thay đổi
+                          Lưu ngữ cảnh
                         </Button>
-                      )}
-                      <Button type="submit" size="sm" disabled={saveDnaMutation.isPending}>
-                        Lưu ngữ cảnh
-                      </Button>
-                    </div>
-                  </form>
-                </CardContent>
-              </Card>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              )
             )}
           </div>
+
+          {/* Sticky Bottom Save Bar khi có thay đổi chưa lưu */}
+          {(dnaDirty || roadmapDirty) && (
+            <div
+              role="region"
+              aria-label="Thanh lưu thay đổi chưa lưu"
+              className="sticky bottom-20 md:bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-accent/45 bg-surface/95 px-4 py-3 shadow-[var(--shadow-md)] backdrop-blur-sm"
+            >
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-ink">
+                <span className="size-2 rounded-full bg-status-warning shrink-0" aria-hidden="true" />
+                <span>
+                  Có thay đổi chưa lưu
+                  <span className="hidden sm:inline text-ink-muted font-normal">
+                    {' '}
+                    ·{' '}
+                    {[
+                      roadmapDirty ? 'Lộ trình 90 ngày' : null,
+                      dnaDirty ? 'Ngữ cảnh cá nhân' : null
+                    ]
+                      .filter(Boolean)
+                      .join(' & ')}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={putDoc.isPending || saveDnaMutation.isPending}
+                  onClick={handleDiscardAllPersonal}
+                  className="min-h-10 sm:min-h-9"
+                >
+                  Huỷ
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={putDoc.isPending || saveDnaMutation.isPending}
+                  onClick={handleSaveAllPersonal}
+                  className="min-h-10 sm:min-h-9"
+                >
+                  {putDoc.isPending || saveDnaMutation.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Save className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>Lưu thay đổi</span>
+                </Button>
+              </div>
+            </div>
+          )}
         </TabsContent>
 
         {/* TAB 3: DỮ LIỆU & NÂNG CAO */}
@@ -1418,30 +1685,34 @@ export function SettingsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <p className="text-xs text-ink-muted">
+                  Chọn một nguồn bất kỳ để xem trước và nhập dữ liệu Lộ trình 90 ngày (v2):
+                </p>
                 <div className="grid gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    className="justify-start h-10"
+                    className="justify-start min-h-10"
                     onClick={handleLoadFromLocalStorage}
                   >
-                    <Upload className="size-4 text-accent" aria-hidden="true" />
-                    <span>1. Nhập từ dữ liệu đã lưu trên trình duyệt</span>
+                    <Upload className="size-4 text-accent shrink-0" aria-hidden="true" />
+                    <span className="sr-only">1. </span>
+                    <span>Nhập từ dữ liệu đã lưu trên trình duyệt</span>
                   </Button>
 
                   <Button
                     type="button"
                     variant="outline"
-                    className="justify-start h-10"
+                    className="justify-start min-h-10"
                     onClick={() => void handleLoadFromVpsBackup()}
                   >
-                    <Upload className="size-4 text-accent" aria-hidden="true" />
-                    <span>2. Nhập từ bản sao lưu trên máy chủ</span>
+                    <Upload className="size-4 text-accent shrink-0" aria-hidden="true" />
+                    <span>Nhập từ bản sao lưu trên máy chủ</span>
                   </Button>
 
-                  <label className="inline-flex items-center gap-2 h-10 px-3 rounded-md border border-border bg-background hover:bg-muted text-sm font-medium cursor-pointer transition-colors">
-                    <Upload className="size-4 text-accent" aria-hidden="true" />
-                    <span>3. Nhập từ tệp sao lưu (.json)</span>
+                  <label className="inline-flex items-center gap-2 min-h-10 px-3 rounded-md border border-border bg-background hover:bg-muted text-sm font-medium cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-surface">
+                    <Upload className="size-4 text-accent shrink-0" aria-hidden="true" />
+                    <span>Nhập từ tệp sao lưu (.json)</span>
                     <input
                       type="file"
                       accept="application/json,.json"
@@ -1452,13 +1723,13 @@ export function SettingsPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-                  <Button type="button" onClick={() => void handleExportV2()}>
+                  <Button type="button" className="min-h-10" onClick={() => void handleExportV2()}>
                     <Download className="size-4" aria-hidden="true" />
                     <span>Xuất sao lưu</span>
                   </Button>
                   <a
                     href="/classic"
-                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-border text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                    className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-md border border-border text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink"
                   >
                     <Archive className="size-3.5" aria-hidden="true" />
                     <span>Mở bản Lộ trình cũ</span>
@@ -1467,57 +1738,85 @@ export function SettingsPage() {
               </CardContent>
             </Card>
 
-            {/* Kết nối dịch vụ */}
-            <Card className="min-w-0">
-              <CardHeader className="flex flex-row items-center justify-between gap-2">
-                <CardTitle className="text-base">Kết nối dịch vụ</CardTitle>
-                {briefingQuery.isError && (
+            {/* Cột phải: Kết nối dịch vụ + Bảo mật phiên */}
+            <div className="space-y-5 min-w-0">
+              <Card className="min-w-0">
+                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                  <CardTitle className="text-base">Kết nối dịch vụ</CardTitle>
+                  {briefingQuery.isError && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void briefingQuery.refetch()}
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                      <span>Thử lại</span>
+                    </Button>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {(
+                    [
+                      ['Gemini AI', briefingQuery.data?.runtimeMode.aiLive],
+                      ['YouTube Data', briefingQuery.data?.runtimeMode.youtubeApiLive],
+                      ['Giá game Steam', briefingQuery.data?.runtimeMode.itadLive],
+                      ['TMDB (Phim)', briefingQuery.data?.runtimeMode.tmdbLive]
+                    ] as const
+                  ).map(([label, live]) => (
+                    <div
+                      key={label}
+                      className="rounded-lg border border-border bg-bg px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <span className="text-xs font-medium text-ink">{label}</span>
+                      <Badge
+                        className={
+                          briefingQuery.isError
+                            ? 'bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]'
+                            : live
+                              ? 'bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]'
+                              : 'bg-surface-2 text-ink-muted border border-border text-[10px]'
+                        }
+                      >
+                        {briefingQuery.isLoading
+                          ? 'Đang kiểm tra…'
+                          : briefingQuery.isError
+                            ? 'Lỗi'
+                            : live
+                              ? 'Đang chạy'
+                              : 'Chưa cấu hình'}
+                      </Badge>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+
+              {/* Bảo mật phiên PIN */}
+              <Card className="min-w-0">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Lock className="size-4 text-ink-muted" aria-hidden="true" />
+                    <span>Bảo mật phiên</span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-ink-secondary max-w-sm">
+                    Khoá phiên làm việc trên thiết bị này và yêu cầu nhập lại mã PIN ở lần mở tiếp
+                    theo.
+                  </p>
                   <Button
                     type="button"
-                    size="xs"
+                    size="sm"
                     variant="outline"
-                    onClick={() => void briefingQuery.refetch()}
+                    onClick={() => void logout()}
+                    className="min-h-10 text-status-danger-fg hover:bg-status-danger-soft hover:text-status-danger-fg"
                   >
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                    <span>Thử lại</span>
+                    <LogOut className="size-3.5" aria-hidden="true" />
+                    <span>Khoá phiên PIN</span>
                   </Button>
-                )}
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {(
-                  [
-                    ['Gemini AI', briefingQuery.data?.runtimeMode.aiLive],
-                    ['YouTube Data', briefingQuery.data?.runtimeMode.youtubeApiLive],
-                    ['Giá game Steam', briefingQuery.data?.runtimeMode.itadLive],
-                    ['TMDB (Phim)', briefingQuery.data?.runtimeMode.tmdbLive]
-                  ] as const
-                ).map(([label, live]) => (
-                  <div
-                    key={label}
-                    className="rounded-lg border border-border bg-bg px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <span className="text-xs font-medium text-ink">{label}</span>
-                    <Badge
-                      className={
-                        briefingQuery.isError
-                          ? 'bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]'
-                          : live
-                            ? 'bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]'
-                            : 'bg-surface-2 text-ink-muted border border-border text-[10px]'
-                      }
-                    >
-                      {briefingQuery.isLoading
-                        ? 'Đang kiểm tra…'
-                        : briefingQuery.isError
-                          ? 'Lỗi'
-                          : live
-                            ? 'Đang chạy'
-                            : 'Chưa cấu hình'}
-                    </Badge>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </div>
           </div>
 
           <MemoryRulesSection />
@@ -1538,20 +1837,20 @@ export function SettingsPage() {
                   <Label htmlFor="dev-weather" className="text-xs">
                     Kịch bản thời tiết
                   </Label>
-                  <select
+                  <Select
                     id="dev-weather"
+                    selectSize="sm"
                     value={briefingQuery.data?.runtimeMode.weatherOverride ?? 'live'}
                     onChange={(e) =>
                       weatherOverrideMutation.mutate(e.target.value as WeatherOverridePreset)
                     }
-                    className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-xs text-ink"
                   >
                     <option value="live">Thời tiết thực tế</option>
                     <option value="heavy_rain_oct">Giả lập: Mưa lớn</option>
                     <option value="extreme_heat_jun">Giả lập: Nắng gắt 37°C</option>
                     <option value="cool_humid_dec">Giả lập: Se lạnh 18°C</option>
                     <option value="dry_warm_mar">Giả lập: Nắng nhẹ</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <Button
@@ -1560,6 +1859,7 @@ export function SettingsPage() {
                   variant="outline"
                   disabled={runCronMutation.isPending}
                   onClick={() => runCronMutation.mutate()}
+                  className="min-h-10 sm:min-h-8"
                 >
                   <RefreshCw className="size-3.5" aria-hidden="true" />
                   <span>Làm mới bản tin sáng</span>

@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react';
-import { AlertCircle, ChevronDown, RefreshCw } from 'lucide-react';
+import { startTransition, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Filter, Plus, Settings } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
+import { useCreateTask } from '@/features/tasks/queries';
 import { usePutTrackerDoc, useTrackerDocs } from '@/features/tracker/queries';
 import { addDaysVn } from '../../../shared/date-vn';
 import {
@@ -30,6 +33,16 @@ import {
 import { FundsSection } from './FundsSection';
 import { RoadmapHeatmap } from './RoadmapHeatmap';
 
+type WeekTaskFilter = 'all' | 'IT' | 'Content' | 'Tiếng' | 'todo';
+
+const WEEK_FILTERS: Array<{ id: WeekTaskFilter; label: string }> = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'IT', label: 'IT' },
+  { id: 'Content', label: 'Content' },
+  { id: 'Tiếng', label: 'Tiếng' },
+  { id: 'todo', label: 'Chưa xong' }
+];
+
 function tagToneClass(tag: string): string {
   switch (tag) {
     case 'IT':
@@ -50,9 +63,11 @@ function tagToneClass(tag: string): string {
 }
 
 export function GoalsPage() {
+  const navigate = useNavigate();
   const todayVn = useTodayVn();
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
+  const createTask = useCreateTask();
 
   const state = tracker.state;
   const roadmapStartVn = getRoadmapStartVn(state);
@@ -76,6 +91,8 @@ export function GoalsPage() {
 
   const [openStages, setOpenStages] = useState<Set<number>>(() => new Set([currentStageId]));
   const [openWeeks, setOpenWeeks] = useState<Set<number>>(() => new Set([currentRoadWeek]));
+  const [weekFilter, setWeekFilter] = useState<WeekTaskFilter>('all');
+  const [addedToTasksIds, setAddedToTasksIds] = useState<Set<string>>(() => new Set());
 
   const roadmapTotals = useMemo(() => {
     let total = 0;
@@ -122,7 +139,24 @@ export function GoalsPage() {
     putTrackerDoc.mutate({ id: 'road', data: { done: nextDone } });
   };
 
-  // Precompute phases with absolute week numbers (1..12) so task IDs `w{n}-{i}` match 1:1 with classic
+  const handlePushToTasks = (taskId: string, weekLabel: string, tag: string, text: string) => {
+    createTask.mutate(
+      {
+        title: text.slice(0, 200),
+        notes: `Từ Lộ trình 90 ngày · ${weekLabel} (${tag})`,
+        dueDateVn: todayVn,
+        priority: 1
+      },
+      {
+        onSuccess: () => {
+          setAddedToTasksIds((prev) => new Set(prev).add(taskId));
+          toast.success(`Đã thêm "${text}" vào Việc hôm nay`);
+        }
+      }
+    );
+  };
+
+  // Precompute phases with absolute week numbers (1..12) preserving original taskIdx for `w{n}-{i}` IDs
   const phasesWithWeeks = useMemo(() => {
     let wnCursor = 0;
     return ROADMAP_PHASES.map((phase) => {
@@ -135,16 +169,29 @@ export function GoalsPage() {
         const mon = addDaysVn(roadmapStartVn, (wn - 1) * 7 - roadmapOffset);
         const startDate = wn === 1 ? roadmapStartVn : mon;
         const endDate = wn === 12 ? roadmapEndDate : addDaysVn(mon, 6);
-        const doneCount = tasks.filter((_t, i) => Boolean(state.road.done[`w${wn}-${i}`])).length;
+        const indexedTasks = tasks.map(([tag, text], taskIdx) => ({
+          taskId: `w${wn}-${taskIdx}`,
+          tag,
+          text,
+          checked: Boolean(state.road.done[`w${wn}-${taskIdx}`])
+        }));
+        const doneCount = indexedTasks.filter((t) => t.checked).length;
 
-        phaseTotal += tasks.length;
+        phaseTotal += indexedTasks.length;
         phaseDone += doneCount;
+
+        const visibleTasks = indexedTasks.filter((item) => {
+          if (weekFilter === 'all') return true;
+          if (weekFilter === 'todo') return !item.checked;
+          return item.tag === weekFilter;
+        });
 
         return {
           wn,
           label: wn === 12 ? 'Tuần 12+' : `Tuần ${wn}`,
           range: `${formatVnShortDate(startDate)}–${formatVnShortDate(endDate)}`,
-          tasks,
+          allTasks: indexedTasks,
+          visibleTasks,
           doneCount
         };
       });
@@ -153,10 +200,35 @@ export function GoalsPage() {
         name: phase.name,
         phaseTotal,
         phaseDone,
-        weeks
+        weeks: weekFilter === 'all' ? weeks : weeks.filter((wk) => wk.visibleTasks.length > 0)
       };
-    });
-  }, [state.road.done, roadmapStartVn, roadmapOffset, roadmapEndDate]);
+    }).filter((phase) => weekFilter === 'all' || phase.weeks.length > 0);
+  }, [state.road.done, roadmapStartVn, roadmapOffset, roadmapEndDate, weekFilter]);
+
+  const allVisibleWeekNumbers = useMemo(
+    () => phasesWithWeeks.flatMap((p) => p.weeks.map((w) => w.wn)),
+    [phasesWithWeeks]
+  );
+
+  const allExpanded =
+    allVisibleWeekNumbers.length > 0 &&
+    allVisibleWeekNumbers.every((wn) => openWeeks.has(wn));
+
+  const handleToggleExpandAll = () => {
+    if (allExpanded) {
+      setOpenWeeks(new Set());
+    } else {
+      setOpenWeeks(new Set(allVisibleWeekNumbers));
+    }
+  };
+
+  const handleSelectWeekFilter = (next: WeekTaskFilter) => {
+    setWeekFilter(next);
+    if (next !== 'all') {
+      // Auto-expand all weeks when applying a tag/todo filter so matches are immediately visible
+      setOpenWeeks(new Set(Array.from({ length: ROADMAP_WEEK_TASKS.length }, (_, i) => i + 1)));
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -193,10 +265,22 @@ export function GoalsPage() {
 
       {planCompleted && (
         <Card className="border-status-success/40 bg-status-success-soft/35">
-          <CardContent className="py-3.5 text-xs text-ink-secondary">
-            <strong className="text-status-success-fg">Hoàn tất chu kỳ 90 ngày</strong> (
-            {formatVnFullDate(roadmapStartVn)} – {formatVnFullDate(roadmapEndDate)}). Đổi ngày bắt
-            đầu trong Cài đặt khi chạy chu kỳ tiếp theo.
+          <CardContent className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-ink-secondary">
+            <span>
+              <strong className="text-status-success-fg">Hoàn tất chu kỳ 90 ngày</strong> (
+              {formatVnFullDate(roadmapStartVn)} – {formatVnFullDate(roadmapEndDate)}). Bạn có thể
+              đổi ngày bắt đầu khi sẵn sàng chạy chu kỳ tiếp theo.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => startTransition(() => navigate('/settings'))}
+              className="bg-surface text-ink shrink-0 min-h-9 sm:min-h-8 self-start sm:self-auto"
+            >
+              <Settings className="size-3.5" aria-hidden="true" />
+              <span>Mở Cài đặt</span>
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -207,16 +291,10 @@ export function GoalsPage() {
           <Skeleton className="h-44 w-full rounded-xl" />
         </div>
       ) : tracker.isError ? (
-        <Card className="border-status-danger/40">
-          <CardContent className="py-6 flex flex-col items-center text-center gap-3">
-            <AlertCircle className="size-5 text-status-danger-fg" aria-hidden="true" />
-            <p className="text-sm font-semibold text-ink">Không tải được dữ liệu Mục tiêu</p>
-            <Button variant="outline" size="sm" onClick={() => void tracker.refetch()}>
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              <span>Thử lại</span>
-            </Button>
-          </CardContent>
-        </Card>
+        <ErrorState
+          title="Không tải được dữ liệu Mục tiêu"
+          onRetry={() => void tracker.refetch()}
+        />
       ) : (
         <>
           <section aria-labelledby="goals-heatmap-heading">
@@ -301,127 +379,230 @@ export function GoalsPage() {
           </section>
 
           {/* SECTION 4: Việc từng tuần */}
-          <section aria-labelledby="roadmap-weeks-heading" className="space-y-5">
-            <h2
-              id="roadmap-weeks-heading"
-              className="font-display text-2xl font-semibold text-ink"
-            >
-              Việc từng tuần
-            </h2>
+          <section aria-labelledby="roadmap-weeks-heading" className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2
+                id="roadmap-weeks-heading"
+                className="font-display text-2xl font-semibold text-ink"
+              >
+                Việc từng tuần
+              </h2>
 
-            <div className="space-y-6">
-              {phasesWithWeeks.map((phase) => (
-                <div key={phase.name} className="space-y-2.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="font-display text-lg font-semibold text-ink">{phase.name}</h3>
-                    <span className="font-mono text-xs tabular-nums text-ink-muted">
-                      {phase.phaseDone}/{phase.phaseTotal}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {phase.weeks.map((wk) => {
-                      const isCurrent = wk.wn === currentRoadWeek;
-                      const isOpen = openWeeks.has(wk.wn);
-                      const allDone = wk.doneCount === wk.tasks.length && wk.tasks.length > 0;
-                      const panelId = `road-week-${wk.wn}`;
-
-                      return (
-                        <Card
-                          key={wk.wn}
-                          size="sm"
-                          className={cn('min-w-0 py-0', isCurrent && 'border-accent/55')}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => toggleWeek(wk.wn)}
-                            aria-expanded={isOpen}
-                            aria-controls={panelId}
-                            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2/60 transition-colors duration-120 cursor-pointer min-h-12"
-                          >
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <span className="font-semibold text-sm text-ink">{wk.label}</span>
-                              <span className="font-mono text-xs tabular-nums text-ink-muted">
-                                {wk.range}
-                              </span>
-                              <span
-                                className={cn(
-                                  'font-mono text-xs tabular-nums px-2 py-0.5 rounded-full',
-                                  allDone
-                                    ? 'bg-status-success-soft text-status-success-fg font-medium'
-                                    : 'bg-surface-2 text-ink-secondary'
-                                )}
-                              >
-                                {wk.doneCount}/{wk.tasks.length}
-                              </span>
-                              {isCurrent && (
-                                <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
-                                  Tuần này
-                                </Badge>
-                              )}
-                            </div>
-
-                            <ChevronDown
-                              className={cn(
-                                'size-4 text-ink-muted transition-transform duration-180 shrink-0',
-                                isOpen && 'rotate-180'
-                              )}
-                              aria-hidden="true"
-                            />
-                          </button>
-
-                          {isOpen && (
-                            <div
-                              id={panelId}
-                              className="border-t border-border divide-y divide-border bg-bg/50"
-                            >
-                              {wk.tasks.map(([tag, text], taskIdx) => {
-                                const taskId = `w${wk.wn}-${taskIdx}`;
-                                const checked = Boolean(state.road.done[taskId]);
-
-                                return (
-                                  <label
-                                    key={taskId}
-                                    className="flex items-start gap-3 px-4 py-3 min-h-11 cursor-pointer hover:bg-surface-2/50 transition-colors duration-120"
-                                  >
-                                    <Checkbox
-                                      aria-label={`${tag}: ${text}`}
-                                      checked={checked}
-                                      onCheckedChange={(val) =>
-                                        handleToggleRoadTask(taskId, Boolean(val))
-                                      }
-                                      className="mt-0.5"
-                                    />
-                                    <span className="flex flex-wrap items-baseline gap-2 min-w-0 flex-1 text-sm leading-snug">
-                                      <span
-                                        className={cn(
-                                          'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium shrink-0',
-                                          tagToneClass(tag)
-                                        )}
-                                      >
-                                        {tag}
-                                      </span>
-                                      <span
-                                        className={cn(
-                                          'min-w-0 break-words',
-                                          checked ? 'line-through text-ink-muted' : 'text-ink'
-                                        )}
-                                      >
-                                        {text}
-                                      </span>
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </Card>
-                      );
-                    })}
-                  </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Lọc việc lộ trình theo mảng"
+                  className="flex flex-wrap items-center gap-1"
+                >
+                  {WEEK_FILTERS.map((flt) => {
+                    const active = weekFilter === flt.id;
+                    return (
+                      <button
+                        key={flt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleSelectWeekFilter(flt.id)}
+                        className={cn(
+                          'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-120 cursor-pointer min-h-8',
+                          active
+                            ? 'border-accent bg-accent text-accent-fg'
+                            : 'border-border bg-surface text-ink-secondary hover:bg-surface-2 hover:text-ink'
+                        )}
+                      >
+                        {flt.label}
+                      </button>
+                    );
+                  })}
                 </div>
-              ))}
+
+                {allVisibleWeekNumbers.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={handleToggleExpandAll}
+                    className="min-h-8 bg-surface shrink-0"
+                  >
+                    {allExpanded ? (
+                      <>
+                        <ChevronsDownUp className="size-3.5" aria-hidden="true" />
+                        <span>Thu gọn</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronsUpDown className="size-3.5" aria-hidden="true" />
+                        <span>Mở tất cả</span>
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
             </div>
+
+            {phasesWithWeeks.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<Filter className="size-4" />}
+                title="Không có mục nào khớp bộ lọc"
+                description="Tất cả việc thuộc bộ lọc này có thể đã hoàn thành."
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setWeekFilter('all')}
+                  >
+                    Xem tất cả
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="space-y-6">
+                {phasesWithWeeks.map((phase) => (
+                  <div key={phase.name} className="space-y-2.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="font-display text-lg font-semibold text-ink">{phase.name}</h3>
+                      <span className="font-mono text-xs tabular-nums text-ink-muted">
+                        {phase.phaseDone}/{phase.phaseTotal}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {phase.weeks.map((wk) => {
+                        const isCurrent = wk.wn === currentRoadWeek;
+                        const isOpen = openWeeks.has(wk.wn);
+                        const allDone =
+                          wk.doneCount === wk.allTasks.length && wk.allTasks.length > 0;
+                        const panelId = `road-week-${wk.wn}`;
+
+                        return (
+                          <Card
+                            key={wk.wn}
+                            size="sm"
+                            className={cn('min-w-0 py-0', isCurrent && 'border-accent/55')}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleWeek(wk.wn)}
+                              aria-expanded={isOpen}
+                              aria-controls={panelId}
+                              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2/60 transition-colors duration-120 cursor-pointer min-h-12"
+                            >
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="font-semibold text-sm text-ink">{wk.label}</span>
+                                <span className="font-mono text-xs tabular-nums text-ink-muted">
+                                  {wk.range}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'font-mono text-xs tabular-nums px-2 py-0.5 rounded-full',
+                                    allDone
+                                      ? 'bg-status-success-soft text-status-success-fg font-medium'
+                                      : 'bg-surface-2 text-ink-secondary'
+                                  )}
+                                >
+                                  {wk.doneCount}/{wk.allTasks.length}
+                                </span>
+                                {isCurrent && (
+                                  <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
+                                    Tuần này
+                                  </Badge>
+                                )}
+                              </div>
+
+                              <ChevronDown
+                                className={cn(
+                                  'size-4 text-ink-muted transition-transform duration-180 shrink-0',
+                                  isOpen && 'rotate-180'
+                                )}
+                                aria-hidden="true"
+                              />
+                            </button>
+
+                            {isOpen && (
+                              <div
+                                id={panelId}
+                                className="border-t border-border divide-y divide-border bg-bg/50"
+                              >
+                                {wk.visibleTasks.map(({ taskId, tag, text, checked }) => {
+                                  const pushed = addedToTasksIds.has(taskId);
+                                  return (
+                                    <div
+                                      key={taskId}
+                                      className="flex items-start justify-between gap-2.5 px-4 py-3 min-h-11 hover:bg-surface-2/50 transition-colors duration-120"
+                                    >
+                                      <label className="flex items-start gap-3 flex-1 min-w-0 cursor-pointer">
+                                        <Checkbox
+                                          aria-label={`${tag}: ${text}`}
+                                          checked={checked}
+                                          onCheckedChange={(val) =>
+                                            handleToggleRoadTask(taskId, Boolean(val))
+                                          }
+                                          className="mt-0.5 shrink-0"
+                                        />
+                                        <span className="flex flex-wrap items-baseline gap-2 min-w-0 flex-1 text-sm leading-snug">
+                                          <span
+                                            className={cn(
+                                              'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium shrink-0',
+                                              tagToneClass(tag)
+                                            )}
+                                          >
+                                            {tag}
+                                          </span>
+                                          <span
+                                            className={cn(
+                                              'min-w-0 break-words',
+                                              checked ? 'line-through text-ink-muted' : 'text-ink'
+                                            )}
+                                          >
+                                            {text}
+                                          </span>
+                                        </span>
+                                      </label>
+
+                                      {!checked && (
+                                        <Button
+                                          type="button"
+                                          variant={pushed ? 'ghost' : 'outline'}
+                                          size="xs"
+                                          disabled={createTask.isPending || pushed}
+                                          onClick={() =>
+                                            handlePushToTasks(taskId, wk.label, tag, text)
+                                          }
+                                          aria-label={`Thêm "${text}" vào danh sách Việc hôm nay`}
+                                          className={cn(
+                                            'shrink-0 min-h-8 sm:min-h-7',
+                                            pushed
+                                              ? 'text-status-success-fg'
+                                              : 'bg-surface text-ink-secondary hover:text-ink'
+                                          )}
+                                        >
+                                          {pushed ? (
+                                            <>
+                                              <Check className="size-3.5" aria-hidden="true" />
+                                              <span>Đã thêm</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Plus className="size-3.5" aria-hidden="true" />
+                                              <span>Việc</span>
+                                            </>
+                                          )}
+                                        </Button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </Card>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </>
       )}

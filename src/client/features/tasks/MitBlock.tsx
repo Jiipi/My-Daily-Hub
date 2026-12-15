@@ -4,11 +4,14 @@ import {
   ArrowUpRight,
   Link2,
   MoreHorizontal,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Trash2
 } from 'lucide-react';
+import { formatFocusClock, useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +19,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { RingProgress } from '@/components/ui/ring-progress';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import { formatDdMmVn } from '../../../shared/date-vn';
@@ -60,6 +65,7 @@ export function MitBlock({
   const upsertMit = useUpsertMit();
   const toggleMit = useToggleMit();
   const deleteMit = useDeleteMit();
+  const { session, startFocus, togglePause } = useFocusTimer();
 
   const [editingSlot, setEditingSlot] = useState<1 | 2 | 3 | null>(null);
   const [openMenuSlot, setOpenMenuSlot] = useState<1 | 2 | 3 | null>(null);
@@ -79,6 +85,8 @@ export function MitBlock({
   for (const m of mits) bySlot.set(m.slot, m);
 
   const doneCount = mits.filter((m) => m.status === 'done').length;
+  const totalSlots = mits.length || 3;
+  const pct = mits.length > 0 ? Math.round((doneCount / mits.length) * 100) : 0;
   const locked = loading || isError;
 
   const startEdit = (slot: 1 | 2 | 3) => {
@@ -156,12 +164,21 @@ export function MitBlock({
             </Badge>
           )}
         </CardTitle>
-        <Badge
-          variant={doneCount === mits.length && mits.length > 0 ? 'default' : 'outline'}
-          className="font-mono shrink-0"
-        >
-          {doneCount}/{mits.length || 3}
-        </Badge>
+        <div className="flex items-center gap-2 shrink-0">
+          <RingProgress
+            value={pct}
+            size={28}
+            strokeWidth={3}
+            tone={doneCount === mits.length && mits.length > 0 ? 'success' : 'accent'}
+            ariaLabel={`Tiến độ việc trọng tâm ${doneCount} trên ${totalSlots}`}
+          />
+          <Badge
+            variant={doneCount === mits.length && mits.length > 0 ? 'default' : 'outline'}
+            className="font-mono shrink-0"
+          >
+            {doneCount}/{totalSlots}
+          </Badge>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-2">
@@ -225,13 +242,13 @@ export function MitBlock({
                           onChange={(e) => setTitle(e.target.value)}
                           placeholder="Gõ việc trọng tâm rồi nhấn Enter…"
                           autoFocus
-                          className="h-9 bg-surface"
+                          className="h-10 sm:h-9 bg-surface"
                         />
                         <Button
                           type="submit"
                           size="sm"
                           disabled={upsertMit.isPending || !title.trim()}
-                          className="h-9 shrink-0 px-3"
+                          className="h-10 sm:h-9 shrink-0 px-3"
                         >
                           Lưu MIT #{slot}
                         </Button>
@@ -259,32 +276,32 @@ export function MitBlock({
                         <Label htmlFor={`mit-task-${slot}`} className="text-[11px] text-ink-muted">
                           Liên kết việc (tuỳ chọn)
                         </Label>
-                        <select
+                        <Select
                           id={`mit-task-${slot}`}
+                          selectSize="sm"
                           value={linkedTaskId}
                           onChange={(e) => handleSelectTask(e.target.value)}
-                          className="h-8 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                         >
                           <option value={AUTO_CREATE_TASK_OPTION}>Tự tạo &amp; đồng bộ Việc mới</option>
                           <option value="">Không liên kết</option>
                           {tasks
-                            .filter((t) => t.status !== 'archived')
+                            .filter((t) => t.status === 'todo' || t.id === linkedTaskId)
                             .map((t) => (
                               <option key={t.id} value={t.id}>
                                 {t.title}
                               </option>
                             ))}
-                        </select>
+                        </Select>
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`mit-proj-${slot}`} className="text-[11px] text-ink-muted">
                           Dự án (tuỳ chọn)
                         </Label>
-                        <select
+                        <Select
                           id={`mit-proj-${slot}`}
+                          selectSize="sm"
                           value={projectId}
                           onChange={(e) => setProjectId(e.target.value)}
-                          className="h-8 w-full rounded-md border border-input bg-surface px-2 text-xs text-ink"
                         >
                           <option value="">Không gắn dự án</option>
                           {activeProjects.map((p) => (
@@ -292,7 +309,7 @@ export function MitBlock({
                               {p.title}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                     </div>
                     <div className="flex items-center justify-end">
@@ -319,13 +336,19 @@ export function MitBlock({
               }
 
               const isDone = mit.status === 'done';
+              const isFocusingThis = session.active && session.targetId === mit.id;
+
               return (
                 <div
                   key={mit.id}
                   data-testid={`mit-slot-${slot}`}
                   className={cn(
-                    'rounded-lg border border-border bg-bg px-3 py-2 flex items-start gap-2 transition-colors',
-                    isDone && 'bg-surface-2/50'
+                    'rounded-lg border bg-bg px-3 py-2 flex items-start gap-2 transition-colors',
+                    isFocusingThis
+                      ? 'border-accent/60 bg-accent-soft/25'
+                      : isDone
+                        ? 'border-border bg-surface-2/50'
+                        : 'border-border hover:border-border-strong'
                   )}
                 >
                   <label className="flex items-start gap-2.5 flex-1 min-w-0 cursor-pointer py-0.5 min-h-10 sm:min-h-8">
@@ -359,8 +382,41 @@ export function MitBlock({
                       )}
                     </span>
                   </label>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <span className="font-mono text-[11px] text-ink-muted">#{slot}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isDone && isToday && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isFocusingThis) togglePause();
+                          else startFocus({ label: mit.title, minutes: 25, targetId: mit.id });
+                        }}
+                        aria-label={
+                          isFocusingThis
+                            ? session.running
+                              ? `Tạm dừng tập trung MIT #${slot}`
+                              : `Tiếp tục tập trung MIT #${slot}`
+                            : `Bắt đầu 25 phút tập trung cho MIT #${slot}`
+                        }
+                        title={isFocusingThis ? 'Tạm dừng / Tiếp tục' : 'Tập trung 25 phút'}
+                        className={cn(
+                          'min-h-10 sm:min-h-7 px-2 rounded-md border text-[11px] font-mono inline-flex items-center gap-1 transition-colors cursor-pointer',
+                          isFocusingThis
+                            ? 'border-accent bg-accent text-accent-fg font-semibold'
+                            : 'border-border bg-surface text-ink-muted hover:text-accent hover:border-accent/50'
+                        )}
+                      >
+                        {isFocusingThis && session.running ? (
+                          <Pause className="size-3" aria-hidden="true" />
+                        ) : (
+                          <Play className="size-3" aria-hidden="true" />
+                        )}
+                        <span className="tabular-nums">
+                          {isFocusingThis ? formatFocusClock(session.remainingSec) : '25p'}
+                        </span>
+                      </button>
+                    )}
+
+                    <span className="font-mono text-[11px] text-ink-muted hidden sm:inline">#{slot}</span>
                     <Popover
                       open={openMenuSlot === slot}
                       onOpenChange={(open) => setOpenMenuSlot(open ? slot : null)}
@@ -371,13 +427,26 @@ export function MitBlock({
                             type="button"
                             aria-label={`Tuỳ chọn MIT #${slot}`}
                             title="Tuỳ chọn"
-                            className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-1 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
+                            className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-0.5 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
                           >
                             <MoreHorizontal className="size-4" />
                           </button>
                         }
                       />
-                      <PopoverContent className="w-40 p-1.5 space-y-1" align="end">
+                      <PopoverContent className="w-44 p-1.5 space-y-1" align="end">
+                        {!isDone && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuSlot(null);
+                              startFocus({ label: mit.title, minutes: 50, targetId: mit.id });
+                            }}
+                            className="w-full min-h-10 sm:min-h-8 px-2.5 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left"
+                          >
+                            <Play className="size-3.5 text-accent shrink-0" />
+                            <span>Tập trung sâu 50p</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

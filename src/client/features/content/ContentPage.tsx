@@ -1,25 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, BarChart3, Lightbulb, RefreshCw, Video } from 'lucide-react';
+import { BarChart3, Lightbulb, Plus, RefreshCw, Video } from 'lucide-react';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { StatTile } from '@/components/ui/stat-tile';
+import { ErrorState } from '@/components/ui/state-blocks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { ContentBridgeIdea } from '../../../shared/types';
 import { ContentBridgeSection } from './ContentBridgeSection';
 import { TrendsAndRetroSection, type RetroPrefill } from './TrendsAndRetroSection';
 import { YoutubeRadarSection } from './YoutubeRadarSection';
-import { useContentOverview, useSeedContentDemo } from './queries';
+import {
+  CONTENT_KEYS,
+  useContentOverview,
+  useContentRetroSummary,
+  useSeedContentDemo
+} from './queries';
 
 type ContentTab = 'ideas' | 'youtube' | 'retro';
+const VALID_CONTENT_TABS: readonly ContentTab[] = ['ideas', 'youtube', 'retro'];
+
+const CONTEXTUAL_CTA_LABEL: Record<ContentTab, string> = {
+  ideas: 'Tạo dàn ý',
+  youtube: 'Phân tích link',
+  retro: 'Ghi kết quả 48h'
+};
 
 export function ContentPage() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const todayVn = useTodayVn();
+
   const briefingQuery = useQuery({
     queryKey: ['briefing', 'today', todayVn],
     queryFn: () => api.getTodayBriefing(),
@@ -27,21 +42,55 @@ export function ContentPage() {
   });
   const aiLive = briefingQuery.data?.runtimeMode.aiLive;
   const cityName = briefingQuery.data?.cityName ?? 'Đà Nẵng';
-  const { channels, signals, ideas, isLoading, isError, error, refetch } = useContentOverview();
+  const { channels, signals, ideas, isLoading, isFetching, isError, error, refetch } =
+    useContentOverview();
+  const retroQuery = useContentRetroSummary();
   const seedMutation = useSeedContentDemo();
 
-  const [activeTab, setActiveTab] = useState<ContentTab>(() =>
-    location.hash === '#retro' || searchParams.has('retroIdeaId') ? 'retro' : 'ideas'
-  );
+  const rawTab = searchParams.get('tab');
+
+  const [activeTab, setActiveTab] = useState<ContentTab>(() => {
+    const p = rawTab as ContentTab | null;
+    if (p && VALID_CONTENT_TABS.includes(p)) return p;
+    if (location.hash === '#retro' || searchParams.has('retroIdeaId')) return 'retro';
+    if (searchParams.get('analyzeUrl')?.trim()) return 'youtube';
+    return 'ideas';
+  });
+
   const [bridgeInput, setBridgeInput] = useState('');
   const [retroPrefill, setRetroPrefill] = useState<RetroPrefill | null>(null);
+  const [retroFormOpen, setRetroFormOpen] = useState(false);
+  const [analyzeUrlPrefill, setAnalyzeUrlPrefill] = useState<string | null>(() => {
+    const u = searchParams.get('analyzeUrl');
+    return u ? u.trim() : null;
+  });
+  const [openAnalyzeNonce, setOpenAnalyzeNonce] = useState(0);
   const bridgeInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    if (location.hash === '#retro') {
+    const p = rawTab as ContentTab | null;
+    const analyzeUrl = searchParams.get('analyzeUrl')?.trim();
+    if (p && VALID_CONTENT_TABS.includes(p)) {
+      setActiveTab(p);
+    } else if (location.hash === '#retro') {
       setActiveTab('retro');
+    } else if (analyzeUrl) {
+      setActiveTab('youtube');
+    } else if (!searchParams.has('retroIdeaId')) {
+      setActiveTab('ideas');
     }
-  }, [location.hash]);
+    if (analyzeUrl) {
+      setAnalyzeUrlPrefill(analyzeUrl);
+    }
+  }, [rawTab, location.hash, searchParams]);
+
+  const changeTab = (next: ContentTab) => {
+    setActiveTab(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'ideas') nextParams.delete('tab');
+    else nextParams.set('tab', next);
+    setSearchParams(nextParams, { replace: true });
+  };
 
   useEffect(() => {
     const retroIdeaId = searchParams.get('retroIdeaId');
@@ -49,16 +98,27 @@ export function ContentPage() {
     const matched = ideas.find((i) => i.id === retroIdeaId);
     if (matched) {
       setRetroPrefill({ ideaId: matched.id, title: matched.sourceSummary.slice(0, 180) });
+      setRetroFormOpen(true);
       setActiveTab('retro');
     }
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('retroIdeaId');
+    if (matched) nextParams.set('tab', 'retro');
     setSearchParams(nextParams, { replace: true });
   }, [searchParams, setSearchParams, ideas, isLoading]);
 
+  const handleConsumeAnalyzeUrl = () => {
+    setAnalyzeUrlPrefill(null);
+    if (searchParams.has('analyzeUrl')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('analyzeUrl');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
   const handlePrefillBridge = (text: string) => {
     setBridgeInput(text);
-    setActiveTab('ideas');
+    changeTab('ideas');
     window.setTimeout(() => {
       bridgeInputRef.current?.focus();
     }, 60);
@@ -66,39 +126,118 @@ export function ContentPage() {
 
   const handleStartRetro = (idea: ContentBridgeIdea) => {
     setRetroPrefill({ ideaId: idea.id, title: idea.sourceSummary.slice(0, 180) });
-    setActiveTab('retro');
+    setRetroFormOpen(true);
+    changeTab('retro');
   };
+
+  const handleRefreshAll = () => {
+    void refetch();
+    void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.retro() });
+    void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.trendsVn() });
+  };
+
+  const handleContextualCta = () => {
+    if (activeTab === 'ideas') {
+      bridgeInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => bridgeInputRef.current?.focus(), 100);
+    } else if (activeTab === 'youtube') {
+      setOpenAnalyzeNonce((n) => n + 1);
+    } else {
+      setRetroFormOpen((o) => !o);
+    }
+  };
+
+  const retroLogs = retroQuery.data?.logs ?? [];
+  const retroIdeaIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const log of retroLogs) {
+      if (log.ideaId) set.add(log.ideaId);
+    }
+    return set;
+  }, [retroLogs]);
+
+  const copiedCount = useMemo(
+    () => ideas.filter((i) => i.status === 'copied_to_studio').length,
+    [ideas]
+  );
+
+  const isRefreshing = isFetching || retroQuery.isFetching;
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
-        <div className="min-w-0 space-y-1.5">
+        <div className="min-w-0 space-y-1">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Nội dung
           </h1>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-mono tabular-nums text-ink-secondary">
-            <span className="text-ink font-medium">{ideas.length} dàn ý</span>
-            <span className="text-ink-muted">·</span>
-            <span>{signals.length} video theo dõi</span>
-            <span className="text-ink-muted">·</span>
-            <span>{channels.length}/20 kênh RSS</span>
-          </div>
+          <p className="text-sm text-ink-secondary">
+            Biến ghi chú &amp; tín hiệu YouTube thành dàn ý video và đo kết quả 48 giờ.
+          </p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void refetch();
-            void queryClient.invalidateQueries({ queryKey: ['content', 'retro'] });
-          }}
-          className="min-h-10 sm:min-h-9 self-start sm:self-auto shrink-0"
-        >
-          <RefreshCw className="size-4" aria-hidden="true" />
-          <span>Làm mới</span>
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Làm mới dữ liệu Nội dung"
+            title="Làm mới dữ liệu"
+            onClick={handleRefreshAll}
+            className="min-h-10 min-w-10 sm:min-h-9 sm:min-w-9 shrink-0 bg-surface"
+          >
+            <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            onClick={handleContextualCta}
+            className="min-h-10 sm:min-h-9"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            <span>{CONTEXTUAL_CTA_LABEL[activeTab]}</span>
+          </Button>
+        </div>
+      </section>
+
+      {/* 3 Clickable KPI StatTiles */}
+      <section
+        aria-label="Tổng quan nội dung"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3"
+      >
+        <StatTile
+          label="Dàn ý video"
+          value={ideas.length}
+          hint={`${copiedCount} đã chép · ${retroIdeaIds.size} đã ghi 48h`}
+          icon={<Lightbulb className="size-3.5" />}
+          tone={ideas.length > 0 ? 'accent' : 'default'}
+          active={activeTab === 'ideas'}
+          onClick={() => changeTab('ideas')}
+        />
+        <StatTile
+          label="Video YouTube"
+          value={signals.length}
+          hint={`${channels.length}/20 kênh RSS`}
+          icon={<Video className="size-3.5" />}
+          active={activeTab === 'youtube'}
+          onClick={() => changeTab('youtube')}
+        />
+        <StatTile
+          label="Kết quả 48h"
+          value={retroQuery.data?.totalLogs ?? 0}
+          hint={
+            retroLogs.length > 0
+              ? `CTR ${retroQuery.data?.avgCtrPct ?? 0}% · 30s ${retroQuery.data?.avgRetention30sPct ?? 0}%`
+              : 'Chưa có bản ghi 48h'
+          }
+          icon={<BarChart3 className="size-3.5" />}
+          tone={
+            retroLogs.length > 0 && (retroQuery.data?.avgRetention30sPct ?? 0) >= 60
+              ? 'success'
+              : 'default'
+          }
+          active={activeTab === 'retro'}
+          onClick={() => changeTab('retro')}
+        />
       </section>
 
       {aiLive === false && (
@@ -108,49 +247,51 @@ export function ContentPage() {
       )}
 
       {isError ? (
-        <Card className="border-status-danger/35">
-          <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-            <div className="size-11 rounded-[var(--radius-lg)] bg-status-danger-soft text-status-danger-fg flex items-center justify-center">
-              <AlertCircle className="size-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1 max-w-md">
-              <h2 className="text-base font-semibold text-ink">Không tải được dữ liệu Nội dung</h2>
-              <p className="text-sm text-ink-muted">
-                {error instanceof Error ? error.message : 'Kết nối tạm gián đoạn.'}
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={() => void refetch()} className="min-h-10">
-              <RefreshCw className="size-4" aria-hidden="true" />
-              <span>Thử lại</span>
-            </Button>
-          </CardContent>
-        </Card>
+        <ErrorState
+          title="Không tải được dữ liệu Nội dung"
+          description={error instanceof Error ? error.message : 'Kết nối tạm gián đoạn.'}
+          onRetry={() => void refetch()}
+        />
       ) : (
         <Tabs
           value={activeTab}
-          onValueChange={(v) => setActiveTab(v as ContentTab)}
+          onValueChange={(v) => changeTab(v as ContentTab)}
           className="space-y-5"
         >
-          <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-nowrap overflow-x-auto justify-start gap-1 p-1 bg-surface-2">
-            <TabsTrigger value="ideas" className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm gap-1">
-              <Lightbulb className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Dàn ý</span>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted">({ideas.length})</span>
+          <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto grid grid-cols-3 w-full sm:w-fit gap-1 p-1 bg-surface-2">
+            <TabsTrigger
+              value="ideas"
+              className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
+            >
+              <Lightbulb className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Dàn ý</span>
+              <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
+                ({ideas.length})
+              </span>
             </TabsTrigger>
-            <TabsTrigger value="youtube" className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm gap-1">
-              <Video className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>YouTube</span>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted">({signals.length})</span>
+            <TabsTrigger
+              value="youtube"
+              className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
+            >
+              <Video className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">YouTube</span>
+              <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
+                ({signals.length})
+              </span>
             </TabsTrigger>
-            <TabsTrigger value="retro" className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm gap-1">
-              <BarChart3 className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Kết quả 48h</span>
+            <TabsTrigger
+              value="retro"
+              className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
+            >
+              <BarChart3 className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Kết quả 48h</span>
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="ideas" className="mt-0">
             <ContentBridgeSection
               ideas={ideas}
+              retroIdeaIds={retroIdeaIds}
               isLoading={isLoading}
               bridgeInput={bridgeInput}
               onBridgeInputChange={setBridgeInput}
@@ -168,15 +309,22 @@ export function ContentPage() {
               signals={signals}
               isLoading={isLoading}
               cityName={cityName}
+              initialAnalyzeUrl={analyzeUrlPrefill}
+              onConsumeAnalyzeUrl={handleConsumeAnalyzeUrl}
+              openAnalyzeNonce={openAnalyzeNonce}
               onPrefillBridge={handlePrefillBridge}
+              onGoToIdeas={() => changeTab('ideas')}
             />
           </TabsContent>
 
           <TabsContent value="retro" className="mt-0" id="retro">
             <TrendsAndRetroSection
               cityName={cityName}
+              formOpen={retroFormOpen}
+              onFormOpenChange={setRetroFormOpen}
               retroPrefill={retroPrefill}
               onConsumeRetroPrefill={() => setRetroPrefill(null)}
+              onGoToIdeas={() => changeTab('ideas')}
             />
           </TabsContent>
         </Tabs>

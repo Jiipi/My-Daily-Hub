@@ -1,5 +1,7 @@
 import { startTransition, Suspense, useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
+import { Plus } from 'lucide-react';
+import { useAuth } from '@/app/providers/AuthProvider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePreferences } from '@/features/preferences/queries';
 import { parseSocialLink } from '../../../shared/link-parse';
@@ -61,7 +63,8 @@ function extractSharePrefill(search: string): QuickCapturePrefill | null {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { preferences } = usePreferences();
+  const { authenticated } = useAuth();
+  const { preferences } = usePreferences({ enabled: authenticated });
   const showWallpaper = Boolean(preferences.wallpaperEnabled && preferences.wallpaperUrl);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -183,6 +186,12 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh flex bg-bg text-ink relative isolate">
+      {/* Subtle Paper Grain Surface (Editorial Paper & Ink 2.0) */}
+      <div
+        aria-hidden="true"
+        className="paper-grain fixed inset-0 z-0 pointer-events-none select-none opacity-[0.018] dark:opacity-[0.028]"
+      />
+
       {showWallpaper && (
         <div
           aria-hidden="true"
@@ -220,7 +229,7 @@ export function AppShell() {
 
         <main
           id="main-content"
-          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 md:pb-10"
+          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-24 md:pb-10"
         >
           <ViewTransitionBoundary>
             <Suspense fallback={<RouteLoadingFallback />}>
@@ -229,6 +238,18 @@ export function AppShell() {
           </ViewTransitionBoundary>
         </main>
       </div>
+
+      {/* Mobile Thumb-Zone Contextual Quick Capture FAB */}
+      {authenticated && (
+        <button
+          type="button"
+          onClick={() => openQuickCapture()}
+          aria-label="Thêm nhanh"
+          className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 size-12 rounded-full bg-accent text-accent-fg shadow-[var(--shadow-md)] border border-accent-hover/30 inline-flex items-center justify-center active:scale-95 transition-transform duration-120 cursor-pointer"
+        >
+          <Plus className="size-5" aria-hidden="true" />
+        </button>
+      )}
 
       <MobileTabBar />
 

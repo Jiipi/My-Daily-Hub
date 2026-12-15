@@ -15,7 +15,7 @@ import {
 } from '../../shared/city';
 import { isItemCleanOnDate } from '../../shared/date-vn';
 
-export const STARTER_SVG_VERSION = 'v2';
+export const STARTER_SVG_VERSION = 'v3';
 
 export interface ClimateClassification {
   mode: DaNangClimateMode;
@@ -767,16 +767,16 @@ export function renderStarterSvgGarment(item: StarterSeedItem): string {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
   <defs>
-    <radialGradient id="bg-${gid}" cx="50%" cy="40%" r="65%">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#f1f0ec"/>
+    <radialGradient id="bg-${gid}" cx="50%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="g-${gid}" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${c}"/>
       <stop offset="100%" stop-color="${s}"/>
     </linearGradient>
-    <filter id="sh-${gid}" x="-12%" y="-12%" width="124%" height="128%">
-      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.12"/>
+    <filter id="sh-${gid}" x="-14%" y="-14%" width="128%" height="132%">
+      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#0b1220" flood-opacity="0.22"/>
     </filter>
   </defs>
   <rect width="200" height="200" rx="22" fill="url(#bg-${gid})"/>

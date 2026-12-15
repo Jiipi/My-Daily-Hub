@@ -54,18 +54,32 @@ export function MiniCalendar({
     });
   };
 
+  const jumpToToday = () => {
+    setViewYm({
+      year: Number(todayVn.slice(0, 4)),
+      month: Number(todayVn.slice(5, 7))
+    });
+    onSelectDate(todayVn);
+  };
+
   return (
     <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-ink font-mono">
+        <button
+          type="button"
+          onClick={jumpToToday}
+          title="Nhảy về hôm nay"
+          aria-label={`Về hôm nay (đang xem Tháng ${String(month).padStart(2, '0')}/${year})`}
+          className="text-xs font-semibold text-ink font-mono hover:text-accent transition-colors rounded-md px-1.5 py-1 -ml-1.5 hover:bg-surface-2 cursor-pointer"
+        >
           Tháng {String(month).padStart(2, '0')}/{year}
-        </span>
+        </button>
         <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label="Tháng trước"
-            className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
+            className="min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
           >
             <ChevronLeft className="size-4 sm:size-3.5" />
           </button>
@@ -73,7 +87,7 @@ export function MiniCalendar({
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label="Tháng sau"
-            className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
+            className="min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer"
           >
             <ChevronRight className="size-4 sm:size-3.5" />
           </button>
@@ -98,7 +112,7 @@ export function MiniCalendar({
               aria-label={`Chọn ngày ${d}`}
               aria-pressed={isSelected}
               className={cn(
-                'h-7 rounded-md text-xs font-mono tabular-nums transition-colors cursor-pointer',
+                'min-h-8 h-8 rounded-md text-xs font-mono tabular-nums transition-colors cursor-pointer flex items-center justify-center',
                 isSelected
                   ? 'bg-accent text-accent-fg font-semibold'
                   : isToday

@@ -22,10 +22,10 @@ export function BookmarkletCard({ className }: { className?: string }) {
 
   return (
     <div className={cn('grid gap-3 sm:grid-cols-2', className)}>
-      <div className="space-y-2 rounded-xl border border-border bg-surface p-3.5">
-        <p className="text-sm font-medium text-ink">Trên máy tính</p>
-        <p className="text-xs text-ink-secondary">
-          Kéo nút này lên thanh dấu trang (Ctrl+Shift+B), bấm khi đang xem YouTube, Facebook hoặc TikTok.
+      <div className="space-y-2.5 rounded-xl border border-border bg-bg p-3.5">
+        <p className="text-sm font-semibold text-ink">Trên máy tính</p>
+        <p className="text-xs text-ink-secondary leading-relaxed">
+          Kéo nút này lên thanh dấu trang (<kbd className="font-mono text-[11px]">Ctrl+Shift+B</kbd>), bấm khi đang xem YouTube, Facebook hoặc TikTok.
         </p>
         <a
           ref={linkRef}
@@ -34,20 +34,20 @@ export function BookmarkletCard({ className }: { className?: string }) {
             e.preventDefault();
             toast.info('Kéo nút này lên thanh dấu trang trình duyệt để dùng.');
           }}
-          className="inline-flex min-h-9 cursor-grab items-center gap-2 rounded-md border border-accent bg-accent-soft px-3 text-xs font-medium text-accent-soft-fg active:cursor-grabbing"
+          className="inline-flex min-h-10 sm:min-h-9 cursor-grab items-center gap-2 rounded-md border border-accent bg-accent-soft px-3 text-xs font-medium text-accent-soft-fg active:cursor-grabbing"
         >
           <BookmarkPlus className="size-3.5" aria-hidden="true" />
           Lưu vào Nhịp
         </a>
       </div>
 
-      <div className="space-y-2 rounded-xl border border-border bg-surface p-3.5">
-        <p className="flex items-center gap-1.5 text-sm font-medium text-ink">
-          <Share2 className="size-3.5 text-ink-muted" aria-hidden="true" />
+      <div className="space-y-2.5 rounded-xl border border-border bg-bg p-3.5">
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+          <Share2 className="size-3.5 text-accent" aria-hidden="true" />
           Trên điện thoại
         </p>
-        <p className="text-xs text-ink-secondary">
-          Cài Nhịp ra màn hình chính, rồi bấm Chia sẻ → Nhịp trong app để lưu thẳng vào Đã lưu.
+        <p className="text-xs text-ink-secondary leading-relaxed">
+          Cài Nhịp ra màn hình chính, rồi bấm <strong className="text-ink">Chia sẻ → Nhịp</strong> trong app để lưu thẳng vào Đã lưu.
         </p>
       </div>
     </div>

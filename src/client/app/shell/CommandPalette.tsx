@@ -1,19 +1,26 @@
-import { startTransition } from 'react';
+import { startTransition, useMemo } from 'react';
 import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import {
+  Bookmark,
   BookmarkPlus,
   CalendarPlus,
   CheckSquare,
+  Clapperboard,
   Moon,
+  Palette,
   PiggyBank,
   Search,
-  Sun
+  Sun,
+  Timer
 } from 'lucide-react';
 import { NAV_ITEMS } from '@/app/nav-config';
-import { useTheme } from '@/app/providers/ThemeProvider';
+import { useFocusTimer } from '@/app/providers/FocusTimerProvider';
+import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { normalizeVietnameseSearch } from '@/lib/platform';
+import type { PlannerTask, SavedLink, SavedMovie } from '../../../shared/types';
 import type { QuickCaptureTab } from './QuickCaptureSheet';
 
 function accentInsensitiveFilter(value: string, search: string, keywords?: string[]): number {
@@ -45,7 +52,20 @@ export function CommandPalette({
   onOpenQuickCapture
 }: CommandPaletteProps) {
   const navigate = useNavigate();
-  const { resolvedTheme, toggleTheme } = useTheme();
+  const queryClient = useQueryClient();
+  const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
+  const { startFocus } = useFocusTimer();
+
+  const cachedData = useMemo(() => {
+    if (!open) return { tasks: [] as PlannerTask[], movies: [] as SavedMovie[], links: [] as SavedLink[] };
+    const taskCache = queryClient.getQueriesData<{ tasks: PlannerTask[] }>({ queryKey: ['tasks'] });
+    const tasks = (taskCache.find(([, d]) => Array.isArray(d?.tasks))?.[1]?.tasks ?? [])
+      .filter((t) => t.status === 'todo')
+      .slice(0, 6);
+    const movies = (queryClient.getQueryData<{ movies: SavedMovie[] }>(['movies'])?.movies ?? []).slice(0, 6);
+    const links = (queryClient.getQueryData<{ links: SavedLink[] }>(['saved-links'])?.links ?? []).slice(0, 6);
+    return { tasks, movies, links };
+  }, [open, queryClient]);
 
   const run = (fn: () => void) => {
     onOpenChange(false);
@@ -79,12 +99,12 @@ export function CommandPalette({
             </kbd>
           </div>
 
-          <Command.List className="max-h-[340px] overflow-y-auto p-2 space-y-2">
+          <Command.List className="max-h-[380px] overflow-y-auto p-2 space-y-2">
             <Command.Empty className="py-8 text-center text-sm text-ink-muted">
               Không tìm thấy kết quả.
             </Command.Empty>
 
-            <Command.Group heading="Tạo nhanh">
+            <Command.Group heading="Tạo nhanh & Tập trung">
               <Command.Item
                 value="tao viec moi them task"
                 onSelect={() => run(() => onOpenQuickCapture('task'))}
@@ -103,6 +123,14 @@ export function CommandPalette({
                 <span className="flex-1">Tạo sự kiện lịch</span>
               </Command.Item>
               <Command.Item
+                value="bat dau tap trung pomodoro 25 phut focus timer"
+                onSelect={() => run(() => startFocus({ label: 'Phiên tập trung 25 phút', minutes: 25 }))}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+              >
+                <Timer className="size-4 text-accent" />
+                <span className="flex-1">Bắt đầu tập trung 25 phút</span>
+              </Command.Item>
+              <Command.Item
                 value="cho mua kho lam nguoi them mon mua sam cooling"
                 onSelect={() => run(() => onOpenQuickCapture('cooling'))}
                 className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
@@ -119,6 +147,50 @@ export function CommandPalette({
                 <span className="flex-1">Lưu link</span>
               </Command.Item>
             </Command.Group>
+
+            {(cachedData.tasks.length > 0 || cachedData.movies.length > 0 || cachedData.links.length > 0) && (
+              <Command.Group heading="Dữ liệu gần đây">
+                {cachedData.tasks.map((t) => (
+                  <Command.Item
+                    key={`t-${t.id}`}
+                    value={t.title}
+                    keywords={['viec', 'task']}
+                    onSelect={() => go('/tasks')}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                  >
+                    <CheckSquare className="size-3.5 text-ink-muted shrink-0" />
+                    <span className="flex-1 truncate">{t.title}</span>
+                    <span className="text-[10px] font-mono text-ink-muted">Việc</span>
+                  </Command.Item>
+                ))}
+                {cachedData.movies.map((m) => (
+                  <Command.Item
+                    key={`m-${m.id}`}
+                    value={m.title}
+                    keywords={[m.originalTitle ?? '', m.network, 'phim']}
+                    onSelect={() => go('/movies')}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                  >
+                    <Clapperboard className="size-3.5 text-ink-muted shrink-0" />
+                    <span className="flex-1 truncate">{m.title}</span>
+                    <span className="text-[10px] font-mono text-ink-muted">Phim</span>
+                  </Command.Item>
+                ))}
+                {cachedData.links.map((l) => (
+                  <Command.Item
+                    key={`l-${l.id}`}
+                    value={l.title}
+                    keywords={[l.platform, l.authorName ?? '', 'link']}
+                    onSelect={() => go('/saved')}
+                    className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                  >
+                    <Bookmark className="size-3.5 text-ink-muted shrink-0" />
+                    <span className="flex-1 truncate">{l.title}</span>
+                    <span className="text-[10px] font-mono text-ink-muted">Đã lưu</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
 
             <Command.Group heading="Trang">
               {NAV_ITEMS.filter((i) => !i.hiddenInNav).map((item) => {
@@ -141,7 +213,7 @@ export function CommandPalette({
               })}
             </Command.Group>
 
-            <Command.Group heading="Giao diện">
+            <Command.Group heading="Giao diện & Màu điểm nhấn">
               <Command.Item
                 value="doi theme sang toi light dark"
                 onSelect={() => run(toggleTheme)}
@@ -156,6 +228,25 @@ export function CommandPalette({
                   {resolvedTheme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
                 </span>
               </Command.Item>
+              {ACCENT_PRESETS.map((preset) => (
+                <Command.Item
+                  key={preset.key}
+                  value={`mau diem nhan ${preset.label} ${preset.key}`}
+                  onSelect={() => run(() => setAccent(preset.key))}
+                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
+                >
+                  <Palette className="size-3.5 text-ink-muted shrink-0" />
+                  <span
+                    className="size-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: resolvedTheme === 'dark' ? preset.swatchDark : preset.swatch }}
+                    aria-hidden="true"
+                  />
+                  <span className="flex-1">Màu {preset.label}</span>
+                  {accent === preset.key && (
+                    <span className="font-mono text-[10px] text-accent">Đang dùng</span>
+                  )}
+                </Command.Item>
+              ))}
             </Command.Group>
           </Command.List>
         </Command>

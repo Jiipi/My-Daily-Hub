@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { BookmarkPlus, Loader2 } from 'lucide-react';
+import { BookmarkPlus, ClipboardPaste, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +42,25 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
     });
   };
 
+  const handleClipboardPaste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        toast.info('Bộ nhớ tạm đang trống.');
+        return;
+      }
+      setUrl(text);
+      const matched = parseSocialLink(text);
+      if (matched) {
+        toast.success(`Đã dán link ${SAVED_LINK_PLATFORM_LABEL[matched.platform]}.`);
+      } else {
+        toast.info('Đã dán văn bản từ bộ nhớ tạm.');
+      }
+    } catch {
+      toast.info('Không đọc được bộ nhớ tạm — nhấn giữ ô nhập hoặc Ctrl+V để dán.');
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
@@ -64,16 +84,28 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="qc-link-url">Link</Label>
-        <Input
-          id="qc-link-url"
-          type="url"
-          inputMode="url"
-          autoComplete="off"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Dán link YouTube, Facebook hoặc TikTok…"
-          autoFocus
-        />
+        <div className="relative">
+          <Input
+            id="qc-link-url"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="Dán link YouTube, Facebook hoặc TikTok…"
+            autoFocus
+            className="min-h-11 sm:min-h-9 pr-18"
+          />
+          <button
+            type="button"
+            onClick={() => void handleClipboardPaste()}
+            aria-label="Dán link từ bộ nhớ tạm"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-9 sm:min-h-7 items-center gap-1 rounded-md border border-border bg-surface-2 px-2 text-xs font-medium text-ink-secondary hover:border-accent hover:text-ink cursor-pointer transition-colors"
+          >
+            <ClipboardPaste className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Dán</span>
+          </button>
+        </div>
         {url.trim() && (
           <p className={cn('text-xs', parsed ? 'text-ink-muted' : 'text-status-danger-fg')}>
             {parsed

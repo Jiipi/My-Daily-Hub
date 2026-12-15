@@ -3,18 +3,22 @@ import {
   CheckCircle2,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
   Wrench,
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/state-blocks';
 import { formatDdMmYyyyVn, formatSmartDateVn } from '../../../shared/date-vn';
 import type { MaintenanceAsset, MaintenanceCategory } from '../../../shared/types';
 import {
@@ -26,6 +30,8 @@ import {
 interface MaintenanceSectionProps {
   maintenance: MaintenanceAsset[];
   isLoading: boolean;
+  formOpen?: boolean;
+  onFormOpenChange?: (open: boolean) => void;
   prefillName?: string | null;
   onConsumePrefill?: () => void;
 }
@@ -37,12 +43,48 @@ const CATEGORY_LABELS: Record<MaintenanceCategory, string> = {
   home: 'Gia dụng'
 };
 
-const SELECT_CLS =
-  'h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-ink transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
+const DANANG_PRESETS: Array<{
+  label: string;
+  name: string;
+  category: MaintenanceCategory;
+  intervalDays: string;
+  notes: string;
+}> = [
+  {
+    label: 'Vệ sinh điều hoà · 90d',
+    name: 'Vệ sinh điều hoà',
+    category: 'hvac_air',
+    intervalDays: '90',
+    notes: 'Rửa lưới lọc, xịt dàn lạnh chống ẩm mốc'
+  },
+  {
+    label: 'Thay nhớt xe máy · 60d',
+    name: 'Thay nhớt xe máy',
+    category: 'motorbike_car',
+    intervalDays: '60',
+    notes: 'Kiểm tra thắng, lốp và xích sau mùa mưa'
+  },
+  {
+    label: 'Màng lọc hút ẩm · 30d',
+    name: 'Vệ sinh màng lọc hút ẩm',
+    category: 'hvac_air',
+    intervalDays: '30',
+    notes: 'Hút bụi lưới lọc, xả khay nước mùa nồm'
+  },
+  {
+    label: 'Vệ sinh PC/Laptop · 180d',
+    name: 'Vệ sinh PC / Laptop',
+    category: 'tech',
+    intervalDays: '180',
+    notes: 'Thổi bụi quạt tản nhiệt, kiểm tra keo tản nhiệt'
+  }
+];
 
 export function MaintenanceSection({
   maintenance,
   isLoading,
+  formOpen: controlledOpen,
+  onFormOpenChange,
   prefillName,
   onConsumePrefill
 }: MaintenanceSectionProps) {
@@ -51,13 +93,28 @@ export function MaintenanceSection({
   const servicedMutation = useMarkMaintenanceServiced();
   const deleteMutation = useDeleteMaintenanceAsset();
 
-  const [formOpen, setFormOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const formOpen = controlledOpen ?? internalOpen;
+  const setFormOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(formOpen) : next;
+    if (onFormOpenChange) onFormOpenChange(resolved);
+    else setInternalOpen(resolved);
+  };
+
   const [name, setName] = useState('');
   const [category, setCategory] = useState<MaintenanceCategory>('hvac_air');
   const [intervalDays, setIntervalDays] = useState('90');
   const [lastServicedDateVn, setLastServicedDateVn] = useState(todayVn);
   const [warrantyUntilDateVn, setWarrantyUntilDateVn] = useState('');
+  const [notes, setNotes] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
 
   useEffect(() => {
     if (prefillName) {
@@ -69,9 +126,27 @@ export function MaintenanceSection({
         nameInputRef.current?.focus();
       }, 60);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillName, onConsumePrefill]);
 
   const atLimit = maintenance.length >= 25;
+
+  const applyPreset = (preset: (typeof DANANG_PRESETS)[number]) => {
+    setName(preset.name);
+    setCategory(preset.category);
+    setIntervalDays(preset.intervalDays);
+    setNotes(preset.notes);
+    nameInputRef.current?.focus();
+  };
+
+  const handleTwoStepDelete = (id: string) => {
+    if (confirmDeleteId === id) {
+      setConfirmDeleteId(null);
+      deleteMutation.mutate(id);
+    } else {
+      setConfirmDeleteId(id);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,11 +167,13 @@ export function MaintenanceSection({
         category,
         intervalDays: parsedDays,
         lastServicedDateVn: lastServicedDateVn || todayVn,
-        warrantyUntilDateVn: warrantyUntilDateVn || null
+        warrantyUntilDateVn: warrantyUntilDateVn || null,
+        notes: notes.trim()
       },
       {
         onSuccess: () => {
           setName('');
+          setNotes('');
           setLastServicedDateVn(todayVn);
           setWarrantyUntilDateVn('');
           setFormOpen(false);
@@ -121,25 +198,47 @@ export function MaintenanceSection({
             </span>
           </div>
 
-          <Button
-            type="button"
-            size="sm"
-            variant={formOpen ? 'outline' : 'default'}
-            disabled={atLimit && !formOpen}
-            onClick={() => setFormOpen((o) => !o)}
-            className="min-h-9 shrink-0"
-          >
-            {formOpen ? <X className="size-4" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
-            <span>{formOpen ? 'Đóng' : 'Thêm thiết bị'}</span>
-          </Button>
+          {formOpen && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setFormOpen(false)}
+              className="min-h-10 sm:min-h-8 shrink-0"
+            >
+              <X className="size-4" aria-hidden="true" />
+              <span>Đóng</span>
+            </Button>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-4">
           {formOpen && (
             <form
               onSubmit={handleSubmit}
-              className="rounded-[var(--radius-lg)] border border-border bg-surface-2/50 p-4 space-y-3"
+              className="rounded-[var(--radius-lg)] border border-border bg-surface-2/50 p-4 space-y-3.5"
             >
+              {/* 1-tap Da Nang Maintenance Presets */}
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary">
+                  <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
+                  <span>Mẫu nhanh Đà Nẵng</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {DANANG_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      disabled={atLimit}
+                      onClick={() => applyPreset(preset)}
+                      className="min-h-9 sm:min-h-7 px-2.5 rounded-md border border-border bg-surface text-xs font-medium text-ink-secondary hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-5 space-y-1.5 min-w-0">
                   <Label htmlFor="maint-asset-name">Tên thiết bị</Label>
@@ -157,18 +256,17 @@ export function MaintenanceSection({
 
                 <div className="sm:col-span-4 space-y-1.5 min-w-0">
                   <Label htmlFor="maint-asset-cat">Nhóm</Label>
-                  <select
+                  <Select
                     id="maint-asset-cat"
                     value={category}
                     disabled={atLimit}
                     onChange={(e) => setCategory(e.target.value as MaintenanceCategory)}
-                    className={SELECT_CLS}
                   >
                     <option value="hvac_air">Điều hòa / Hút ẩm</option>
                     <option value="motorbike_car">Xe máy / Ô tô</option>
                     <option value="tech">Laptop / Công nghệ</option>
                     <option value="home">Gia dụng</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="sm:col-span-3 space-y-1.5 min-w-0">
@@ -186,32 +284,44 @@ export function MaintenanceSection({
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-md">
-                  <div className="space-y-1.5 min-w-0">
-                    <Label htmlFor="maint-last-serviced">Lần gần nhất</Label>
-                    <Input
-                      id="maint-last-serviced"
-                      type="date"
-                      disabled={atLimit}
-                      value={lastServicedDateVn}
-                      onChange={(e) => setLastServicedDateVn(e.target.value)}
-                      className="bg-surface font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1.5 min-w-0">
-                    <Label htmlFor="maint-warranty-date">Hạn bảo hành</Label>
-                    <Input
-                      id="maint-warranty-date"
-                      type="date"
-                      disabled={atLimit}
-                      value={warrantyUntilDateVn}
-                      onChange={(e) => setWarrantyUntilDateVn(e.target.value)}
-                      className="bg-surface font-mono"
-                    />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-3 space-y-1.5 min-w-0">
+                  <Label htmlFor="maint-last-serviced">Lần gần nhất</Label>
+                  <Input
+                    id="maint-last-serviced"
+                    type="date"
+                    disabled={atLimit}
+                    value={lastServicedDateVn}
+                    onChange={(e) => setLastServicedDateVn(e.target.value)}
+                    className="bg-surface font-mono"
+                  />
                 </div>
+                <div className="sm:col-span-3 space-y-1.5 min-w-0">
+                  <Label htmlFor="maint-warranty-date">Hạn bảo hành</Label>
+                  <Input
+                    id="maint-warranty-date"
+                    type="date"
+                    disabled={atLimit}
+                    value={warrantyUntilDateVn}
+                    onChange={(e) => setWarrantyUntilDateVn(e.target.value)}
+                    className="bg-surface font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-6 space-y-1.5 min-w-0">
+                  <Label htmlFor="maint-notes">Ghi chú (tuỳ chọn)</Label>
+                  <Input
+                    id="maint-notes"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    maxLength={240}
+                    disabled={atLimit}
+                    placeholder="VD: Loại nhớt, số thợ quen, vị trí lưới lọc…"
+                    className="bg-surface"
+                  />
+                </div>
+              </div>
 
+              <div className="flex justify-end">
                 <Button
                   type="submit"
                   disabled={atLimit || createMutation.isPending || !name.trim()}
@@ -230,101 +340,163 @@ export function MaintenanceSection({
 
           {isLoading ? (
             <div className="space-y-2.5">
-              <Skeleton className="h-20 w-full rounded-lg" />
-              <Skeleton className="h-20 w-full rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-lg" />
             </div>
           ) : maintenance.length === 0 ? (
-            <div className="rounded-[var(--radius-lg)] border border-dashed border-border bg-surface-2/50 p-6 text-center space-y-2.5">
-              <p className="text-sm font-medium text-ink">Chưa có lịch bảo dưỡng nào.</p>
-              {!formOpen && (
-                <Button type="button" size="sm" variant="outline" onClick={() => setFormOpen(true)}>
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>Thêm thiết bị đầu tiên</span>
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              compact
+              icon={<Wrench className="size-5" />}
+              title="Chưa có lịch bảo dưỡng nào"
+              description="Theo dõi lịch vệ sinh điều hoà, hút ẩm, xe máy và máy tính theo chu kỳ."
+              action={
+                !formOpen ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setFormOpen(true)}
+                    className="min-h-10 sm:min-h-8"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Thêm thiết bị đầu tiên</span>
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="space-y-2.5">
               {maintenance.map((asset) => {
                 const isOverdue = asset.daysUntilDue <= 0;
                 const isDueSoon = !isOverdue && asset.isDueSoonOrOverdue;
+                const elapsedDays = Math.max(0, asset.intervalDays - asset.daysUntilDue);
+                const cyclePct = Math.min(
+                  100,
+                  Math.max(4, Math.round((elapsedDays / Math.max(1, asset.intervalDays)) * 100))
+                );
+                const isConfirmingDelete = confirmDeleteId === asset.id;
 
                 return (
                   <article
                     key={asset.id}
-                    className={`rounded-[var(--radius-lg)] border px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0 ${
+                    className={cn(
+                      'rounded-[var(--radius-lg)] border p-3.5 space-y-2.5 min-w-0',
                       isOverdue
-                        ? 'border-status-danger/40 bg-status-danger-soft/35'
+                        ? 'border-status-danger/40 bg-status-danger-soft/30'
                         : isDueSoon
-                          ? 'border-status-warning/40 bg-status-warning-soft/35'
+                          ? 'border-status-warning/40 bg-status-warning-soft/30'
                           : 'border-border bg-bg'
-                    }`}
+                    )}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-ink break-words">
-                          {asset.name}
-                        </h3>
-                        {isOverdue ? (
-                          <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[11px] font-mono tabular-nums">
-                            Quá hạn {Math.abs(asset.daysUntilDue)} ngày
-                          </Badge>
-                        ) : isDueSoon ? (
-                          <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px] font-mono tabular-nums">
-                            Còn {asset.daysUntilDue} ngày
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/25 text-[11px] font-mono tabular-nums">
-                            Còn {asset.daysUntilDue} ngày
-                          </Badge>
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-ink break-words">
+                            {asset.name}
+                          </h3>
+                          {isOverdue ? (
+                            <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[11px] font-mono tabular-nums">
+                              Quá hạn {Math.abs(asset.daysUntilDue)} ngày
+                            </Badge>
+                          ) : isDueSoon ? (
+                            <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px] font-mono tabular-nums">
+                              Còn {asset.daysUntilDue} ngày
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/25 text-[11px] font-mono tabular-nums">
+                              Còn {asset.daysUntilDue} ngày
+                            </Badge>
+                          )}
+                        </div>
+
+                        <p className="text-xs text-ink-secondary flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span>{CATEGORY_LABELS[asset.category]}</span>
+                          <span className="text-ink-muted">·</span>
+                          <span className="font-mono tabular-nums">{asset.intervalDays} ngày/lần</span>
+                          <span className="text-ink-muted">·</span>
+                          <span className="font-mono tabular-nums">
+                            Hạn:{' '}
+                            <strong className="text-ink">
+                              {formatSmartDateVn(asset.nextDueDateVn, todayVn)}
+                            </strong>
+                          </span>
+                          {asset.warrantyUntilDateVn && (
+                            <>
+                              <span className="text-ink-muted">·</span>
+                              <span className="font-mono tabular-nums text-ink-muted">
+                                BH {formatDdMmYyyyVn(asset.warrantyUntilDateVn)}
+                              </span>
+                            </>
+                          )}
+                        </p>
+
+                        {asset.notes && (
+                          <p className="text-xs text-ink-secondary break-words">{asset.notes}</p>
                         )}
                       </div>
 
-                      <p className="text-xs text-ink-secondary flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span>{CATEGORY_LABELS[asset.category]}</span>
-                        <span className="text-ink-muted">·</span>
-                        <span className="font-mono tabular-nums">{asset.intervalDays} ngày/lần</span>
-                        <span className="text-ink-muted">·</span>
-                        <span className="font-mono tabular-nums">
-                          Hạn: <strong className="text-ink">{formatSmartDateVn(asset.nextDueDateVn, todayVn)}</strong>
-                        </span>
-                        {asset.warrantyUntilDateVn && (
-                          <>
-                            <span className="text-ink-muted">·</span>
-                            <span className="font-mono tabular-nums text-ink-muted">
-                              BH {formatDdMmYyyyVn(asset.warrantyUntilDateVn)}
-                            </span>
-                          </>
-                        )}
-                      </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isOverdue || isDueSoon ? 'default' : 'outline'}
+                          disabled={servicedMutation.isPending}
+                          onClick={() =>
+                            servicedMutation.mutate({ id: asset.id, name: asset.name })
+                          }
+                          className={cn(
+                            'min-h-10 sm:min-h-8',
+                            !(isOverdue || isDueSoon) && 'bg-surface'
+                          )}
+                        >
+                          <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                          <span>Đã làm hôm nay</span>
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant={isConfirmingDelete ? 'destructive' : 'ghost'}
+                          size={isConfirmingDelete ? 'xs' : 'icon-sm'}
+                          aria-label={
+                            isConfirmingDelete
+                              ? `Xác nhận xoá ${asset.name}`
+                              : `Xoá ${asset.name}`
+                          }
+                          disabled={deleteMutation.isPending}
+                          onClick={() => handleTwoStepDelete(asset.id)}
+                          className={cn(
+                            'min-h-10 sm:min-h-8 shrink-0',
+                            isConfirmingDelete
+                              ? 'px-2.5 bg-status-danger-soft text-status-danger-fg border border-status-danger/40'
+                              : 'min-w-10 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
+                          )}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          {isConfirmingDelete && <span>Xoá thật?</span>}
+                        </Button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={isOverdue || isDueSoon ? 'default' : 'outline'}
-                        disabled={servicedMutation.isPending}
-                        onClick={() =>
-                          servicedMutation.mutate({ id: asset.id, name: asset.name })
-                        }
-                        className="min-h-9"
-                      >
-                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                        <span>Đã làm hôm nay</span>
-                      </Button>
-
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Xoá ${asset.name}`}
-                        disabled={deleteMutation.isPending}
-                        onClick={() => deleteMutation.mutate(asset.id)}
-                        className="min-h-9 min-w-9 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </Button>
+                    {/* Subtle elapsed-cycle progress bar */}
+                    <div
+                      role="progressbar"
+                      aria-label={`Chu kỳ bảo dưỡng ${asset.name}`}
+                      aria-valuenow={cyclePct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-1 w-full rounded-full bg-surface-2 overflow-hidden"
+                    >
+                      <div
+                        style={{ width: `${cyclePct}%` }}
+                        className={cn(
+                          'h-full rounded-full transition-all duration-260',
+                          isOverdue
+                            ? 'bg-status-danger'
+                            : isDueSoon
+                              ? 'bg-status-warning'
+                              : 'bg-status-success'
+                        )}
+                      />
                     </div>
                   </article>
                 );

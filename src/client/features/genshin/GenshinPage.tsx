@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import NumberFlow from '@number-flow/react';
 import {
-  AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
   Coins,
   Compass,
+  Copy,
   Flame,
   Heart,
   KeyRound,
@@ -15,12 +17,16 @@ import {
   Repeat,
   Search,
   ShieldAlert,
+  Sparkles,
   Swords,
   Trash2,
+  Users,
   X
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { normalizeVietnameseSearch } from '@/lib/platform';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -33,7 +39,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { RingProgress } from '@/components/ui/ring-progress';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   computeLiveResin,
@@ -41,7 +50,11 @@ import {
   GENSHIN_ELEMENT_META,
   GENSHIN_ELEMENTS_ORDER
 } from '../../../shared/genshin-drive-helpers';
-import type { GenshinAccountView, GenshinElement } from '../../../shared/types';
+import type {
+  GenshinAccountView,
+  GenshinElement,
+  GenshinExpeditionItem
+} from '../../../shared/types';
 import { GenshinConnectDialog } from './GenshinConnectDialog';
 import {
   useDeleteGenshinAccount,
@@ -50,11 +63,12 @@ import {
 } from './queries';
 
 type GenshinTab = 'daily' | 'characters';
+type CharacterSortMode = 'level' | 'fetter_farm' | 'constellation' | 'rarity';
 
 const CHIP =
-  'inline-flex min-h-9 sm:min-h-8 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors';
+  'inline-flex min-h-10 sm:min-h-8 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors duration-120';
 const CHIP_ON = 'border-accent bg-accent-soft text-accent-soft-fg';
-const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
+const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink hover:border-border-strong';
 
 function formatVnClockTarget(iso: string | null): string {
   if (!iso) return '';
@@ -83,6 +97,66 @@ function formatLastSynced(iso: string | null): string {
   return `${Math.floor(h / 24)} ngày trước`;
 }
 
+function getExpeditionRemainingSec(exp: GenshinExpeditionItem, nowMs: number): number {
+  if (exp.status === 'Finished') return 0;
+  if (exp.finishAt) {
+    const finishMs = Date.parse(exp.finishAt);
+    if (Number.isFinite(finishMs)) {
+      return Math.max(0, Math.ceil((finishMs - nowMs) / 1000));
+    }
+  }
+  return Math.max(0, exp.remainedSec);
+}
+
+function ExpeditionAvatar({ src, finished }: { src: string | null; finished: boolean }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div
+      className={cn(
+        'relative size-8 shrink-0 overflow-hidden rounded-full border bg-surface-2 flex items-center justify-center',
+        finished ? 'border-status-success' : 'border-border'
+      )}
+    >
+      {src && !failed ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="size-full object-cover"
+        />
+      ) : (
+        <Compass className="size-3.5 text-ink-muted" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
+
+function WeaponThumb({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <span
+        aria-hidden="true"
+        className="size-5 shrink-0 rounded bg-surface-2 border border-border/60 inline-flex items-center justify-center text-ink-muted"
+      >
+        <Swords className="size-3" />
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="size-5 shrink-0 rounded object-contain bg-surface-2 border border-border/60"
+    />
+  );
+}
+
 export function GenshinPage() {
   const { accounts, isLoading, isError, error, refetch } = useGenshinAccounts();
   const syncAccount = useSyncGenshinAccount();
@@ -94,13 +168,15 @@ export function GenshinPage() {
   const [editingAccount, setEditingAccount] = useState<GenshinAccountView | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingDeleteAccount, setPendingDeleteAccount] = useState<GenshinAccountView | null>(null);
+  const [copiedUid, setCopiedUid] = useState(false);
 
-  // Bộ lọc nhân vật
+  // Bộ lọc & sắp xếp nhân vật
   const [elementFilter, setElementFilter] = useState<'all' | GenshinElement>('all');
   const [rarityFilter, setRarityFilter] = useState<'all' | 5 | 4>('all');
+  const [charSort, setCharSort] = useState<CharacterSortMode>('level');
   const [charQuery, setCharQuery] = useState('');
 
-  // Đồng hồ nội suy Nhựa Nguyên Chất mỗi 30 giây
+  // Đồng hồ nội suy Nhựa Nguyên Chất & Thám hiểm mỗi 30 giây
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -124,7 +200,7 @@ export function GenshinPage() {
   const filteredCharacters = useMemo(() => {
     const list = activeAccount?.characters ?? [];
     const q = normalizeVietnameseSearch(charQuery);
-    return list.filter((ch) => {
+    const filtered = list.filter((ch) => {
       if (elementFilter !== 'all' && ch.element !== elementFilter) return false;
       if (rarityFilter !== 'all' && ch.rarity !== rarityFilter) return false;
       if (q) {
@@ -136,7 +212,32 @@ export function GenshinPage() {
       }
       return true;
     });
-  }, [activeAccount?.characters, elementFilter, rarityFilter, charQuery]);
+
+    return [...filtered].sort((a, b) => {
+      if (charSort === 'fetter_farm') {
+        const aUnmaxed = a.fetter < 10 ? 0 : 1;
+        const bUnmaxed = b.fetter < 10 ? 0 : 1;
+        if (aUnmaxed !== bUnmaxed) return aUnmaxed - bUnmaxed;
+        if (a.fetter !== b.fetter) return b.fetter - a.fetter;
+        if (a.level !== b.level) return b.level - a.level;
+        return b.rarity - a.rarity;
+      }
+      if (charSort === 'constellation') {
+        if (a.constellation !== b.constellation) return b.constellation - a.constellation;
+        if (a.rarity !== b.rarity) return b.rarity - a.rarity;
+        return b.level - a.level;
+      }
+      if (charSort === 'rarity') {
+        if (a.rarity !== b.rarity) return b.rarity - a.rarity;
+        if (a.level !== b.level) return b.level - a.level;
+        return b.constellation - a.constellation;
+      }
+      // default: level
+      if (a.level !== b.level) return b.level - a.level;
+      if (a.rarity !== b.rarity) return b.rarity - a.rarity;
+      return b.fetter - a.fetter;
+    });
+  }, [activeAccount?.characters, elementFilter, rarityFilter, charQuery, charSort]);
 
   const openAddDialog = () => {
     setEditingAccount(null);
@@ -148,18 +249,83 @@ export function GenshinPage() {
     setConnectOpen(true);
   };
 
+  const handleCopyUid = async (uid: string) => {
+    try {
+      await navigator.clipboard.writeText(uid);
+      setCopiedUid(true);
+      toast.success(`Đã chép UID ${uid}.`);
+      window.setTimeout(() => setCopiedUid(false), 1800);
+    } catch {
+      toast.error('Không tự chép được UID.');
+    }
+  };
+
+  const resetCharacterFilters = () => {
+    setElementFilter('all');
+    setRarityFilter('all');
+    setCharQuery('');
+  };
+
+  const daily = activeAccount?.dailyNote ?? null;
+  const resinTone: 'accent' | 'warning' | 'danger' = !liveResin
+    ? 'accent'
+    : liveResin.pct >= 95
+      ? 'danger'
+      : liveResin.pct >= 80
+        ? 'warning'
+        : 'accent';
+  const condensedCount = liveResin ? Math.floor(liveResin.currentResin / 40) : 0;
+
+  const homeCoinPct = daily
+    ? Math.min(100, Math.round((daily.currentHomeCoin / Math.max(1, daily.maxHomeCoin)) * 100))
+    : 0;
+  const homeCoinFull = Boolean(daily && (daily.homeCoinRecoverySec <= 0 || homeCoinPct >= 95));
+
+  const katheryneUnclaimed = Boolean(
+    daily && daily.finishedTasks >= daily.totalTasks && !daily.isExtraTaskRewardReceived
+  );
+  const katheryneClaimed = Boolean(daily?.isExtraTaskRewardReceived);
+
+  const expeditionList = daily?.expeditions ?? [];
+  const finishedExpeditionsCount = expeditionList.filter(
+    (ex) => getExpeditionRemainingSec(ex, nowMs) <= 0
+  ).length;
+  const allExpeditionsReady =
+    expeditionList.length > 0 && finishedExpeditionsCount === expeditionList.length;
+
   return (
     <div className="space-y-6">
       {/* Đầu trang */}
       <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-1.5">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
             Genshin Impact
           </h1>
           {activeAccount && (
-            <p className="text-sm text-ink-secondary">
-              {activeAccount.nickname} · {activeAccount.regionName} · AR {activeAccount.level}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
+              <span className="font-medium text-ink">{activeAccount.nickname}</span>
+              <span aria-hidden="true">·</span>
+              <span>{activeAccount.regionName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-xs font-medium text-ink">
+                AR {activeAccount.level}
+              </span>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => void handleCopyUid(activeAccount.gameUid)}
+                aria-label={`Sao chép UID ${activeAccount.gameUid}`}
+                title="Chép UID"
+                className="inline-flex min-h-8 sm:min-h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface-2/80 px-2 font-mono text-xs tabular-nums text-ink hover:border-border-strong hover:bg-surface-2 transition-colors"
+              >
+                <span>UID {activeAccount.gameUid}</span>
+                {copiedUid ? (
+                  <Check className="size-3 text-status-success-fg" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-3 text-ink-muted" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           )}
         </div>
 
@@ -226,10 +392,12 @@ export function GenshinPage() {
             </>
           )}
 
-          <Button type="button" onClick={openAddDialog} className="min-h-10">
-            <Plus className="size-4" aria-hidden="true" />
-            <span>Kết nối HoYoLAB</span>
-          </Button>
+          {accounts.length > 0 && (
+            <Button type="button" onClick={openAddDialog} className="min-h-10">
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Kết nối HoYoLAB</span>
+            </Button>
+          )}
         </div>
       </header>
 
@@ -275,38 +443,71 @@ export function GenshinPage() {
           </div>
         </div>
       ) : isError ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface p-8 text-center">
-          <AlertCircle className="size-6 text-status-danger-fg" aria-hidden="true" />
-          <p className="text-sm text-ink">
-            {error instanceof Error ? error.message : 'Chưa tải được dữ liệu Genshin.'}
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-            Thử lại
-          </Button>
-        </div>
+        <ErrorState
+          title="Chưa tải được dữ liệu Genshin Impact"
+          description={
+            error instanceof Error ? error.message : 'Kết nối tạm gián đoạn. Hãy thử tải lại.'
+          }
+          onRetry={() => void refetch()}
+        />
       ) : !activeAccount ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-surface px-4 py-10 text-center sm:px-8">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-ink-muted">
-            <Compass className="size-6" aria-hidden="true" />
+        <EmptyState
+          icon={<Compass className="size-5" />}
+          title="Kết nối tài khoản HoYoLAB"
+          description="Theo dõi Nhựa Nguyên Chất nội suy theo thời gian thực, 5 lượt Thám hiểm, Ủy thác ngày và dàn nhân vật của bạn ngay tại Nhịp."
+          action={
+            <Button type="button" className="min-h-10" onClick={openAddDialog}>
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Kết nối HoYoLAB</span>
+            </Button>
+          }
+        >
+          <div className="mt-4 grid w-full max-w-2xl grid-cols-2 gap-2.5 sm:grid-cols-4 text-left text-xs">
+            {[
+              {
+                icon: <Flame className="size-3.5 text-accent" />,
+                title: 'Nhựa thời gian thực',
+                desc: 'Đếm ngược giờ đầy & số Nhựa Cô Đặc ép được.'
+              },
+              {
+                icon: <Compass className="size-3.5 text-status-success-fg" />,
+                title: '5 Thám hiểm',
+                desc: 'Avatar từng nhân vật kèm thời gian hoàn tất.'
+              },
+              {
+                icon: <Coins className="size-3.5 text-status-warning-fg" />,
+                title: 'Ủy thác & Động Ấm',
+                desc: 'Nhắc nhận Katheryne, Tiền Động Ấm & Biến Đổi.'
+              },
+              {
+                icon: <Users className="size-3.5 text-ev-plum-fg" />,
+                title: 'Dàn nhân vật',
+                desc: 'Lọc theo nguyên tố, 5★/4★, vũ khí & cày Yêu thích.'
+              }
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-lg border border-border bg-surface p-2.5 space-y-1"
+              >
+                <div className="inline-flex size-6 items-center justify-center rounded-md bg-surface-2">
+                  {item.icon}
+                </div>
+                <p className="font-medium text-ink leading-snug">{item.title}</p>
+                <p className="text-[11px] text-ink-muted leading-snug">{item.desc}</p>
+              </div>
+            ))}
           </div>
-          <p className="text-sm text-ink-secondary max-w-md">
-            Chưa kết nối tài khoản HoYoLAB. Kết nối để xem Nhựa, Ủy thác và dàn nhân vật.
-          </p>
-          <Button type="button" onClick={openAddDialog}>
-            <Plus className="size-4" aria-hidden="true" />
-            Kết nối HoYoLAB
-          </Button>
-        </div>
+        </EmptyState>
       ) : (
         <>
           {(activeAccount.syncStatus !== 'ok' || activeAccount.syncMessage) && (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-status-warning-soft px-3.5 py-2.5 text-xs text-ink"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warning/40 bg-status-warning-soft/50 px-3.5 py-2.5 text-xs text-ink"
             >
               <div className="flex min-w-0 items-start gap-2">
                 <ShieldAlert
-                  className="mt-0.5 size-4 shrink-0 text-status-warning"
+                  className="mt-0.5 size-4 shrink-0 text-status-warning-fg"
                   aria-hidden="true"
                 />
                 <span>{activeAccount.syncMessage}</span>
@@ -317,7 +518,7 @@ export function GenshinPage() {
                   size="sm"
                   variant="outline"
                   onClick={() => openEditDialog(activeAccount)}
-                  className="min-h-8 shrink-0 text-xs"
+                  className="min-h-9 shrink-0 bg-surface text-xs"
                 >
                   Cập nhật Cookie
                 </Button>
@@ -351,48 +552,79 @@ export function GenshinPage() {
                 aria-label="Nhựa Nguyên Chất và Ghi chú hằng ngày"
                 className="grid grid-cols-1 gap-3 lg:grid-cols-12"
               >
-                {/* Nhựa Nguyên Chất */}
-                <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface p-4 lg:col-span-5">
+                {/* Nhựa Nguyên Chất — Hero card với RingProgress + NumberFlow + Nhựa Cô Đặc */}
+                <div
+                  className={cn(
+                    'flex flex-col justify-between gap-4 rounded-xl border p-4 sm:p-5 lg:col-span-5 shadow-[var(--shadow-card)] transition-colors',
+                    resinTone === 'danger'
+                      ? 'border-status-danger/45 bg-status-danger-soft/35'
+                      : resinTone === 'warning'
+                        ? 'border-status-warning/45 bg-status-warning-soft/30'
+                        : 'border-border bg-surface'
+                  )}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display text-base font-semibold text-ink">
                       Nhựa Nguyên Chất
                     </h2>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 font-mono text-xs font-semibold text-accent-soft-fg">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-semibold tabular-nums',
+                        resinTone === 'danger'
+                          ? 'bg-status-danger-soft text-status-danger-fg'
+                          : resinTone === 'warning'
+                            ? 'bg-status-warning-soft text-status-warning-fg'
+                            : 'bg-accent-soft text-accent-soft-fg'
+                      )}
+                    >
                       <Flame className="size-3.5" aria-hidden="true" />
                       {liveResin ? `${liveResin.pct}%` : '--'}
                     </span>
                   </div>
 
-                  {liveResin && activeAccount.dailyNote ? (
+                  {liveResin && daily ? (
                     <>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-mono text-4xl font-bold tracking-tight tabular-nums text-ink">
-                          {liveResin.currentResin}
-                        </span>
-                        <span className="font-mono text-lg text-ink-muted">
-                          / {liveResin.maxResin}
-                        </span>
+                      <div className="flex items-center gap-4">
+                        <RingProgress
+                          value={liveResin.pct}
+                          size={76}
+                          strokeWidth={6}
+                          tone={resinTone}
+                          label={`${liveResin.pct}%`}
+                          ariaLabel={`Nhựa Nguyên Chất ${liveResin.currentResin} trên ${liveResin.maxResin}`}
+                        />
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="font-mono text-4xl font-bold tracking-tight tabular-nums text-ink">
+                              <NumberFlow value={liveResin.currentResin} />
+                            </span>
+                            <span className="font-mono text-lg text-ink-muted">
+                              / {liveResin.maxResin}
+                            </span>
+                          </div>
+                          <div className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-surface/90 px-2 py-0.5 text-xs font-medium text-ink-secondary">
+                            <Sparkles className="size-3 text-accent shrink-0" aria-hidden="true" />
+                            <span>
+                              Ép được{' '}
+                              <strong className="font-mono font-semibold text-ink tabular-nums">
+                                {condensedCount}
+                              </strong>{' '}
+                              Nhựa Cô Đặc
+                            </span>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-                          <div
-                            className={cn(
-                              'h-full rounded-full transition-opacity duration-180',
-                              liveResin.pct >= 90 ? 'bg-status-danger' : 'bg-accent'
-                            )}
-                            style={{ width: `${liveResin.pct}%` }}
-                          />
-                        </div>
+                      <div className="space-y-1.5 border-t border-border/70 pt-3">
                         <p className="flex items-center gap-1.5 text-xs text-ink-secondary">
                           <Clock className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
                           {liveResin.isFull ? (
                             <strong className="font-medium text-status-danger-fg">
-                              Đã đầy nhựa
+                              Đã đầy nhựa — nên tiêu ngay để không lãng phí
                             </strong>
                           ) : (
                             <span>
-                              Đầy {formatVnClockTarget(activeAccount.dailyNote.resinFullAt)} · còn{' '}
+                              Đầy {formatVnClockTarget(daily.resinFullAt)} · còn{' '}
                               <strong className="font-medium text-ink">
                                 {formatCountdownVi(liveResin.remainingSec)}
                               </strong>
@@ -410,106 +642,193 @@ export function GenshinPage() {
 
                 {/* 4 Ô Ghi chú hằng ngày */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7">
-                  <div className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-surface p-3.5">
+                  {/* 1. Ủy thác ngày */}
+                  <div
+                    className={cn(
+                      'flex flex-col justify-between gap-2 rounded-xl border p-3.5 transition-colors',
+                      katheryneUnclaimed
+                        ? 'border-status-warning/45 bg-status-warning-soft/35'
+                        : katheryneClaimed
+                          ? 'border-status-success/35 bg-status-success-soft/25'
+                          : 'border-border bg-surface'
+                    )}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-ink-muted">Ủy thác ngày</span>
                       <CheckCircle2
                         className={cn(
                           'size-4',
-                          activeAccount.dailyNote?.isExtraTaskRewardReceived
-                            ? 'text-accent'
-                            : 'text-ink-muted'
+                          katheryneClaimed
+                            ? 'text-status-success-fg'
+                            : katheryneUnclaimed
+                              ? 'text-status-warning-fg'
+                              : 'text-ink-muted'
                         )}
                         aria-hidden="true"
                       />
                     </div>
                     <p className="font-mono text-2xl font-bold tabular-nums text-ink">
-                      {activeAccount.dailyNote
-                        ? `${activeAccount.dailyNote.finishedTasks} / ${activeAccount.dailyNote.totalTasks}`
-                        : '--'}
+                      {daily ? `${daily.finishedTasks} / ${daily.totalTasks}` : '--'}
                     </p>
-                    <p className="text-xs text-ink-secondary">
-                      {!activeAccount.dailyNote
-                        ? 'Chưa có dữ liệu'
-                        : activeAccount.dailyNote.isExtraTaskRewardReceived
-                          ? 'Đã nhận Katheryne'
-                          : 'Chưa nhận Katheryne'}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-ink-secondary">
+                        {!daily
+                          ? 'Chưa có dữ liệu'
+                          : katheryneClaimed
+                            ? 'Đã nhận thưởng Katheryne'
+                            : katheryneUnclaimed
+                              ? 'Chưa nhận thưởng Katheryne!'
+                              : 'Chưa nhận Katheryne'}
+                      </p>
+                      {katheryneUnclaimed && (
+                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-[10px]">
+                          Nhận ngay
+                        </Badge>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-surface p-3.5">
+                  {/* 2. Tiền Động Ấm + progress bar */}
+                  <div
+                    className={cn(
+                      'flex flex-col justify-between gap-2 rounded-xl border p-3.5 transition-colors',
+                      homeCoinFull
+                        ? 'border-status-warning/45 bg-status-warning-soft/35'
+                        : 'border-border bg-surface'
+                    )}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-ink-muted">Tiền Động Ấm</span>
-                      <Coins className="size-4 text-ink-muted" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-ink-muted">
+                        {daily ? `${homeCoinPct}%` : ''}
+                        <Coins
+                          className={cn(
+                            'size-4',
+                            homeCoinFull ? 'text-status-warning-fg' : 'text-ink-muted'
+                          )}
+                          aria-hidden="true"
+                        />
+                      </span>
                     </div>
-                    <p className="font-mono text-2xl font-bold tabular-nums text-ink">
-                      {activeAccount.dailyNote
-                        ? `${activeAccount.dailyNote.currentHomeCoin.toLocaleString('vi-VN')} / ${activeAccount.dailyNote.maxHomeCoin.toLocaleString('vi-VN')}`
+                    <p className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-ink">
+                      {daily
+                        ? `${daily.currentHomeCoin.toLocaleString('vi-VN')} / ${daily.maxHomeCoin.toLocaleString('vi-VN')}`
                         : '--'}
                     </p>
-                    <p className="text-xs text-ink-secondary">
-                      {!activeAccount.dailyNote
-                        ? 'Chưa có dữ liệu'
-                        : activeAccount.dailyNote.homeCoinRecoverySec <= 0
-                          ? 'Đã đầy Tiền Động Ấm'
-                          : `Đầy ${formatVnClockTarget(activeAccount.dailyNote.homeCoinFullAt)}`}
-                    </p>
+                    <div className="space-y-1.5">
+                      {daily && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                          <div
+                            className={cn(
+                              'h-full rounded-full transition-all duration-260',
+                              homeCoinFull ? 'bg-status-warning' : 'bg-accent'
+                            )}
+                            style={{ width: `${homeCoinPct}%` }}
+                          />
+                        </div>
+                      )}
+                      <p className="text-xs text-ink-secondary">
+                        {!daily
+                          ? 'Chưa có dữ liệu'
+                          : daily.homeCoinRecoverySec <= 0
+                            ? 'Đã đầy Tiền Động Ấm — nhớ vào thu!'
+                            : `Đầy ${formatVnClockTarget(daily.homeCoinFullAt)}`}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-surface p-3.5">
+                  {/* 3. Thám hiểm (5 avatar + timer từng người) & Boss tuần */}
+                  <div
+                    className={cn(
+                      'flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 sm:col-span-2 lg:col-span-1 transition-colors',
+                      allExpeditionsReady
+                        ? 'border-status-success/40 bg-status-success-soft/25'
+                        : 'border-border bg-surface'
+                    )}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-ink-muted">
-                        Thám hiểm &amp; Boss tuần
-                      </span>
-                      <Compass className="size-4 text-ink-muted" aria-hidden="true" />
-                    </div>
-                    <div className="space-y-1 text-xs text-ink">
-                      <p>
-                        Thám hiểm:{' '}
-                        <strong className="font-mono">
-                          {activeAccount.dailyNote
-                            ? `${activeAccount.dailyNote.currentExpeditionNum}/${activeAccount.dailyNote.maxExpeditionNum}`
-                            : '--'}
-                        </strong>
-                        {activeAccount.dailyNote && (
-                          <span className="text-ink-muted">
-                            {' '}
-                            (
-                            {
-                              activeAccount.dailyNote.expeditions.filter(
-                                (ex) => ex.status === 'Finished'
-                              ).length
-                            }{' '}
-                            xong)
-                          </span>
+                        Thám hiểm{' '}
+                        {daily && (
+                          <strong className="font-mono text-ink">
+                            {daily.currentExpeditionNum}/{daily.maxExpeditionNum}
+                          </strong>
                         )}
-                      </p>
-                      <p>
-                        Boss giảm nhựa:{' '}
-                        <strong className="font-mono">
-                          {activeAccount.dailyNote
-                            ? `${activeAccount.dailyNote.remainResinDiscountNum}/${activeAccount.dailyNote.resinDiscountNumLimit}`
+                      </span>
+                      <span className="font-mono text-[11px] text-ink-secondary">
+                        Boss tuần:{' '}
+                        <strong className="text-ink">
+                          {daily
+                            ? `${daily.remainResinDiscountNum}/${daily.resinDiscountNumLimit}`
                             : '--'}
                         </strong>
-                      </p>
+                      </span>
                     </div>
+
+                    {expeditionList.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {expeditionList.map((exp, idx) => {
+                          const remSec = getExpeditionRemainingSec(exp, nowMs);
+                          const isFinished = remSec <= 0;
+                          return (
+                            <div
+                              key={`${exp.avatarSideIcon ?? 'exp'}-${idx}`}
+                              className="flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 pr-2 pl-0.5 py-0.5"
+                            >
+                              <ExpeditionAvatar src={exp.avatarSideIcon} finished={isFinished} />
+                              <span
+                                className={cn(
+                                  'font-mono text-[10px] font-semibold tabular-nums',
+                                  isFinished ? 'text-status-success-fg' : 'text-ink-secondary'
+                                )}
+                              >
+                                {isFinished ? 'Xong' : formatCountdownVi(remSec)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-ink-muted">
+                        {daily ? 'Chưa cử nhân vật đi thám hiểm.' : 'Chưa có dữ liệu'}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-surface p-3.5">
+                  {/* 4. Máy Biến Đổi Tham Số */}
+                  <div
+                    className={cn(
+                      'flex flex-col justify-between gap-2 rounded-xl border p-3.5 sm:col-span-2 lg:col-span-1 transition-colors',
+                      daily?.transformer.ready
+                        ? 'border-status-warning/45 bg-status-warning-soft/35'
+                        : 'border-border bg-surface'
+                    )}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-ink-muted">
                         Máy Biến Đổi Tham Số
                       </span>
-                      <Repeat className="size-4 text-ink-muted" aria-hidden="true" />
+                      <Repeat
+                        className={cn(
+                          'size-4',
+                          daily?.transformer.ready ? 'text-status-warning-fg' : 'text-ink-muted'
+                        )}
+                        aria-hidden="true"
+                      />
                     </div>
                     <p className="text-sm font-semibold text-ink">
-                      {activeAccount.dailyNote
-                        ? activeAccount.dailyNote.transformer.recoveryLabel
-                        : '--'}
+                      {daily ? daily.transformer.recoveryLabel : '--'}
                     </p>
-                    <p className="text-xs text-ink-secondary">
-                      {activeAccount.dailyNote?.transformer.ready ? 'Sẵn sàng dùng' : 'Đang hồi'}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-ink-secondary">
+                        {daily?.transformer.ready ? 'Đã hồi xong' : 'Đang hồi chiêu'}
+                      </p>
+                      {daily?.transformer.ready && (
+                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-[10px]">
+                          Sẵn sàng
+                        </Badge>
+                      )}
+                    </div>
                   </div>
                 </div>
               </section>
@@ -595,54 +914,97 @@ export function GenshinPage() {
                     })}
                   </div>
 
-                  <div className="relative w-full lg:w-64">
-                    <Label htmlFor="genshin-char-search" className="sr-only">
-                      Tìm nhân vật hoặc vũ khí
-                    </Label>
-                    <Search
-                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
-                      aria-hidden="true"
-                    />
-                    <Input
-                      id="genshin-char-search"
-                      value={charQuery}
-                      placeholder="Tìm nhân vật, vũ khí, C6…"
-                      onChange={(e) => setCharQuery(e.target.value)}
-                      className="h-11 pr-11 pl-8 text-xs sm:h-8 sm:pr-8"
-                    />
-                    {charQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setCharQuery('')}
-                        aria-label="Xoá chữ tìm nhân vật"
-                        className="absolute top-1/2 right-0 sm:right-1.5 flex min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="w-full sm:w-48">
+                      <Label htmlFor="genshin-char-sort" className="sr-only">
+                        Sắp xếp nhân vật
+                      </Label>
+                      <Select
+                        id="genshin-char-sort"
+                        selectSize="sm"
+                        value={charSort}
+                        onChange={(e) => setCharSort(e.target.value as CharacterSortMode)}
                       >
-                        <X className="size-3.5" aria-hidden="true" />
-                      </button>
-                    )}
+                        <option value="level">Cấp cao nhất</option>
+                        <option value="fetter_farm">Cày Độ yêu thích (&lt; 10)</option>
+                        <option value="constellation">Cung mệnh cao nhất</option>
+                        <option value="rarity">5★ trước</option>
+                      </Select>
+                    </div>
+
+                    <div className="relative w-full sm:w-56">
+                      <Label htmlFor="genshin-char-search" className="sr-only">
+                        Tìm nhân vật hoặc vũ khí
+                      </Label>
+                      <Search
+                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
+                        aria-hidden="true"
+                      />
+                      <Input
+                        id="genshin-char-search"
+                        value={charQuery}
+                        placeholder="Tìm nhân vật, vũ khí, C6…"
+                        onChange={(e) => setCharQuery(e.target.value)}
+                        className="h-10 pr-10 pl-8 text-xs sm:h-8 sm:pr-8"
+                      />
+                      {charQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setCharQuery('')}
+                          aria-label="Xoá chữ tìm nhân vật"
+                          className="absolute top-1/2 right-0 sm:right-1 flex min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
+                        >
+                          <X className="size-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
 
               {activeAccount.characters.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border bg-surface p-6 text-center text-xs text-ink-muted">
-                  Chưa có danh sách nhân vật. Bật Công khai Chiến tích trên HoYoLAB rồi bấm Làm mới.
-                </div>
+                <EmptyState
+                  compact
+                  icon={<Users className="size-4" />}
+                  title="Chưa có danh sách nhân vật"
+                  description="Bật Công khai Chiến tích trên HoYoLAB rồi bấm Làm mới."
+                />
               ) : filteredCharacters.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border bg-surface p-6 text-center text-xs text-ink-muted">
-                  Không có nhân vật nào khớp bộ lọc.
-                </div>
+                <EmptyState
+                  compact
+                  icon={<Search className="size-4" />}
+                  title="Không có nhân vật nào khớp bộ lọc"
+                  action={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={resetCharacterFilters}
+                    >
+                      Xoá bộ lọc
+                    </Button>
+                  }
+                />
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                   {filteredCharacters.map((ch) => {
                     const elMeta = GENSHIN_ELEMENT_META[ch.element] ?? GENSHIN_ELEMENT_META.Other;
+                    const isFiveStar = ch.rarity >= 5;
                     return (
                       <article
                         key={ch.id}
-                        className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface p-2.5 transition-colors duration-180 hover:border-border-strong"
+                        className={cn(
+                          'flex min-w-0 flex-col overflow-hidden rounded-xl border bg-surface p-2.5 transition-colors duration-180 hover:border-border-strong shadow-[var(--shadow-card)]',
+                          isFiveStar ? 'border-ev-amber-border/60' : 'border-border'
+                        )}
                       >
                         <div className="flex items-start gap-2.5">
-                          <div className="relative size-12 shrink-0 overflow-hidden rounded-lg border border-border bg-surface-2">
+                          <div
+                            className={cn(
+                              'relative size-12 shrink-0 overflow-hidden rounded-lg border bg-surface-2',
+                              isFiveStar ? 'border-ev-amber-border' : 'border-ev-plum-border/70'
+                            )}
+                          >
                             {ch.icon ? (
                               <img
                                 src={ch.icon}
@@ -670,30 +1032,46 @@ export function GenshinPage() {
                               >
                                 {elMeta.shortVi}
                               </span>
-                              <span className="rounded border border-border bg-surface-2 px-1 py-0.5 font-mono text-[10px] font-medium text-ink">
+                              <span
+                                className={cn(
+                                  'rounded border px-1 py-0.5 font-mono text-[10px] font-semibold',
+                                  isFiveStar
+                                    ? 'bg-ev-amber-bg text-ev-amber-fg border-ev-amber-border'
+                                    : 'bg-ev-plum-bg text-ev-plum-fg border-ev-plum-border'
+                                )}
+                              >
                                 {ch.rarity}★
                               </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2 font-mono text-[11px] text-ink-secondary">
+                        <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2 font-mono text-[11px] tabular-nums text-ink-secondary">
                           <span>Lv.{ch.level}</span>
                           <span className="rounded bg-surface-2 px-1.5 py-0.5 font-semibold text-ink">
                             C{ch.constellation}
                           </span>
-                          <span className="inline-flex items-center gap-0.5" title="Độ yêu thích">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-0.5',
+                              ch.fetter < 10 && 'text-accent font-medium'
+                            )}
+                            title="Độ yêu thích"
+                          >
                             <Heart className="size-3 text-ink-muted" aria-hidden="true" />
                             {ch.fetter}
                           </span>
                         </div>
 
                         {ch.weapon && (
-                          <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded-md bg-surface-2/70 px-2 py-1 text-[11px]">
-                            <span className="truncate text-ink" title={ch.weapon.name}>
-                              {ch.weapon.name}
-                            </span>
-                            <span className="shrink-0 font-mono text-[10px] text-ink-muted">
+                          <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded-md bg-surface-2/70 px-1.5 py-1 text-[11px]">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <WeaponThumb src={ch.weapon.icon} alt={ch.weapon.name} />
+                              <span className="truncate text-ink" title={ch.weapon.name}>
+                                {ch.weapon.name}
+                              </span>
+                            </div>
+                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
                               Lv.{ch.weapon.level} · R{ch.weapon.refinement}
                             </span>
                           </div>

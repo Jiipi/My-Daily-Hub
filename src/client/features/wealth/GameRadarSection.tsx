@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Clock,
   ExternalLink,
   Gamepad2,
   Loader2,
+  PiggyBank,
   Plus,
   RefreshCw,
   Trash2,
@@ -15,49 +17,120 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/state-blocks';
+import { cn } from '@/lib/cn';
+import { formatDdMmVn, getVnDateParts } from '../../../shared/date-vn';
 import type { GameWatchItem } from '../../../shared/types';
 import { sanitizeHttpUrl } from '../../../shared/url-safety';
 import {
   formatVnd,
   useAddGameWatch,
   useCheckGameDeals,
+  useCreateCoolingItem,
   useDeleteGameWatch
 } from './queries';
 
 interface GameRadarSectionProps {
   games: GameWatchItem[];
   isLoading: boolean;
+  formOpen?: boolean;
+  onFormOpenChange?: (open: boolean) => void;
+  onJumpToCooling?: () => void;
 }
 
-export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
+function extractSteamAppId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{1,10}$/.test(trimmed)) return trimmed;
+  const match =
+    /store\.steampowered\.com\/app\/(\d{1,10})/i.exec(trimmed) ??
+    /steamdb\.info\/app\/(\d{1,10})/i.exec(trimmed) ??
+    /\/app\/(\d{1,10})(?:[/?#]|$)/i.exec(trimmed);
+  return match?.[1] ?? null;
+}
+
+function formatCheckedAtVn(iso: string | null): string {
+  if (!iso) return 'Chưa quét';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return 'Chưa quét';
+  const vn = getVnDateParts(dt);
+  const hh = String(vn.hour).padStart(2, '0');
+  const mm = String(vn.minute).padStart(2, '0');
+  return `Quét ${formatDdMmVn(vn.dateVn)} ${hh}:${mm}`;
+}
+
+export function GameRadarSection({
+  games,
+  isLoading,
+  formOpen: controlledOpen,
+  onFormOpenChange,
+  onJumpToCooling
+}: GameRadarSectionProps) {
   const addMutation = useAddGameWatch();
   const checkDealsMutation = useCheckGameDeals();
   const deleteMutation = useDeleteGameWatch();
+  const createCoolingMutation = useCreateCoolingItem();
 
-  const [formOpen, setFormOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const formOpen = controlledOpen ?? internalOpen;
+  const setFormOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(formOpen) : next;
+    if (onFormOpenChange) onFormOpenChange(resolved);
+    else setInternalOpen(resolved);
+  };
+
   const [title, setTitle] = useState('');
   const [steamAppId, setSteamAppId] = useState('');
   const [targetDiscountPct, setTargetDiscountPct] = useState(50);
+  const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pushingGameId, setPushingGameId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
 
   const atLimit = games.length >= 40;
+
+  const sortedGames = useMemo(() => {
+    return [...games].sort((a, b) => {
+      const scoreA = (a.isHistoricalLow ? 4 : 0) + (a.meetsTargetAlert ? 2 : 0);
+      const scoreB = (b.isHistoricalLow ? 4 : 0) + (b.meetsTargetAlert ? 2 : 0);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return b.discountPct - a.discountPct;
+    });
+  }, [games]);
+
+  const handleSteamInputChange = (raw: string) => {
+    const extracted = extractSteamAppId(raw);
+    if (extracted && raw.includes('http')) {
+      setSteamAppId(extracted);
+      toast.info(`Đã tách Steam App ID: ${extracted}`);
+    } else {
+      setSteamAppId(raw);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = title.trim();
-    const cleanAppId = steamAppId.trim();
+    const rawId = steamAppId.trim();
+    const extracted = extractSteamAppId(rawId);
     if (!trimmed) {
       toast.error('Nhập tên game.');
       return;
     }
-    if (cleanAppId && !/^\d{1,10}$/.test(cleanAppId)) {
-      toast.error('Steam App ID chỉ gồm chữ số (VD: 1245620).');
+    if (rawId && !extracted) {
+      toast.error('Dán link Steam (store.steampowered.com/app/…) hoặc App ID dạng số.');
       return;
     }
 
     addMutation.mutate(
       {
         title: trimmed,
-        steamAppId: cleanAppId || null,
+        steamAppId: extracted || null,
         targetDiscountPct
       },
       {
@@ -68,6 +141,48 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
         }
       }
     );
+  };
+
+  const handlePushToCooling = (g: GameWatchItem) => {
+    const price = g.currentPriceVnd ?? g.regularPriceVnd ?? g.historicalLowVnd;
+    if (!price || price < 1000) {
+      toast.info('Chưa có giá VND — hãy bấm Quét giá trước.');
+      return;
+    }
+    setPushingGameId(g.id);
+    createCoolingMutation.mutate(
+      {
+        title: g.title,
+        category: 'game',
+        priceVnd: price,
+        sourceUrl: g.storeUrl,
+        notes: g.discountPct > 0 ? `Deal Steam -${g.discountPct}%` : 'Theo dõi từ Giá Steam'
+      },
+      {
+        onSuccess: () => {
+          if (onJumpToCooling) {
+            toast.info(`Đã đẩy "${g.title}" vào Chờ mua.`, {
+              action: {
+                label: 'Xem Chờ mua',
+                onClick: onJumpToCooling
+              }
+            });
+          }
+        },
+        onSettled: () => {
+          setPushingGameId((cur) => (cur === g.id ? null : cur));
+        }
+      }
+    );
+  };
+
+  const handleTwoStepDelete = (id: string) => {
+    if (confirmDeleteId === id) {
+      setConfirmDeleteId(null);
+      deleteMutation.mutate(id);
+    } else {
+      setConfirmDeleteId(id);
+    }
   };
 
   return (
@@ -93,7 +208,7 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
               size="sm"
               disabled={checkDealsMutation.isPending || games.length === 0}
               onClick={() => checkDealsMutation.mutate(false)}
-              className="min-h-9"
+              className="min-h-10 sm:min-h-8 bg-surface"
             >
               {checkDealsMutation.isPending ? (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -103,17 +218,18 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
               <span>Quét giá</span>
             </Button>
 
-            <Button
-              type="button"
-              size="sm"
-              variant={formOpen ? 'outline' : 'default'}
-              disabled={atLimit}
-              onClick={() => setFormOpen((o) => !o)}
-              className="min-h-9"
-            >
-              {formOpen ? <X className="size-4" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
-              <span>{formOpen ? 'Đóng' : 'Thêm game'}</span>
-            </Button>
+            {formOpen && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setFormOpen(false)}
+                className="min-h-10 sm:min-h-8"
+              >
+                <X className="size-4" aria-hidden="true" />
+                <span>Đóng</span>
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -124,7 +240,7 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
               className="rounded-[var(--radius-lg)] border border-border bg-surface-2/50 p-4 space-y-3"
             >
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-8 space-y-1.5 min-w-0">
+                <div className="sm:col-span-6 space-y-1.5 min-w-0">
                   <Label htmlFor="game-watch-title">Tên game</Label>
                   <Input
                     id="game-watch-title"
@@ -138,16 +254,15 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
                   />
                 </div>
 
-                <div className="sm:col-span-4 space-y-1.5 min-w-0">
-                  <Label htmlFor="game-steam-id">Steam App ID</Label>
+                <div className="sm:col-span-6 space-y-1.5 min-w-0">
+                  <Label htmlFor="game-steam-id">Link Steam hoặc App ID</Label>
                   <Input
                     id="game-steam-id"
-                    inputMode="numeric"
                     value={steamAppId}
-                    onChange={(e) => setSteamAppId(e.target.value)}
+                    onChange={(e) => handleSteamInputChange(e.target.value)}
                     disabled={atLimit}
-                    placeholder="1245620"
-                    className="bg-surface font-mono tabular-nums"
+                    placeholder="Dán link store.steampowered.com/app/… hoặc 1245620"
+                    className="bg-surface font-mono text-xs sm:text-sm"
                   />
                 </div>
               </div>
@@ -192,116 +307,200 @@ export function GameRadarSection({ games, isLoading }: GameRadarSectionProps) {
           )}
 
           {isLoading ? (
-            <div className="space-y-2.5">
-              <Skeleton className="h-24 w-full rounded-lg" />
-              <Skeleton className="h-24 w-full rounded-lg" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Skeleton className="h-56 w-full rounded-xl" />
+              <Skeleton className="h-56 w-full rounded-xl" />
             </div>
           ) : games.length === 0 ? (
-            <div className="rounded-[var(--radius-lg)] border border-dashed border-border bg-surface-2/50 p-6 text-center space-y-2.5">
-              <p className="text-sm font-medium text-ink">Chưa theo dõi game nào.</p>
-              {!formOpen && (
-                <Button type="button" size="sm" variant="outline" onClick={() => setFormOpen(true)}>
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>Thêm game đầu tiên</span>
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              compact
+              icon={<Gamepad2 className="size-5" />}
+              title="Chưa theo dõi game nào"
+              description="Thêm game kèm link Steam để theo dõi đáy lịch sử và báo khi đạt mức giảm."
+              action={
+                !formOpen ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setFormOpen(true)}
+                    className="min-h-10 sm:min-h-8"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Thêm game đầu tiên</span>
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {games.map((g) => {
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {sortedGames.map((g) => {
                 const safeStoreUrl = sanitizeHttpUrl(g.storeUrl);
                 const highlightDeal = g.isHistoricalLow || g.meetsTargetAlert;
+                const cleanAppId = g.steamAppId ? extractSteamAppId(g.steamAppId) : null;
+                const showBanner = Boolean(cleanAppId) && !brokenImages.has(g.id);
+                const isConfirmingDelete = confirmDeleteId === g.id;
+                const isPushing = pushingGameId === g.id && createCoolingMutation.isPending;
 
                 return (
                   <article
                     key={g.id}
-                    className={`rounded-[var(--radius-lg)] border p-3.5 space-y-2.5 min-w-0 ${
+                    className={cn(
+                      'rounded-[var(--radius-lg)] border overflow-hidden flex flex-col min-w-0',
                       g.isHistoricalLow
-                        ? 'border-accent/45 bg-accent-soft/40'
+                        ? 'border-accent/50 bg-accent-soft/25'
                         : g.meetsTargetAlert
-                          ? 'border-status-success/40 bg-status-success-soft/30'
+                          ? 'border-status-success/45 bg-status-success-soft/25'
                           : 'border-border bg-bg'
-                    }`}
+                    )}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <h3 className="text-sm font-semibold text-ink break-words">{g.title}</h3>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {g.isHistoricalLow && (
-                            <Badge className="bg-accent text-accent-fg text-[10px] font-semibold">
-                              Đáy lịch sử
-                            </Badge>
-                          )}
-                          {g.meetsTargetAlert && (
-                            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/25 text-[10px] font-mono tabular-nums">
-                              Đạt -{g.targetDiscountPct}%
-                            </Badge>
-                          )}
-                          {!highlightDeal && (
-                            <Badge variant="outline" className="text-[10px] font-mono tabular-nums">
-                              Mục tiêu -{g.targetDiscountPct}%
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Xoá ${g.title}`}
-                        disabled={deleteMutation.isPending}
-                        onClick={() => deleteMutation.mutate(g.id)}
-                        className="min-h-9 min-w-9 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft shrink-0"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </Button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-xs">
-                      <div className="min-w-0">
-                        <span className="block text-[11px] text-ink-muted">Hiện tại</span>
-                        <div className="flex flex-wrap items-baseline gap-1.5 font-mono tabular-nums">
-                          <strong className="text-ink">{formatVnd(g.currentPriceVnd)}</strong>
-                          {g.discountPct > 0 && (
-                            <span className="font-semibold text-status-success-fg">
-                              -{g.discountPct}%
-                            </span>
-                          )}
-                          {g.regularPriceVnd !== null &&
-                            g.currentPriceVnd !== null &&
-                            g.regularPriceVnd > g.currentPriceVnd && (
-                              <span className="text-[11px] text-ink-muted line-through">
-                                {formatVnd(g.regularPriceVnd)}
-                              </span>
-                            )}
-                        </div>
-                      </div>
-
-                      <div className="min-w-0">
-                        <span className="block text-[11px] text-ink-muted">Đáy lịch sử</span>
-                        <span className="font-mono font-medium tabular-nums text-ink-secondary">
-                          {formatVnd(g.historicalLowVnd)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      {safeStoreUrl ? (
-                        <a
-                          href={safeStoreUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
-                        >
-                          <span>Mở Steam</span>
-                          <ExternalLink className="size-3.5" aria-hidden="true" />
-                        </a>
+                    {/* Steam Header Artwork Banner */}
+                    <div className="relative aspect-[460/215] w-full bg-surface-2 border-b border-border overflow-hidden">
+                      {showBanner ? (
+                        <img
+                          src={`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${cleanAppId}/header.jpg`}
+                          alt={`Ảnh bìa Steam của ${g.title}`}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenImages((prev) => new Set(prev).add(g.id))
+                          }
+                          className="size-full object-cover"
+                        />
                       ) : (
-                        <span className="text-ink-muted font-mono">
-                          {g.steamAppId ? `AppID ${g.steamAppId}` : 'Chưa có AppID'}
+                        <div
+                          aria-hidden="true"
+                          className="size-full flex flex-col items-center justify-center gap-1.5 px-4 text-center bg-surface-2 text-ink-muted"
+                        >
+                          <Gamepad2 className="size-6 text-ink-secondary" />
+                          <span className="font-display text-sm font-semibold text-ink-secondary line-clamp-1">
+                            {g.title}
+                          </span>
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                            {cleanAppId ? `Steam · ${cleanAppId}` : 'Steam Watchlist'}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Status Badges over banner */}
+                      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1">
+                        {g.isHistoricalLow && (
+                          <Badge className="bg-accent text-accent-fg text-[10px] font-semibold shadow-xs">
+                            Đáy lịch sử
+                          </Badge>
+                        )}
+                        {g.meetsTargetAlert && (
+                          <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/35 text-[10px] font-mono tabular-nums">
+                            Đạt -{g.targetDiscountPct}%
+                          </Badge>
+                        )}
+                        {!highlightDeal && (
+                          <Badge className="bg-surface/90 text-ink border border-border text-[10px] font-mono tabular-nums">
+                            Mục tiêu -{g.targetDiscountPct}%
+                          </Badge>
+                        )}
+                      </div>
+
+                      {g.discountPct > 0 && (
+                        <span className="absolute bottom-2 right-2 rounded-[var(--radius-sm)] bg-status-success-soft text-status-success-fg border border-status-success/40 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums">
+                          -{g.discountPct}%
                         </span>
                       )}
+                    </div>
+
+                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-3 min-w-0">
+                      <div className="space-y-2.5 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-sm font-semibold text-ink break-words leading-snug">
+                            {g.title}
+                          </h3>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-ink-muted shrink-0">
+                            <Clock className="size-3" aria-hidden="true" />
+                            <span>{formatCheckedAtVn(g.lastCheckedAt)}</span>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="block text-[11px] text-ink-muted">Hiện tại</span>
+                            <div className="flex flex-wrap items-baseline gap-1.5 font-mono tabular-nums">
+                              <strong className="text-ink">{formatVnd(g.currentPriceVnd)}</strong>
+                              {g.regularPriceVnd !== null &&
+                                g.currentPriceVnd !== null &&
+                                g.regularPriceVnd > g.currentPriceVnd && (
+                                  <span className="text-[11px] text-ink-muted line-through">
+                                    {formatVnd(g.regularPriceVnd)}
+                                  </span>
+                                )}
+                            </div>
+                          </div>
+
+                          <div className="min-w-0">
+                            <span className="block text-[11px] text-ink-muted">Đáy lịch sử</span>
+                            <span className="font-mono font-medium tabular-nums text-ink-secondary">
+                              {formatVnd(g.historicalLowVnd)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {highlightDeal && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={isPushing}
+                              onClick={() => handlePushToCooling(g)}
+                              className="min-h-10 sm:min-h-8 bg-surface text-ink border-accent/40 hover:border-accent"
+                            >
+                              {isPushing ? (
+                                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <PiggyBank className="size-3.5 text-accent" aria-hidden="true" />
+                              )}
+                              <span>Đẩy vào Chờ mua</span>
+                            </Button>
+                          )}
+
+                          {safeStoreUrl ? (
+                            <a
+                              href={safeStoreUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-[var(--radius-md)] px-2 font-medium text-accent hover:bg-accent-soft/50 transition-colors"
+                            >
+                              <span>Mở Steam</span>
+                              <ExternalLink className="size-3.5" aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <span className="text-ink-muted font-mono">
+                              {cleanAppId ? `AppID ${cleanAppId}` : 'Chưa có AppID'}
+                            </span>
+                          )}
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant={isConfirmingDelete ? 'destructive' : 'ghost'}
+                          size={isConfirmingDelete ? 'xs' : 'icon-sm'}
+                          aria-label={
+                            isConfirmingDelete ? `Xác nhận xoá ${g.title}` : `Xoá ${g.title}`
+                          }
+                          disabled={deleteMutation.isPending}
+                          onClick={() => handleTwoStepDelete(g.id)}
+                          className={cn(
+                            'min-h-10 sm:min-h-8 shrink-0',
+                            isConfirmingDelete
+                              ? 'px-2.5 bg-status-danger-soft text-status-danger-fg border border-status-danger/40'
+                              : 'min-w-10 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
+                          )}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          {isConfirmingDelete && <span>Xoá thật?</span>}
+                        </Button>
+                      </div>
                     </div>
                   </article>
                 );

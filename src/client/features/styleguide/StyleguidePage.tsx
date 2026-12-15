@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import {
-  AlertCircle,
   CalendarDays,
   Check,
+  CloudRain,
+  Flame,
   Inbox,
   Moon,
+  Plus,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
-  Sun
+  Sun,
+  Target,
+  ThermometerSun,
+  Wind
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCmdShortcutLabel } from '@/lib/platform';
@@ -29,6 +34,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { RingProgress } from '@/components/ui/ring-progress';
+import { Select } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import {
   Sheet,
@@ -39,11 +46,15 @@ import {
   SheetTrigger
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
+import { StatTile } from '@/components/ui/stat-tile';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
+import { NHIP_PALETTE_LIST } from '../../../shared/palette';
+import type { EventColor } from '../../../shared/types';
 
 const SURFACE_SWATCHES = [
   { name: '--bg', label: 'Giấy nền', cls: 'bg-bg' },
@@ -52,21 +63,76 @@ const SURFACE_SWATCHES = [
   { name: '--surface-3', label: 'Lớp nhấn nhẹ', cls: 'bg-surface-3' }
 ];
 
-const EVENT_COLORS = [
-  { key: 'cobalt', label: 'Cobalt · Họp & Việc chính', time: '08:30–10:00', bg: 'bg-ev-cobalt-bg', fg: 'text-ev-cobalt-fg', border: 'border-ev-cobalt-border' },
-  { key: 'sage', label: 'Sage · Gym & Sức khỏe', time: '16:30–18:00', bg: 'bg-ev-sage-bg', fg: 'text-ev-sage-fg', border: 'border-ev-sage-border' },
-  { key: 'amber', label: 'Amber · Quay dựng & Stream', time: '20:00–22:30', bg: 'bg-ev-amber-bg', fg: 'text-ev-amber-fg', border: 'border-ev-amber-border' },
-  { key: 'terracotta', label: 'Terracotta · Hạn chót quan trọng', time: '14:00–15:00', bg: 'bg-ev-terracotta-bg', fg: 'text-ev-terracotta-fg', border: 'border-ev-terracotta-border' },
-  { key: 'plum', label: 'Plum · Tiếng Anh & Nhật', time: '13:00–13:30', bg: 'bg-ev-plum-bg', fg: 'text-ev-plum-fg', border: 'border-ev-plum-border' },
-  { key: 'slate', label: 'Slate · Google Calendar (chỉ đọc)', time: '10:30–11:15', bg: 'bg-ev-slate-bg', fg: 'text-ev-slate-fg', border: 'border-ev-slate-border' }
-];
+const EVENT_SAMPLE_TIMES: Record<EventColor, string> = {
+  cobalt: '08:30–10:00',
+  sage: '16:30–18:00',
+  amber: '20:00–22:30',
+  terracotta: '14:00–15:00',
+  plum: '13:00–13:30',
+  slate: '10:30–11:15'
+};
+
+const CLIMATE_SURFACES = [
+  {
+    id: 'rain',
+    title: 'Mưa lớn · Độ ẩm cao',
+    token: '--climate-rain-*',
+    note: 'Ưu tiên áo khoác trượt nước & quần ống gọn.',
+    cls: 'bg-climate-rain-bg border-climate-rain-border',
+    icon: CloudRain
+  },
+  {
+    id: 'heat',
+    title: 'Nắng gắt · 35°C+',
+    token: '--climate-heat-*',
+    note: 'Chọn chất liệu linen/cotton thoáng khí, màu sáng.',
+    cls: 'bg-climate-heat-bg border-climate-heat-border',
+    icon: ThermometerSun
+  },
+  {
+    id: 'cool',
+    title: 'Se lạnh · Gió biển',
+    token: '--climate-cool-*',
+    note: 'Thêm lớp cardigan hoặc áo khoác gió nhẹ.',
+    cls: 'bg-climate-cool-bg border-climate-cool-border',
+    icon: Wind
+  },
+  {
+    id: 'dry',
+    title: 'Khô ráo · Dịu mát',
+    token: '--climate-dry-*',
+    note: 'Tự do phối đồ chuẩn nhịp sống hằng ngày.',
+    cls: 'bg-climate-dry-bg border-climate-dry-border',
+    icon: Sun
+  }
+] as const;
+
+const MOTION_TRACKS = [
+  { token: '--motion-fast', ms: 120, role: 'Hover, focus, chip, công tắc' },
+  { token: '--motion-base', ms: 180, role: 'Tab, popover, tick hoàn thành' },
+  { token: '--motion-slow', ms: 260, role: 'Dialog, ngăn trượt, sidebar' }
+] as const;
 
 export function StyleguidePage() {
-  const { resolvedTheme, toggleTheme, accent, setAccent, reducedMotion, setReducedMotion } = useTheme();
+  const { resolvedTheme, toggleTheme, accent, setAccent, reducedMotion, setReducedMotion } =
+    useTheme();
   const [checkedA, setCheckedA] = useState(true);
   const [checkedB, setCheckedB] = useState(false);
   const [switchVal, setSwitchVal] = useState(true);
-  const [motionPulse, setMotionPulse] = useState(false);
+
+  // Interactive Paper & Ink 2.0 specimen states
+  const [specimenSelect, setSpecimenSelect] = useState('week');
+  const [specimenSmallSelect, setSpecimenSmallSelect] = useState('all');
+  const [activeTile, setActiveTile] = useState<'focus' | 'streak' | 'saving' | 'alert'>('focus');
+  const [ringValue, setRingValue] = useState(72);
+
+  // Interactive Motion Comparator & States
+  const [motionEnd, setMotionEnd] = useState(false);
+  const [demoTasksCount, setDemoTasksCount] = useState(0);
+  const [errorRecovered, setErrorRecovered] = useState(false);
+
+  const ringTone: 'accent' | 'success' | 'warning' | 'danger' =
+    ringValue >= 95 ? 'danger' : ringValue >= 80 ? 'warning' : ringValue >= 60 ? 'accent' : 'success';
 
   return (
     <div className="space-y-8 pb-8">
@@ -76,37 +142,47 @@ export function StyleguidePage() {
           <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-accent">
             <span>DESIGN.md</span>
             <span className="text-ink-muted">/</span>
-            <span>Paper &amp; Ink · Cobalt</span>
+            <span>Paper &amp; Ink 2.0 · Cobalt</span>
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Hệ thống thiết kế Nhịp
           </h1>
           <p className="text-sm text-ink-secondary">
-            Bề mặt giấy ấm, mực sâu có độ tương phản cao, chữ tự host hỗ trợ đủ dấu tiếng Việt (Fraunces · Geist · Geist Mono) và chuyển động tiết chế 120–260ms.
+            Bề mặt giấy ấm, mực sâu có độ tương phản cao, chữ tự host hỗ trợ đủ dấu tiếng Việt
+            (Fraunces · Geist · Geist Mono) và chuyển động tiết chế 120–260ms.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="default" onClick={toggleTheme}>
-            {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          <Button variant="outline" size="default" className="min-h-10" onClick={toggleTheme}>
+            {resolvedTheme === 'dark' ? (
+              <Sun className="size-4" aria-hidden="true" />
+            ) : (
+              <Moon className="size-4" aria-hidden="true" />
+            )}
             <span>{resolvedTheme === 'dark' ? 'Chuyển sang Sáng' : 'Chuyển sang Tối'}</span>
           </Button>
           <Button
             variant="secondary"
             size="default"
+            className="min-h-10"
             onClick={() =>
               setReducedMotion(reducedMotion === 'always' ? 'system' : 'always')
             }
           >
-            <SlidersHorizontal className="size-4" />
-            <span>{reducedMotion === 'always' ? 'Đang giảm chuyển động' : 'Chuyển động chuẩn'}</span>
+            <SlidersHorizontal className="size-4" aria-hidden="true" />
+            <span>
+              {reducedMotion === 'always' ? 'Đang giảm chuyển động' : 'Chuyển động chuẩn'}
+            </span>
           </Button>
         </div>
       </section>
 
       {/* 1. Color Tokens & 5 Accent Presets */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">1. Bề mặt, Mực &amp; 5 Màu Điểm Nhấn</h2>
+        <h2 className="font-display text-xl font-semibold text-ink">
+          1. Bề mặt, Mực &amp; 5 Màu Điểm Nhấn
+        </h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
             <CardHeader>
@@ -125,9 +201,15 @@ export function StyleguidePage() {
               </div>
               <Separator />
               <div className="space-y-1.5">
-                <p className="text-sm font-medium text-ink">Mực chính (--ink) · Đọc tiêu đề &amp; nội dung trọng tâm</p>
-                <p className="text-sm text-ink-secondary">Mực phụ (--ink-secondary) · Mô tả ngắn gọn và ngữ cảnh bổ trợ</p>
-                <p className="text-xs text-ink-muted font-mono">Mực nhạt (--ink-muted) · 08:30–11:30 · Ngày 2/90 · Tuần 1</p>
+                <p className="text-sm font-medium text-ink">
+                  Mực chính (--ink) · Đọc tiêu đề &amp; nội dung trọng tâm
+                </p>
+                <p className="text-sm text-ink-secondary">
+                  Mực phụ (--ink-secondary) · Mô tả ngắn gọn và ngữ cảnh bổ trợ
+                </p>
+                <p className="text-xs text-ink-muted font-mono">
+                  Mực nhạt (--ink-muted) · 08:30–11:30 · Ngày 2/90 · Tuần 1
+                </p>
               </div>
             </CardContent>
           </Card>
@@ -135,12 +217,15 @@ export function StyleguidePage() {
           <Card>
             <CardHeader>
               <CardTitle>5 Accent Presets (Mặc định: Cobalt)</CardTitle>
-              <CardDescription>Bấm chọn để xem toàn bộ giao diện đổi điểm nhấn tức thì</CardDescription>
+              <CardDescription>
+                Bấm chọn để xem toàn bộ giao diện đổi điểm nhấn tức thì
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 {ACCENT_PRESETS.map((p) => {
                   const active = accent === p.key;
+                  const swatchColor = resolvedTheme === 'dark' ? p.swatchDark : p.swatch;
                   return (
                     <button
                       key={p.key}
@@ -156,11 +241,11 @@ export function StyleguidePage() {
                     >
                       <span
                         className="size-3.5 rounded-full border border-border-strong shrink-0"
-                        style={{ backgroundColor: p.swatch }}
+                        style={{ backgroundColor: swatchColor }}
                         aria-hidden="true"
                       />
                       <span>{p.label}</span>
-                      {active && <Check className="size-3.5" />}
+                      {active && <Check className="size-3.5" aria-hidden="true" />}
                     </button>
                   );
                 })}
@@ -192,25 +277,31 @@ export function StyleguidePage() {
         </div>
       </section>
 
-      {/* 2. 6 Calendar Event Colors */}
+      {/* 2. 6 Calendar Event Colors (nguồn duy nhất từ shared/palette) */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">2. 6 Màu Sự Kiện Lịch (WCAG AA)</h2>
+        <h2 className="font-display text-xl font-semibold text-ink">
+          2. 6 Màu Sự Kiện Lịch (WCAG AA)
+        </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {EVENT_COLORS.map((ev) => (
+          {NHIP_PALETTE_LIST.map((ev) => (
             <div
-              key={ev.key}
+              key={ev.id}
               className={cn(
                 'rounded-lg border-l-[3px] border px-3.5 py-2.5 flex items-center justify-between gap-3',
-                ev.bg,
-                ev.fg,
-                ev.border
+                ev.bgClass,
+                ev.fgClass,
+                ev.borderClass
               )}
             >
               <div className="min-w-0">
-                <div className="text-sm font-medium truncate">{ev.label}</div>
-                <div className="text-xs font-mono tabular-nums opacity-85">{ev.time}</div>
+                <div className="text-sm font-medium truncate">
+                  {ev.label} · {ev.role}
+                </div>
+                <div className="text-xs font-mono tabular-nums opacity-85">
+                  {EVENT_SAMPLE_TIMES[ev.id]}
+                </div>
               </div>
-              <CalendarDays className="size-4 shrink-0 opacity-75" />
+              <CalendarDays className="size-4 shrink-0 opacity-75" aria-hidden="true" />
             </div>
           ))}
         </div>
@@ -218,11 +309,15 @@ export function StyleguidePage() {
 
       {/* 3. Typography */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">3. Kiểu chữ Tiếng Việt Tự Host</h2>
+        <h2 className="font-display text-xl font-semibold text-ink">
+          3. Kiểu chữ Tiếng Việt Tự Host
+        </h2>
         <Card>
           <CardContent className="pt-2 space-y-4">
             <div className="space-y-1">
-              <div className="text-xs font-mono text-ink-muted">Fraunces Variable · Display &amp; Số lớn</div>
+              <div className="text-xs font-mono text-ink-muted">
+                Fraunces Variable · Display &amp; Số lớn
+              </div>
               <p className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
                 Thứ Tư, 09 tháng 12 · Đà Nẵng 26°C
               </p>
@@ -232,17 +327,22 @@ export function StyleguidePage() {
             </div>
             <Separator />
             <div className="space-y-1">
-              <div className="text-xs font-mono text-ink-muted">Geist Variable · Giao diện &amp; Đoạn văn</div>
+              <div className="text-xs font-mono text-ink-muted">
+                Geist Variable · Giao diện &amp; Đoạn văn
+              </div>
               <p className="text-base font-medium text-ink">
                 Hoàn thiện luồng công việc trọng tâm buổi sáng và kiểm tra lịch họp khách hàng.
               </p>
               <p className="text-sm text-ink-secondary">
-                Đọc gọn trong 5 phút: giữ tối đa 3 việc trọng tâm (MIT), ưu tiên khung tập trung sâu 08:30–11:30.
+                Đọc gọn trong 5 phút: giữ tối đa 3 việc trọng tâm (MIT), ưu tiên khung tập trung sâu
+                08:30–11:30.
               </p>
             </div>
             <Separator />
             <div className="space-y-1">
-              <div className="text-xs font-mono text-ink-muted">Geist Mono Variable · Giờ, Tiền &amp; Phím tắt (tabular-nums)</div>
+              <div className="text-xs font-mono text-ink-muted">
+                Geist Mono Variable · Giờ, Tiền &amp; Phím tắt (tabular-nums)
+              </div>
               <div className="flex flex-wrap items-center gap-4 font-mono text-sm tabular-nums text-ink">
                 <span>08:30–11:30</span>
                 <span>15.450.000₫</span>
@@ -256,22 +356,216 @@ export function StyleguidePage() {
         </Card>
       </section>
 
-      {/* 4. Interactive Base UI Primitives */}
+      {/* 4. Paper & Ink 2.0 Specimen (Primitives mới + Climate Ambient Surfaces) */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">4. Thành phần Base UI (shadcn)</h2>
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-semibold text-ink">
+            4. Paper &amp; Ink 2.0 Specimen
+          </h2>
+          <p className="text-xs sm:text-sm text-ink-secondary">
+            Các primitive dùng chung mới (&lt;Select&gt;, &lt;StatTile&gt;, &lt;RingProgress&gt;) và
+            bề mặt thời tiết ambient theo khí hậu Đà Nẵng.
+          </p>
+        </div>
+
+        {/* StatTile interactive strip */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile
+            label="Tập trung sáng"
+            value="2h 45m"
+            hint="Khung 08:30–11:30"
+            icon={<Target className="size-3.5" />}
+            tone="accent"
+            active={activeTile === 'focus'}
+            onClick={() => {
+              setActiveTile('focus');
+              toast.info('Đã chọn ô Tập trung sáng');
+            }}
+          />
+          <StatTile
+            label="Chuỗi giữ nhịp"
+            value="14 ngày"
+            hint="Đạt chuẩn ≥ 5/7 ngày"
+            icon={<Flame className="size-3.5" />}
+            tone="success"
+            active={activeTile === 'streak'}
+            onClick={() => {
+              setActiveTile('streak');
+              toast.info('Đã chọn ô Chuỗi giữ nhịp');
+            }}
+          />
+          <StatTile
+            label="Tiết kiệm tháng"
+            value="4,2 tr"
+            hint="Tăng 12% so với tuần trước"
+            tone="default"
+            active={activeTile === 'saving'}
+            onClick={() => {
+              setActiveTile('saving');
+              toast.info('Đã chọn ô Tiết kiệm tháng');
+            }}
+          />
+          <StatTile
+            label="Cảnh báo Nhựa"
+            value="185/200"
+            hint="Sắp đầy trong 2 giờ"
+            tone="warning"
+            active={activeTile === 'alert'}
+            onClick={() => {
+              setActiveTile('alert');
+              toast.warning('Nhựa gần đầy — nên tiêu sớm!');
+            }}
+          />
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          {/* Select & RingProgress */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Select &amp; RingProgress</CardTitle>
+              <CardDescription>
+                Control chọn thống nhất chạm tốt trên mobile và vòng tiến độ SVG tiết chế
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="sg-select-default" className="text-xs">
+                    Select chuẩn (default)
+                  </Label>
+                  <Select
+                    id="sg-select-default"
+                    value={specimenSelect}
+                    onChange={(e) => setSpecimenSelect(e.target.value)}
+                  >
+                    <option value="day">Xem theo Ngày</option>
+                    <option value="week">Xem theo Tuần</option>
+                    <option value="month">Xem theo Tháng</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="sg-select-sm" className="text-xs">
+                    Select gọn (sm)
+                  </Label>
+                  <Select
+                    id="sg-select-sm"
+                    selectSize="sm"
+                    value={specimenSmallSelect}
+                    onChange={(e) => setSpecimenSmallSelect(e.target.value)}
+                  >
+                    <option value="all">Tất cả mục</option>
+                    <option value="active">Đang hoạt động</option>
+                    <option value="done">Đã hoàn thành</option>
+                  </Select>
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <RingProgress
+                    value={ringValue}
+                    size={64}
+                    strokeWidth={5}
+                    tone={ringTone}
+                    label={`${ringValue}%`}
+                    ariaLabel="Tiến độ mẫu RingProgress"
+                  />
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-medium text-ink">
+                      Mức tiến độ: <span className="font-mono tabular-nums">{ringValue}%</span>
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      Tự đổi sắc thái theo ngưỡng (xanh → cobalt → hổ phách → đỏ)
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[35, 72, 85, 96].map((pct) => (
+                    <Button
+                      key={pct}
+                      type="button"
+                      size="xs"
+                      variant={ringValue === pct ? 'default' : 'outline'}
+                      onClick={() => setRingValue(pct)}
+                      className="min-h-9 sm:min-h-7 font-mono"
+                    >
+                      {pct}%
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Climate Ambient Surfaces */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Bề mặt Khí hậu (Climate Ambient Surfaces)</CardTitle>
+              <CardDescription>
+                4 sắc giấy theo thời tiết thực tế — luôn giữ tương phản WCAG AA trên cả Sáng &amp; Tối
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {CLIMATE_SURFACES.map((c) => {
+                const Icon = c.icon;
+                return (
+                  <div
+                    key={c.id}
+                    className={cn(
+                      'rounded-[var(--radius-md)] border p-3 space-y-1 transition-colors',
+                      c.cls
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink">{c.title}</span>
+                      <Icon className="size-4 text-ink-secondary shrink-0" aria-hidden="true" />
+                    </div>
+                    <p className="text-[11px] text-ink-secondary leading-snug">{c.note}</p>
+                    <p className="font-mono text-[10px] text-ink-secondary">{c.token}</p>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      {/* 5. Interactive Base UI Primitives */}
+      <section className="space-y-4">
+        <h2 className="font-display text-xl font-semibold text-ink">
+          5. Thành phần Base UI (shadcn)
+        </h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>Nút, Nhãn &amp; Hộp thoại</CardTitle>
-              <CardDescription>Đủ trạng thái hover, focus-visible, active và disabled</CardDescription>
+              <CardDescription>
+                Đủ trạng thái hover, focus-visible, active và disabled — bấm thử từng nút
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 <Button onClick={() => toast.success('Đã lưu thay đổi!')}>Hành động chính</Button>
-                <Button variant="secondary">Thứ cấp</Button>
-                <Button variant="outline">Viền mảnh</Button>
-                <Button variant="ghost">Nhẹ</Button>
-                <Button variant="destructive">Xoá bỏ</Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => toast.info('Đã kích hoạt hành động thứ cấp.')}
+                >
+                  Thứ cấp
+                </Button>
+                <Button variant="outline" onClick={() => toast('Đã bấm nút viền mảnh.')}>
+                  Viền mảnh
+                </Button>
+                <Button variant="ghost" onClick={() => toast('Đã bấm nút nhẹ (ghost).')}>
+                  Nhẹ
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => toast.error('Mô phỏng hành động xoá (không ảnh hưởng dữ liệu).')}
+                >
+                  Xoá bỏ
+                </Button>
                 <Button disabled>Đang khóa</Button>
               </div>
 
@@ -295,7 +589,7 @@ export function StyleguidePage() {
                       </DialogDescription>
                     </DialogHeader>
                     <DialogFooter showCloseButton>
-                      <Button onClick={() => toast('Đã xác nhận')}>Đồng ý</Button>
+                      <Button onClick={() => toast.success('Đã xác nhận giữ nhịp!')}>Đồng ý</Button>
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
@@ -324,7 +618,9 @@ export function StyleguidePage() {
                 </Popover>
 
                 <Tooltip>
-                  <TooltipTrigger render={<Button variant="ghost" size="sm" />}>Rê chuột xem Tooltip</TooltipTrigger>
+                  <TooltipTrigger render={<Button variant="ghost" size="sm" />}>
+                    Rê chuột xem Tooltip
+                  </TooltipTrigger>
                   <TooltipContent>Phím tắt toàn cục: nhấn N để thêm nhanh</TooltipContent>
                 </Tooltip>
               </div>
@@ -344,13 +640,21 @@ export function StyleguidePage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="sg-invalid-input">Ô báo lỗi hợp lệ</Label>
-                  <Input id="sg-invalid-input" aria-invalid="true" defaultValue="Giờ không hợp lệ" />
+                  <Input
+                    id="sg-invalid-input"
+                    aria-invalid="true"
+                    defaultValue="Giờ không hợp lệ"
+                  />
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="sg-review-note">Ghi chú cuối ngày</Label>
-                <Textarea id="sg-review-note" rows={2} placeholder="Hôm nay hoàn thành việc gì nổi bật?" />
+                <Textarea
+                  id="sg-review-note"
+                  rows={2}
+                  placeholder="Hôm nay hoàn thành việc gì nổi bật?"
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-6">
@@ -405,15 +709,61 @@ export function StyleguidePage() {
         </div>
       </section>
 
-      {/* 5. Motion & States (Loading / Empty / Error) */}
+      {/* 6. Motion Comparator & Required States (Loading / Empty / Error) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h2 className="font-display text-xl font-semibold text-ink">5. Chuyển động tiết chế &amp; Các trạng thái</h2>
-          <Button variant="outline" size="sm" onClick={() => setMotionPulse((p) => !p)}>
-            <Sparkles className="size-3.5" />
-            <span>Thử dịch chuyển 180ms</span>
+          <h2 className="font-display text-xl font-semibold text-ink">
+            6. So sánh Chuyển động &amp; Các trạng thái
+          </h2>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-10 sm:min-h-9"
+            onClick={() => setMotionEnd((prev) => !prev)}
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            <span>Chạy so sánh 120 / 180 / 260ms</span>
           </Button>
         </div>
+
+        {/* Interactive Motion Comparator */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm">Motion Comparator (ease-out-quart)</CardTitle>
+            <CardDescription>
+              Chỉ dịch chuyển bằng <code>transform</code> &amp; <code>opacity</code> — tự tắt khi bật
+              Giảm chuyển động.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {MOTION_TRACKS.map((track) => (
+              <div
+                key={track.token}
+                className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-4"
+              >
+                <div className="w-full sm:w-56 shrink-0 flex items-center justify-between sm:block">
+                  <span className="font-mono text-xs font-semibold text-ink">
+                    {track.ms}ms{' '}
+                    <span className="font-normal text-ink-muted">({track.token})</span>
+                  </span>
+                  <p className="text-[11px] text-ink-muted">{track.role}</p>
+                </div>
+                <div className="relative h-8 flex-1 overflow-hidden rounded-lg border border-border bg-surface-2 px-2 flex items-center">
+                  <div
+                    className="h-5 w-20 rounded-md bg-accent shadow-xs will-change-transform"
+                    style={{
+                      transitionProperty: 'transform',
+                      transitionDuration: `${track.ms}ms`,
+                      transitionTimingFunction: 'var(--ease-out-quart)',
+                      transform: motionEnd ? 'translateX(calc(100% + 48px))' : 'translateX(0px)'
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
 
         <div className="grid gap-4 md:grid-cols-3">
           {/* Skeleton */}
@@ -432,45 +782,84 @@ export function StyleguidePage() {
             </CardContent>
           </Card>
 
-          {/* Empty state */}
-          <Card>
-            <CardContent className="pt-6 flex flex-col items-center text-center gap-3">
-              <div
-                className="size-10 rounded-xl bg-surface-2 border border-border flex items-center justify-center text-ink-muted transition-transform duration-180"
-                style={{ transform: motionPulse ? 'translateX(10px)' : 'translateX(0px)' }}
-              >
-                <Inbox className="size-5" />
+          {/* EmptyState primitive (interactive demo) */}
+          <EmptyState
+            icon={<Inbox className="size-5" />}
+            title={
+              demoTasksCount === 0
+                ? 'Hộp thư đang sạch sẽ'
+                : `Đã thêm thử ${demoTasksCount} việc mẫu`
+            }
+            description={
+              demoTasksCount === 0
+                ? 'Chưa có việc mới nào. Nhấn N hoặc gõ "mai 9h họp" để ghi nhanh.'
+                : 'Bấm đặt lại để quay về trạng thái trống ban đầu.'
+            }
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-10 sm:min-h-8"
+                  onClick={() => {
+                    setDemoTasksCount((c) => c + 1);
+                    toast.success('Đã thêm 1 việc mẫu (demo).');
+                  }}
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>Thêm việc đầu tiên</span>
+                </Button>
+                {demoTasksCount > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-10 sm:min-h-8"
+                    onClick={() => setDemoTasksCount(0)}
+                  >
+                    Đặt lại
+                  </Button>
+                )}
               </div>
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-ink">Hộp thư đang sạch sẽ</p>
-                <p className="text-xs text-ink-muted">
-                  Chưa có việc mới nào. Nhấn N hoặc gõ &ldquo;mai 9h họp&rdquo; để ghi nhanh.
-                </p>
-              </div>
-              <Button size="sm" variant="outline">
-                + Thêm việc đầu tiên
-              </Button>
-            </CardContent>
-          </Card>
+            }
+          />
 
-          {/* Error state */}
-          <Card className="border-status-danger/35">
-            <CardContent className="pt-6 flex flex-col items-center text-center gap-3">
-              <div className="size-10 rounded-xl bg-status-danger-soft flex items-center justify-center text-status-danger-fg">
-                <AlertCircle className="size-5" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-ink">Không tải được dữ liệu thời tiết</p>
-                <p className="text-xs text-ink-muted">
-                  Kết nối tạm gián đoạn. Dữ liệu cục bộ vẫn được giữ nguyên vẹn.
-                </p>
-              </div>
-              <Button size="sm" variant="outline">
-                <RefreshCw className="size-3.5" />
-                <span>Thử lại</span>
-              </Button>
-            </CardContent>
-          </Card>
+          {/* ErrorState primitive (interactive demo) */}
+          {errorRecovered ? (
+            <Card className="border-status-success/40 bg-status-success-soft/30">
+              <CardContent className="pt-6 flex flex-col items-center text-center gap-3">
+                <div className="size-11 rounded-[var(--radius-md)] bg-status-success-soft text-status-success-fg flex items-center justify-center">
+                  <Check className="size-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-base font-semibold text-ink">Đã kết nối lại thành công</p>
+                  <p className="text-xs text-ink-secondary">
+                    Dữ liệu thời tiết Đà Nẵng đã được tải lại ổn định.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="bg-surface min-h-10 sm:min-h-8"
+                  onClick={() => setErrorRecovered(false)}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  <span>Xem lại trạng thái lỗi</span>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <ErrorState
+              title="Không tải được dữ liệu thời tiết"
+              description="Kết nối tạm gián đoạn. Dữ liệu cục bộ vẫn được giữ nguyên vẹn."
+              onRetry={() => {
+                setErrorRecovered(true);
+                toast.success('Đã thử lại và khôi phục kết nối mẫu.');
+              }}
+            />
+          )}
         </div>
       </section>
     </div>

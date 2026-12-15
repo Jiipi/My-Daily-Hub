@@ -1,13 +1,16 @@
 import { startTransition, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AlertTriangle, CalendarDays, Lock, Plus, Repeat } from 'lucide-react';
+import { useUpdateTask } from '@/features/tasks/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/state-blocks';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
-import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
+import { addDaysVn, formatDdMmVn, getVnDateParts } from '../../../shared/date-vn';
 import { templatePlanOfDay, type TrackerState } from '../../../shared/roadmap/logic';
 import type { UnifiedCalendarItem } from '../../../shared/types';
 import { EVENT_COLOR_META } from './event-styles';
@@ -16,6 +19,8 @@ interface TodayTimelineCardProps {
   dateVn: string;
   items: UnifiedCalendarItem[];
   loading: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   trackerState: TrackerState;
   showTemplateSchedule: boolean;
   deepWorkWindow?: string;
@@ -36,6 +41,8 @@ export function TodayTimelineCard({
   dateVn,
   items,
   loading,
+  isError = false,
+  onRetry,
   trackerState,
   showTemplateSchedule,
   deepWorkWindow,
@@ -43,6 +50,7 @@ export function TodayTimelineCard({
 }: TodayTimelineCardProps) {
   const navigate = useNavigate();
   const todayVn = useTodayVn();
+  const updateTask = useUpdateTask();
   const [nowHHmm, setNowHHmm] = useState(() => {
     const vn = getVnDateParts();
     return `${String(vn.hour).padStart(2, '0')}:${String(vn.minute).padStart(2, '0')}`;
@@ -135,30 +143,34 @@ export function TodayTimelineCard({
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2">
+      <CardHeader className="flex flex-nowrap flex-row items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 min-w-0">
           <CalendarDays className="size-4 text-accent shrink-0" aria-hidden="true" />
-          <span className="truncate">Dòng thời gian hôm nay</span>
+          <span className="truncate">
+            {isToday ? 'Dòng thời gian hôm nay' : `Dòng thời gian ${formatDdMmVn(dateVn)}`}
+          </span>
           {isToday && (
             <span className="font-mono text-xs font-normal tabular-nums text-ink-muted shrink-0">
               {nowHHmm}
             </span>
           )}
         </CardTitle>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <Button
             variant="ghost"
             size="sm"
             onClick={onAddEvent}
             aria-label="Thêm sự kiện mới"
+            className="min-h-10 sm:min-h-8 px-2"
           >
-            <Plus className="size-3.5" aria-hidden="true" />
+            <Plus className="size-4 sm:size-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Sự kiện</span>
           </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={() => startTransition(() => navigate('/calendar'))}
+            className="min-h-10 sm:min-h-8 px-2.5"
           >
             Lịch
           </Button>
@@ -172,6 +184,12 @@ export function TodayTimelineCard({
             <Skeleton className="h-12 w-full rounded-lg" />
             <Skeleton className="h-12 w-4/5 rounded-lg" />
           </div>
+        ) : isError ? (
+          <ErrorState
+            compact
+            title="Không tải được lịch trong ngày"
+            onRetry={onRetry}
+          />
         ) : (
           <>
             {visibleItems.length > 0 && (
@@ -180,6 +198,10 @@ export function TodayTimelineCard({
                   const meta = EVENT_COLOR_META[ev.color] ?? EVENT_COLOR_META.cobalt;
                   const startD = ev.startAt.slice(0, 10);
                   const endD = ev.endAt.slice(0, 10);
+                  const bounds = getEventTimeBoundsOnDay(ev, dateVn);
+                  const isLiveNow = Boolean(
+                    isToday && bounds && bounds[0] <= nowHHmm && nowHHmm < bounds[1]
+                  );
                   const timeLabel = ev.allDay
                     ? startD !== endD
                       ? `Cả ngày (${startD.slice(8, 10)}/${startD.slice(5, 7)}–${endD.slice(8, 10)}/${endD.slice(5, 7)})`
@@ -191,34 +213,60 @@ export function TodayTimelineCard({
                         : endD > dateVn
                           ? `${ev.startAt.slice(11, 16)}–24:00`
                           : `${ev.startAt.slice(11, 16)}–${ev.endAt.slice(11, 16)}`;
+
+                  const isTask = ev.source === 'task';
+                  const isDone = ev.taskStatus === 'done';
+
                   return (
                     <div
                       key={`${ev.source}-${ev.id}`}
                       className={cn(
-                        'rounded-lg border border-l-[3px] px-3 py-2 flex items-center justify-between gap-3',
+                        'rounded-lg border border-l-[3px] px-3 py-2 flex items-center justify-between gap-2.5 transition-colors',
                         meta.bg,
                         meta.fg,
-                        meta.border
+                        meta.border,
+                        isLiveNow && 'ring-1 ring-accent/55'
                       )}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          {ev.readonly && <Lock className="size-3 shrink-0 opacity-75" />}
-                          {ev.isRecurring && <Repeat className="size-3 shrink-0 opacity-75" />}
-                          <span
-                            className={cn(
-                              'text-sm font-medium truncate',
-                              ev.taskStatus === 'done' && 'line-through'
-                            )}
-                          >
-                            {ev.title}
-                          </span>
-                        </div>
-                        {(ev.source === 'google' || ev.notes) && (
-                          <div className="text-[11px] opacity-85 truncate">
-                            {ev.source === 'google' ? 'Google · Chỉ đọc' : ev.notes}
-                          </div>
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        {isTask && (
+                          <Checkbox
+                            className="mt-0.5 bg-surface/80"
+                            aria-label={`Hoàn thành việc ${ev.title}`}
+                            checked={isDone}
+                            onCheckedChange={(v) =>
+                              updateTask.mutate({
+                                id: ev.id,
+                                payload: { status: v ? 'done' : 'todo' }
+                              })
+                            }
+                          />
                         )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {ev.readonly && <Lock className="size-3 shrink-0 opacity-75" />}
+                            {ev.isRecurring && <Repeat className="size-3 shrink-0 opacity-75" />}
+                            <span
+                              className={cn(
+                                'text-sm font-medium truncate',
+                                isDone && 'line-through opacity-75'
+                              )}
+                            >
+                              {ev.title}
+                            </span>
+                            {isLiveNow && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-surface/85 px-1.5 py-0.5 text-[10px] font-semibold text-accent shrink-0">
+                                <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                                Đang diễn ra
+                              </span>
+                            )}
+                          </div>
+                          {(ev.source === 'google' || ev.notes) && (
+                            <div className="text-[11px] opacity-85 truncate">
+                              {ev.source === 'google' ? 'Google · Chỉ đọc' : ev.notes}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <span className="font-mono text-xs tabular-nums shrink-0">{timeLabel}</span>
                     </div>

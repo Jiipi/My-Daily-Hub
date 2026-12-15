@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -8,19 +8,26 @@ import {
   Lightbulb,
   Loader2,
   Plus,
+  Search,
   ThumbsDown,
-  ThumbsUp
+  ThumbsUp,
+  X
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { normalizeVietnameseSearch } from '@/lib/platform';
+import { formatIdeaForGeminiNotebook } from '@/lib/youtube-suggest';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/state-blocks';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/cn';
-import { formatIdeaForGeminiNotebook } from '@/lib/youtube-suggest';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import type { ContentBridgeIdea } from '../../../shared/types';
 import {
   useContentFeedback,
@@ -30,6 +37,7 @@ import {
 
 interface ContentBridgeSectionProps {
   ideas: ContentBridgeIdea[];
+  retroIdeaIds?: Set<string>;
   isLoading: boolean;
   bridgeInput: string;
   onBridgeInputChange: (val: string) => void;
@@ -40,11 +48,31 @@ interface ContentBridgeSectionProps {
   onStartRetro?: (idea: ContentBridgeIdea) => void;
 }
 
-const SELECT_CLS =
-  'h-9 rounded-md border border-input bg-surface px-2.5 text-sm text-ink transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
+function IdeaProgressPill({
+  copied,
+  hasRetro
+}: {
+  copied: boolean;
+  hasRetro: boolean;
+}) {
+  const step = hasRetro ? 3 : copied ? 2 : 1;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted"
+      title="Tiến trình dàn ý: Nháp → Đã chép → Đã ghi 48h"
+    >
+      <span className={cn(step >= 1 && 'text-ink font-semibold')}>Nháp</span>
+      <span aria-hidden="true">→</span>
+      <span className={cn(step >= 2 && 'text-accent font-semibold')}>Đã chép</span>
+      <span aria-hidden="true">→</span>
+      <span className={cn(step >= 3 && 'text-status-success-fg font-semibold')}>Đã ghi 48h</span>
+    </span>
+  );
+}
 
 export function ContentBridgeSection({
   ideas,
+  retroIdeaIds,
   isLoading,
   bridgeInput,
   onBridgeInputChange,
@@ -65,8 +93,33 @@ export function ContentBridgeSection({
   const topics = dnaQuery.data?.contentDna.pillars;
 
   const [pillarOption, setPillarOption] = useState<'auto' | '0' | '1' | '2'>('auto');
+  const [pillarFilter, setPillarFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [votedMap, setVotedMap] = useState<Record<string, 1 | -1>>({});
+
+  const uniquePillars = useMemo(() => {
+    const set = new Set<string>();
+    for (const idea of ideas) {
+      if (idea.pillar.trim()) set.add(idea.pillar.trim());
+    }
+    return Array.from(set);
+  }, [ideas]);
+
+  const filteredIdeas = useMemo(() => {
+    const q = normalizeVietnameseSearch(searchQuery);
+    return ideas.filter((idea) => {
+      if (pillarFilter !== 'all' && idea.pillar.trim() !== pillarFilter) return false;
+      if (q) {
+        const haystack = normalizeVietnameseSearch(
+          `${idea.sourceSummary} ${idea.pillar} ${idea.hooks3s.join(' ')} ${idea.outline3Points.join(' ')}`
+        );
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [ideas, pillarFilter, searchQuery]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -94,6 +147,8 @@ export function ContentBridgeSection({
       {
         onSuccess: (res) => {
           onBridgeInputChange('');
+          setPillarFilter('all');
+          setSearchQuery('');
           if (res?.idea?.id) {
             setExpandedIds((prev) => new Set(prev).add(res.idea.id));
           }
@@ -115,6 +170,26 @@ export function ContentBridgeSection({
     } catch {
       toast.error('Không thể truy cập clipboard.');
     }
+  };
+
+  const handleVote = (ideaId: string, vote: 1 | -1) => {
+    setVotedMap((prev) => ({ ...prev, [ideaId]: vote }));
+    feedbackMutation.mutate(
+      {
+        targetRefId: ideaId,
+        vote,
+        reasonTag: vote === 1 ? 'used_now' : 'wrong_style'
+      },
+      {
+        onError: () => {
+          setVotedMap((prev) => {
+            const copy = { ...prev };
+            delete copy[ideaId];
+            return copy;
+          });
+        }
+      }
+    );
   };
 
   return (
@@ -152,17 +227,16 @@ export function ContentBridgeSection({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="space-y-1.5 min-w-0 sm:w-64">
                 <Label htmlFor="content-bridge-pillar">Chủ đề</Label>
-                <select
+                <Select
                   id="content-bridge-pillar"
                   value={pillarOption}
                   onChange={(e) => setPillarOption(e.target.value as 'auto' | '0' | '1' | '2')}
-                  className={`w-full ${SELECT_CLS}`}
                 >
                   <option value="auto">Tự động</option>
                   <option value="0">{topics?.[0] || 'Chủ đề #1'}</option>
                   <option value="1">{topics?.[1] || 'Chủ đề #2'}</option>
                   <option value="2">{topics?.[2] || 'Chủ đề #3'}</option>
-                </select>
+                </Select>
               </div>
 
               <Button
@@ -185,35 +259,133 @@ export function ContentBridgeSection({
             </div>
           </form>
 
+          {/* Pillar filter chips + search input */}
+          {!isLoading && ideas.length > 0 && (
+            <div className="pt-3 border-t border-border flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Lọc theo chủ đề"
+              >
+                <button
+                  type="button"
+                  aria-pressed={pillarFilter === 'all'}
+                  onClick={() => setPillarFilter('all')}
+                  className={cn(
+                    'min-h-10 sm:min-h-8 px-2.5 rounded-md border text-xs font-medium cursor-pointer transition-colors',
+                    pillarFilter === 'all'
+                      ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                      : 'border-border bg-surface text-ink-secondary hover:text-ink'
+                  )}
+                >
+                  Tất cả ({ideas.length})
+                </button>
+                {uniquePillars.map((pillar) => {
+                  const active = pillarFilter === pillar;
+                  return (
+                    <button
+                      key={pillar}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPillarFilter(active ? 'all' : pillar)}
+                      className={cn(
+                        'min-h-10 sm:min-h-8 px-2.5 rounded-md border text-xs font-medium cursor-pointer transition-colors max-w-[200px] truncate',
+                        active
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-surface text-ink-secondary hover:text-ink'
+                      )}
+                    >
+                      {pillar}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full lg:w-64">
+                <Label htmlFor="content-ideas-search" className="sr-only">
+                  Tìm trong dàn ý
+                </Label>
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="content-ideas-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm dàn ý, hook 3s…"
+                  className="min-h-10 sm:min-h-8 pl-8 pr-8 text-sm sm:text-xs bg-surface"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Xoá từ khoá tìm dàn ý"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 flex min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {isLoading ? (
             <div className="space-y-2.5">
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
+              <Skeleton className="h-20 w-full rounded-lg" />
+              <Skeleton className="h-20 w-full rounded-lg" />
             </div>
           ) : ideas.length === 0 ? (
-            <div className="rounded-[var(--radius-lg)] border border-dashed border-border bg-surface-2/50 p-6 text-center space-y-2.5">
-              <div className="size-10 mx-auto rounded-[var(--radius-md)] bg-surface border border-border flex items-center justify-center text-ink-muted">
-                <Lightbulb className="size-5" aria-hidden="true" />
-              </div>
-              <p className="text-sm font-medium text-ink">Chưa có dàn ý nào.</p>
-              {canSeedDemo && (
+            <EmptyState
+              compact
+              icon={<Lightbulb className="size-5" />}
+              title="Chưa có dàn ý nào"
+              description="Nhập một ý tưởng ngắn ở trên hoặc lấy góc nhìn từ video YouTube."
+              action={
+                canSeedDemo ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={seedingDemo}
+                    onClick={onSeedDemo}
+                    className="min-h-10 sm:min-h-8"
+                  >
+                    {seedingDemo && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                    <span>Nạp dữ liệu mẫu</span>
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : filteredIdeas.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<Lightbulb className="size-5" />}
+              title="Không có dàn ý khớp bộ lọc"
+              action={
                 <Button
                   type="button"
-                  variant="outline"
                   size="sm"
-                  disabled={seedingDemo}
-                  onClick={onSeedDemo}
+                  variant="outline"
+                  onClick={() => {
+                    setPillarFilter('all');
+                    setSearchQuery('');
+                  }}
+                  className="min-h-10 sm:min-h-8"
                 >
-                  {seedingDemo && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-                  <span>Nạp dữ liệu mẫu</span>
+                  Xoá lọc
                 </Button>
-              )}
-            </div>
+              }
+            />
           ) : (
             <div className="space-y-2.5">
-              {ideas.map((idea) => {
+              {filteredIdeas.map((idea) => {
                 const isCopied = copiedId === idea.id;
                 const isOpen = expandedIds.has(idea.id);
+                const hasRetro = Boolean(retroIdeaIds?.has(idea.id));
+                const voted = votedMap[idea.id] ?? null;
+
                 return (
                   <article
                     key={idea.id}
@@ -224,20 +396,19 @@ export function ContentBridgeSection({
                         type="button"
                         onClick={() => toggleExpand(idea.id)}
                         aria-expanded={isOpen}
-                        className="flex-1 min-w-0 text-left space-y-1 cursor-pointer"
+                        className="flex-1 min-w-0 text-left space-y-1.5 cursor-pointer"
                       >
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/20 text-[11px] max-w-full overflow-hidden">
                             <span className="truncate">{idea.pillar}</span>
                           </Badge>
                           <span className="text-xs font-mono tabular-nums text-ink-muted">
-                            {idea.dateVn}
+                            {formatDdMmVn(idea.dateVn)}
                           </span>
-                          {idea.status === 'copied_to_studio' && (
-                            <Badge variant="outline" className="text-[10px] text-status-success-fg">
-                              Đã chép
-                            </Badge>
-                          )}
+                          <IdeaProgressPill
+                            copied={idea.status === 'copied_to_studio'}
+                            hasRetro={hasRetro}
+                          />
                         </div>
                         <h3 className="text-sm font-semibold text-ink leading-snug line-clamp-2 break-words">
                           {idea.sourceSummary}
@@ -273,7 +444,10 @@ export function ContentBridgeSection({
                           className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted"
                         >
                           <ChevronDown
-                            className={cn('size-4 transition-transform duration-180', isOpen && 'rotate-180')}
+                            className={cn(
+                              'size-4 transition-transform duration-180',
+                              isOpen && 'rotate-180'
+                            )}
                             aria-hidden="true"
                           />
                         </Button>
@@ -312,38 +486,35 @@ export function ContentBridgeSection({
 
                         <div className="pt-2 border-t border-border flex items-center justify-between gap-2 flex-wrap">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-ink-muted">
-                              {idea.status === 'copied_to_studio' ? 'Đã chép' : 'Bản nháp'}
-                            </span>
                             {onStartRetro && (
                               <Button
                                 type="button"
                                 size="xs"
                                 variant="outline"
                                 onClick={() => onStartRetro(idea)}
-                                className="bg-surface text-ink min-h-8"
+                                className="bg-surface text-ink min-h-10 sm:min-h-8"
                               >
                                 <BarChart3 className="size-3 text-accent" aria-hidden="true" />
-                                <span>Ghi 48h</span>
+                                <span>{hasRetro ? 'Ghi thêm 48h' : 'Ghi 48h'}</span>
                               </Button>
                             )}
                           </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1.5">
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon-sm"
                               aria-label="Hợp giọng điệu"
+                              aria-pressed={voted === 1}
                               disabled={feedbackMutation.isPending}
-                              onClick={() =>
-                                feedbackMutation.mutate({
-                                  targetRefId: idea.id,
-                                  vote: 1,
-                                  reasonTag: 'used_now'
-                                })
-                              }
-                              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-success-fg hover:bg-status-success-soft"
+                              onClick={() => handleVote(idea.id, 1)}
+                              className={cn(
+                                'min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 border border-transparent',
+                                voted === 1
+                                  ? 'bg-status-success-soft text-status-success-fg border-status-success/35 hover:bg-status-success-soft'
+                                  : 'text-ink-muted hover:text-status-success-fg hover:bg-status-success-soft'
+                              )}
                             >
                               <ThumbsUp className="size-3.5" aria-hidden="true" />
                             </Button>
@@ -352,15 +523,15 @@ export function ContentBridgeSection({
                               variant="ghost"
                               size="icon-sm"
                               aria-label="Chưa hợp giọng điệu"
+                              aria-pressed={voted === -1}
                               disabled={feedbackMutation.isPending}
-                              onClick={() =>
-                                feedbackMutation.mutate({
-                                  targetRefId: idea.id,
-                                  vote: -1,
-                                  reasonTag: 'wrong_style'
-                                })
-                              }
-                              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
+                              onClick={() => handleVote(idea.id, -1)}
+                              className={cn(
+                                'min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 border border-transparent',
+                                voted === -1
+                                  ? 'bg-status-danger-soft text-status-danger-fg border-status-danger/35 hover:bg-status-danger-soft'
+                                  : 'text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
+                              )}
                             >
                               <ThumbsDown className="size-3.5" aria-hidden="true" />
                             </Button>

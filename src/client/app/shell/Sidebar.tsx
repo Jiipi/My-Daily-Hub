@@ -1,6 +1,8 @@
-import { startTransition } from 'react';
+import { startTransition, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  ChevronDown,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -8,12 +10,16 @@ import {
   Search,
   Sun
 } from 'lucide-react';
-import { NAV_GROUPS, NAV_ITEMS, type NavItemConfig } from '@/app/nav-config';
+import { NAV_GROUPS, NAV_ITEMS, type NavGroupId, type NavItemConfig } from '@/app/nav-config';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { getCmdShortcutLabel } from '@/lib/platform';
+import { useTodayVn } from '@/lib/use-today-vn';
+import type { PlannerTask, TodayBriefingResponse } from '../../../shared/types';
+
+const LS_VAULT_COLLAPSED = 'nhip:sidebar-vault-collapsed';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -30,9 +36,58 @@ export function Sidebar({
 }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const todayVn = useTodayVn();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { authenticated, logout } = useAuth();
   const cmdShortcut = getCmdShortcutLabel();
+
+  const [vaultCollapsed, setVaultCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LS_VAULT_COLLAPSED) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleVaultGroup = () => {
+    setVaultCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(LS_VAULT_COLLAPSED, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // Non-blocking passive badges from cached queries (no extra network fan-out)
+  const badges = useMemo(() => {
+    const out: Record<string, { count?: number; dotTone?: 'success' | 'warning' | 'danger' }> = {};
+    const taskCache = queryClient.getQueriesData<{ tasks: PlannerTask[] }>({ queryKey: ['tasks'] });
+    const allTasks = taskCache.find(([, d]) => Array.isArray(d?.tasks))?.[1]?.tasks ?? [];
+    const overdueCount = allTasks.filter(
+      (t) =>
+        t.status === 'todo' &&
+        ((t.dueDateVn && t.dueDateVn < todayVn) ||
+          (t.scheduledStart && t.scheduledStart.slice(0, 10) < todayVn))
+    ).length;
+    if (overdueCount > 0) {
+      out.tasks = { count: overdueCount, dotTone: 'danger' };
+    }
+
+    const briefing = queryClient.getQueryData<TodayBriefingResponse>(['briefing', 'today', todayVn]);
+    if (briefing?.conditionalCards?.length) {
+      const hasDeal = briefing.conditionalCards.some((c) => c.type === 'game_deal');
+      const hasWealthAlert = briefing.conditionalCards.some(
+        (c) => c.type === 'cooling_expired' || c.type === 'maintenance_due'
+      );
+      if (hasDeal) out.wealth = { dotTone: 'success' };
+      else if (hasWealthAlert) out.wealth = { dotTone: 'warning' };
+    }
+    return out;
+  }, [queryClient, todayVn, location.pathname]);
 
   const handleNav = (path: string) => {
     if (location.pathname === path) return;
@@ -45,6 +100,14 @@ export function Sidebar({
     const Icon = item.icon;
     const isActive =
       item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path);
+    const badge = badges[item.id];
+
+    const dotClass =
+      badge?.dotTone === 'success'
+        ? 'bg-status-success'
+        : badge?.dotTone === 'danger'
+          ? 'bg-status-danger'
+          : 'bg-status-warning';
 
     const btn = (
       <button
@@ -55,25 +118,45 @@ export function Sidebar({
         aria-label={iconOnly ? item.label : undefined}
         title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
         className={cn(
-          'group w-full flex items-center gap-2.5 rounded-lg px-2.5 h-8 text-sm font-medium transition-colors duration-120 cursor-pointer',
+          'group relative w-full flex items-center gap-2.5 rounded-lg px-2.5 h-8 text-sm font-medium transition-colors duration-120 cursor-pointer',
           iconOnly && 'justify-center px-0',
           isActive
             ? 'bg-accent-soft text-accent-soft-fg font-semibold'
             : 'text-ink-secondary hover:bg-surface-2 hover:text-ink'
         )}
       >
-        <Icon className={cn('size-4 shrink-0', isActive ? 'text-accent' : 'text-ink-muted')} />
+        {isActive && !iconOnly && (
+          <span
+            aria-hidden="true"
+            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-accent"
+          />
+        )}
+        <span className="relative inline-flex shrink-0">
+          <Icon className={cn('size-4', isActive ? 'text-accent' : 'text-ink-muted group-hover:text-ink-secondary')} />
+          {iconOnly && badge && (
+            <span
+              aria-hidden="true"
+              className={cn('absolute -top-0.5 -right-0.5 size-1.5 rounded-full', dotClass)}
+            />
+          )}
+        </span>
         {!iconOnly && (
           <>
             <span className="truncate flex-1 text-left">{item.label}</span>
-            {item.shortcut && (
+            {badge?.count ? (
+              <span className="font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded-full bg-status-danger-soft text-status-danger-fg font-semibold leading-none">
+                {badge.count}
+              </span>
+            ) : badge?.dotTone ? (
+              <span aria-hidden="true" className={cn('size-1.5 rounded-full shrink-0', dotClass)} />
+            ) : item.shortcut ? (
               <kbd
                 aria-hidden="true"
                 className="font-mono text-[10px] text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-120 leading-none select-none"
               >
                 {item.shortcut}
               </kbd>
-            )}
+            ) : null}
           </>
         )}
       </button>
@@ -190,22 +273,49 @@ export function Sidebar({
         {NAV_GROUPS.map((group) => {
           const items = NAV_ITEMS.filter((i) => i.group === group.id && !i.hiddenInNav);
           if (items.length === 0) return null;
+          const isCollapsible = group.id === ('vault' as NavGroupId);
+          const groupHasActive = items.some((i) => location.pathname.startsWith(i.path));
+          const isHiddenDesktop = isCollapsible && vaultCollapsed && !groupHasActive;
+
           return (
             <div key={group.id} className="space-y-0.5">
-              <div
-                className={cn(
-                  'px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted hidden',
-                  !collapsed && 'lg:block'
-                )}
-              >
-                {group.label}
-              </div>
+              {isCollapsible ? (
+                <button
+                  type="button"
+                  onClick={toggleVaultGroup}
+                  aria-expanded={!isHiddenDesktop}
+                  className={cn(
+                    'w-full px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted hover:text-ink items-center justify-between cursor-pointer hidden',
+                    !collapsed && 'lg:flex'
+                  )}
+                >
+                  <span>{group.label}</span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      'size-3 transition-transform duration-180',
+                      isHiddenDesktop && '-rotate-90'
+                    )}
+                  />
+                </button>
+              ) : (
+                <div
+                  className={cn(
+                    'px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted hidden',
+                    !collapsed && 'lg:block'
+                  )}
+                >
+                  {group.label}
+                </div>
+              )}
               <div className="space-y-0.5 lg:hidden">
                 {items.map((item) => renderItem(item, true))}
               </div>
-              <div className="hidden lg:block space-y-0.5">
-                {items.map((item) => renderItem(item, collapsed))}
-              </div>
+              {!isHiddenDesktop && (
+                <div className="hidden lg:block space-y-0.5">
+                  {items.map((item) => renderItem(item, collapsed))}
+                </div>
+              )}
             </div>
           );
         })}

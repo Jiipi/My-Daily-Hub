@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
-  AlertCircle,
+  ClipboardPaste,
+  HelpCircle,
   Link2,
   Loader2,
   Pencil,
@@ -12,6 +13,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { normalizeVietnameseSearch } from '@/lib/platform';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/state-blocks';
 import { parseSocialLink } from '../../../shared/link-parse';
 import type { SavedLink, SavedLinkList, SavedLinkPlatform } from '../../../shared/types';
 import { BookmarkletCard } from './BookmarkletCard';
@@ -39,6 +42,7 @@ import {
   useCreateSavedLinkList,
   useDeleteSavedLink,
   useDeleteSavedLinkList,
+  useMarkSavedLinkOpened,
   useRenameSavedLinkList,
   useSavedLinks,
   useUpdateSavedLink
@@ -56,7 +60,7 @@ const PLATFORM_FILTERS: Array<{ id: PlatformFilter; label: string }> = [
 ];
 
 const CHIP =
-  'min-h-9 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors';
+  'min-h-10 sm:min-h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors';
 const CHIP_ON = 'border-accent bg-accent-soft text-accent-soft-fg';
 const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
 
@@ -72,14 +76,17 @@ export function SavedLinksPage() {
   const createList = useCreateSavedLinkList();
   const renameList = useRenameSavedLinkList();
   const deleteList = useDeleteSavedLinkList();
+  const markOpened = useMarkSavedLinkOpened();
 
   const [urlInput, setUrlInput] = useState('');
   const [platform, setPlatform] = useState<PlatformFilter>('all');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [listFilter, setListFilter] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; section: SavedLinkEditSection } | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [newListOpen, setNewListOpen] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [renameOpen, setRenameOpen] = useState(false);
@@ -87,6 +94,7 @@ export function SavedLinksPage() {
   const [pendingDeleteList, setPendingDeleteList] = useState<SavedLinkList | null>(null);
 
   const favoriteCount = useMemo(() => links.filter((l) => l.isFavorite).length, [links]);
+  const unreadCount = useMemo(() => links.filter((l) => !l.lastOpenedAt).length, [links]);
   const uncategorizedCount = useMemo(
     () => links.filter((l) => l.listIds.length === 0).length,
     [links]
@@ -101,6 +109,7 @@ export function SavedLinksPage() {
   const matchesFilters = (link: SavedLink): boolean => {
     if (platform !== 'all' && link.platform !== platform) return false;
     if (favoriteOnly && !link.isFavorite) return false;
+    if (unreadOnly && link.lastOpenedAt !== null) return false;
     if (listFilter === UNCATEGORIZED_FILTER && link.listIds.length > 0) return false;
     if (listFilter && listFilter !== UNCATEGORIZED_FILTER && !link.listIds.includes(listFilter))
       return false;
@@ -120,12 +129,14 @@ export function SavedLinksPage() {
 
   const filtered = useMemo(
     () => links.filter((link) => matchesFilters(link)),
-    [links, lists, platform, favoriteOnly, listFilter, query]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [links, lists, platform, favoriteOnly, unreadOnly, listFilter, query]
   );
 
   const clearFilters = () => {
     setPlatform('all');
     setFavoriteOnly(false);
+    setUnreadOnly(false);
     setListFilter(null);
     setQuery('');
   };
@@ -179,6 +190,7 @@ export function SavedLinksPage() {
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
     setUrlInput(pending.url);
     saveUrl(pending.url, pending.titleHint);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state]);
 
   const handleSubmit = (e: FormEvent) => {
@@ -193,6 +205,24 @@ export function SavedLinksPage() {
     e.preventDefault();
     setUrlInput(text.trim());
     saveUrl(text);
+  };
+
+  const handleClipboardPasteClick = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        toast.info('Bộ nhớ tạm đang trống.');
+        return;
+      }
+      setUrlInput(text);
+      if (parseSocialLink(text)) {
+        saveUrl(text);
+      } else {
+        toast.info('Đã dán vào ô nhập — kiểm tra link rồi bấm Lưu.');
+      }
+    } catch {
+      toast.info('Không đọc được bộ nhớ tạm — nhấn giữ ô nhập hoặc Ctrl+V để dán.');
+    }
   };
 
   const createCategory = (rawName: string, closePopover = false) => {
@@ -249,15 +279,34 @@ export function SavedLinksPage() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-1.5 border-b border-border pb-5">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-          Đã lưu
-        </h1>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary font-mono tabular-nums">
-          <span className="font-medium text-ink">{links.length} mục</span>
-          <span className="text-ink-muted">·</span>
-          <span>{favoriteCount} yêu thích</span>
-        </p>
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
+        <div className="min-w-0 space-y-1.5">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+            Đã lưu
+          </h1>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary font-mono tabular-nums">
+            <span className="font-medium text-ink">{links.length} mục</span>
+            {unreadCount > 0 && (
+              <>
+                <span className="text-ink-muted">·</span>
+                <span className="text-accent font-medium">{unreadCount} chưa xem</span>
+              </>
+            )}
+            <span className="text-ink-muted">·</span>
+            <span>{favoriteCount} yêu thích</span>
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setGuideOpen(true)}
+          className="min-h-10 sm:min-h-9 self-start sm:self-auto shrink-0 bg-surface"
+        >
+          <HelpCircle className="size-4 text-ink-muted" aria-hidden="true" />
+          <span>Lưu nhanh</span>
+        </Button>
       </section>
 
       <form onSubmit={handleSubmit} className="space-y-1.5">
@@ -279,8 +328,17 @@ export function SavedLinksPage() {
               placeholder="Dán link YouTube, Facebook hoặc TikTok…"
               onChange={(e) => setUrlInput(e.target.value)}
               onPaste={handlePaste}
-              className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
+              className="h-11 pl-9 pr-20 text-base sm:h-10 sm:text-sm"
             />
+            <button
+              type="button"
+              onClick={() => void handleClipboardPasteClick()}
+              aria-label="Dán link từ bộ nhớ tạm"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-9 sm:min-h-7 items-center gap-1 rounded-md border border-border bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary hover:border-accent hover:text-ink cursor-pointer transition-colors"
+            >
+              <ClipboardPaste className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Dán</span>
+            </button>
           </div>
           <Button
             type="submit"
@@ -304,18 +362,12 @@ export function SavedLinksPage() {
       </form>
 
       {isError && (
-        <div
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-status-danger/40 bg-status-danger-soft px-4 py-3 text-sm text-status-danger-fg"
-          role="alert"
-        >
-          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-          <span className="flex-1">
-            {error instanceof Error ? error.message : 'Không tải được danh sách đã lưu.'}
-          </span>
-          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-            Thử lại
-          </Button>
-        </div>
+        <ErrorState
+          compact
+          title={error instanceof Error ? error.message : 'Không tải được danh sách đã lưu.'}
+          description=""
+          onRetry={() => void refetch()}
+        />
       )}
 
       {!isEmpty && !isError && (
@@ -333,6 +385,30 @@ export function SavedLinksPage() {
                   {f.label}
                 </button>
               ))}
+              <button
+                type="button"
+                aria-pressed={unreadOnly}
+                onClick={() => setUnreadOnly((v) => !v)}
+                className={cn(
+                  CHIP,
+                  'inline-flex items-center gap-1.5',
+                  unreadOnly ? CHIP_ON : CHIP_OFF
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-2 rounded-full',
+                    unreadOnly ? 'bg-accent' : 'bg-accent/70'
+                  )}
+                />
+                <span>Chưa xem</span>
+                {unreadCount > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums opacity-75">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 aria-pressed={favoriteOnly}
@@ -460,7 +536,7 @@ export function SavedLinksPage() {
                           type="button"
                           disabled={createList.isPending}
                           onClick={() => createCategory(name, true)}
-                          className="inline-flex min-h-8 cursor-pointer items-center gap-0.5 rounded-md border border-dashed border-border bg-surface px-2 text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink disabled:opacity-50"
+                          className="inline-flex min-h-9 sm:min-h-8 cursor-pointer items-center gap-0.5 rounded-md border border-dashed border-border bg-surface px-2 text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-ink disabled:opacity-50"
                         >
                           <Plus className="size-3" aria-hidden="true" />
                           {name}
@@ -485,7 +561,7 @@ export function SavedLinksPage() {
                     render={
                       <button
                         type="button"
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-ink-muted hover:bg-surface-2 hover:text-ink sm:min-h-8"
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-ink-muted hover:bg-surface-2 hover:text-ink sm:min-h-8"
                       >
                         <Pencil className="size-3.5" aria-hidden="true" />
                         Đổi tên
@@ -521,7 +597,7 @@ export function SavedLinksPage() {
                 <button
                   type="button"
                   onClick={() => setPendingDeleteList(activeList)}
-                  className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
                 >
                   <Trash2 className="size-3.5" aria-hidden="true" />
                   Xoá thể loại
@@ -560,7 +636,7 @@ export function SavedLinksPage() {
       {!isLoading && !isEmpty && filtered.length === 0 && (
         <div className="space-y-3 rounded-xl border border-dashed border-border px-4 py-10 text-center">
           <p className="text-sm text-ink-secondary">Không có mục nào khớp bộ lọc.</p>
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="outline" onClick={clearFilters} className="min-h-10 sm:min-h-8">
             <X aria-hidden="true" />
             Bỏ lọc
           </Button>
@@ -576,6 +652,7 @@ export function SavedLinksPage() {
                 lists={lists}
                 highlighted={highlightId === link.id}
                 creatingCategory={createList.isPending}
+                onOpened={markOpened}
                 onSelectCategory={(id) => setListFilter((cur) => (cur === id ? null : id))}
                 onToggleCategory={toggleCategoryOnLink}
                 onCreateAndAttachCategory={createAndAttachCategory}
@@ -588,16 +665,28 @@ export function SavedLinksPage() {
         </ul>
       )}
 
-      {!isLoading && (
-        <details className="group rounded-xl border border-border bg-surface-2/50 px-4 py-3">
-          <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between text-sm font-medium text-ink">
-            Cách lưu nhanh hơn
-            <span className="text-xs text-ink-muted group-open:hidden">Xem</span>
-            <span className="hidden text-xs text-ink-muted group-open:inline">Ẩn</span>
-          </summary>
-          <BookmarkletCard className="mt-3" />
-        </details>
-      )}
+      {/* Quick Save Guide Dialog (replaces bottom strip) */}
+      <Dialog open={guideOpen} onOpenChange={setGuideOpen}>
+        <DialogContent className="bg-surface border border-border sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl text-ink">Cách lưu nhanh hơn</DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              Lưu bài chỉ với 1 chạm khi đang lướt trên máy tính hoặc điện thoại.
+            </DialogDescription>
+          </DialogHeader>
+          <BookmarkletCard />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setGuideOpen(false)}
+              className="min-h-10 sm:min-h-9"
+            >
+              Đóng
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <SavedLinkEditDialog
         link={editingLink}

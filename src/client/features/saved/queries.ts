@@ -218,3 +218,19 @@ export function useDeleteSavedLinkList() {
 export function markSavedLinkOpened(id: string): void {
   api.markSavedLinkOpened(id).catch(() => undefined);
 }
+
+export function useMarkSavedLinkOpened() {
+  const queryClient = useQueryClient();
+  return (id: string) => {
+    const nowIso = new Date().toISOString();
+    queryClient.setQueryData<SavedLinksData>(SAVED_LINK_KEYS.all, (old) =>
+      old
+        ? {
+            ...old,
+            links: old.links.map((l) => (l.id === id ? { ...l, lastOpenedAt: nowIso } : l))
+          }
+        : old
+    );
+    api.markSavedLinkOpened(id).catch(() => undefined);
+  };
+}

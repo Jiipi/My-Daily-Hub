@@ -1,6 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import NumberFlow from '@number-flow/react';
-import { ArrowDownRight, ChevronDown, PiggyBank, Save, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ChevronDown,
+  PiggyBank,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  Trash2,
+  X
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,10 +24,11 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
+import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { usePutTrackerDoc } from '@/features/tracker/queries';
+import { addDaysVn } from '../../../shared/date-vn';
 import {
   computeFundsState,
   formatMoneyShort,
@@ -26,6 +37,7 @@ import {
   type TrackerState
 } from '../../../shared/roadmap/logic';
 import type {
+  TrackerDayDoc,
   TrackerFundId,
   TrackerFundWithdrawal,
   TrackerPrefsDoc
@@ -74,11 +86,30 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date));
 
+  // Recent 4-week average savings rate (VNĐ / week) to estimate weeks to target
+  const recentWeeklySavingsVnd = useMemo(() => {
+    const startWindow = addDaysVn(todayVn, -27);
+    let sum28 = 0;
+    for (const [k, doc] of Object.entries(state.days)) {
+      if (k >= startWindow && k <= todayVn) {
+        sum28 += Number(doc.money) || 0;
+      }
+    }
+    return sum28 > 0 ? Math.round(sum28 / 4) : 0;
+  }, [state.days, todayVn]);
+
   const hasAnyTarget = funds.some((f) => f.tg > 0);
   const [userToggledEditor, setUserToggledEditor] = useState(false);
   const [editorOpen, setEditorOpen] = useState(!hasAnyTarget);
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  // Deposit (+ Góp quỹ) dialog state
+  const [depositOpen, setDepositOpen] = useState(false);
+  const [depAmountRaw, setDepAmountRaw] = useState('');
+  const [depDate, setDepDate] = useState(todayVn);
+  const [depError, setDepError] = useState('');
+
+  // Withdraw dialog state
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [wdAmountRaw, setWdAmountRaw] = useState('');
   const [wdFundId, setWdFundId] = useState<'' | TrackerFundId>('');
@@ -122,6 +153,13 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
     }
   };
 
+  const openDepositDialog = () => {
+    setDepAmountRaw('');
+    setDepDate(todayVn);
+    setDepError('');
+    setDepositOpen(true);
+  };
+
   const openWithdrawDialog = () => {
     setWdAmountRaw('');
     setWdFundId('');
@@ -129,6 +167,49 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
     setWdNote('');
     setWdError('');
     setWithdrawOpen(true);
+  };
+
+  const handleRecordDeposit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isReady) {
+      toast.error('Dữ liệu Lộ trình chưa tải xong.');
+      return;
+    }
+    const amount = parseDirectVnd(depAmountRaw);
+    if (amount <= 0) {
+      setDepError('Nhập số tiền lớn hơn 0.');
+      return;
+    }
+    const chosenDate = isDayKey(depDate) ? depDate : todayVn;
+    const prevDoc: TrackerDayDoc = state.days[chosenDate] ? { ...state.days[chosenDate] } : {};
+    const prevMoney = Number(prevDoc.money) || 0;
+    const nextDoc: TrackerDayDoc = {
+      ...prevDoc,
+      money: Math.min(10_000_000_000, prevMoney + amount)
+    };
+
+    putTrackerDoc.mutate(
+      { id: `d-${chosenDate}`, data: nextDoc },
+      {
+        onSuccess: () => {
+          setDepositOpen(false);
+          toast.success(
+            `Đã góp ${formatMoneyShort(amount)} vào quỹ (${formatVnShortDate(chosenDate)})`,
+            {
+              duration: 6000,
+              action: {
+                label: 'Hoàn tác',
+                onClick: () =>
+                  putTrackerDoc.mutate(
+                    { id: `d-${chosenDate}`, data: { ...prevDoc, money: prevMoney } },
+                    { onSuccess: () => toast.success('Đã hoàn tác khoản góp quỹ') }
+                  )
+              }
+            }
+          );
+        }
+      }
+    );
   };
 
   const persistWithdrawals = (
@@ -242,6 +323,8 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
       {
         onSuccess: () => {
           setDraftDirty(false);
+          setUserToggledEditor(true);
+          setEditorOpen(false);
           toast.success('Đã lưu mục tiêu 3 quỹ');
         }
       }
@@ -254,11 +337,30 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
       : `Chưa đặt mục tiêu cho ${current.name}`
     : `Đủ cả 3 quỹ${leftover > 0 ? ` · dư ${formatMoneyShort(leftover)}` : ''}`;
 
+  const parsedDepPreview = parseDirectVnd(depAmountRaw);
   const parsedWdPreview = parseDirectVnd(wdAmountRaw);
+  const isWithdrawOverdraw = parsedWdPreview > total;
+
+  // Precompute cumulative shortfall per fund for ETA estimation
+  const fundRows = useMemo(() => {
+    let cumRemaining = 0;
+    return funds.map((f, idx) => {
+      const achieved = f.got + f.spent;
+      const need = f.tg > 0 ? Math.max(0, f.tg - achieved) : 0;
+      cumRemaining += need;
+      const estWeeks =
+        need > 0 && recentWeeklySavingsVnd > 0
+          ? Math.max(1, Math.ceil(cumRemaining / recentWeeklySavingsVnd))
+          : null;
+      return { f, priorityNum: idx + 1, achieved, need, estWeeks };
+    });
+  }, [funds, recentWeeklySavingsVnd]);
+
+  const existingDepDayMoney = isDayKey(depDate) ? Number(state.days[depDate]?.money) || 0 : 0;
 
   return (
     <Card className="min-w-0">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-1 min-w-0">
           <CardTitle>
             <h2
@@ -272,7 +374,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
           <CardDescription className="text-ink-secondary">{summarySentence}</CardDescription>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="rounded-[var(--radius-md)] border border-border bg-bg px-3.5 py-2">
             <div className="text-[11px] font-mono text-ink-muted">Còn trong quỹ</div>
             <NumberFlow
@@ -287,25 +389,177 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
               </div>
             )}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={openWithdrawDialog}
-            disabled={!isReady}
-            className="min-h-11 sm:min-h-10 bg-surface"
-          >
-            <ArrowDownRight className="size-4 text-status-warning-fg" aria-hidden="true" />
-            <span>Rút / Đã chi</span>
-          </Button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              onClick={openDepositDialog}
+              disabled={!isReady}
+              className="min-h-10 sm:min-h-9"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Góp quỹ</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={openWithdrawDialog}
+              disabled={!isReady}
+              className="min-h-10 sm:min-h-9 bg-surface"
+            >
+              <ArrowDownRight className="size-4 text-status-warning-fg" aria-hidden="true" />
+              <span>Rút / Đã chi</span>
+            </Button>
+            <Button
+              type="button"
+              variant={editorOpen ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={handleToggleEditor}
+              aria-expanded={editorOpen}
+              aria-controls="funds-targets-editor"
+              className="min-h-10 sm:min-h-9 bg-surface"
+            >
+              <SlidersHorizontal className="size-3.5 text-ink-muted" aria-hidden="true" />
+              <span>Chỉnh mục tiêu</span>
+            </Button>
+          </div>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-4">
+        {/* Targets editor (collapsed by default unless all 3 targets are 0) */}
+        {editorOpen && (
+          <form
+            id="funds-targets-editor"
+            onSubmit={handleSavePrefs}
+            className="space-y-4 rounded-[var(--radius-md)] border border-accent/35 bg-bg p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-ink">Mục tiêu &amp; số dư ban đầu</p>
+                <p className="text-xs text-ink-muted">Đơn vị: triệu đồng. Tiền dồn lần lượt từ #1 → #3.</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={handleToggleEditor}
+                aria-label="Đóng khung chỉnh mục tiêu"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="fund-tg-sg" className="text-ink text-xs">
+                  #1 Quỹ xuống Sài Gòn (triệu)
+                </Label>
+                <Input
+                  id="fund-tg-sg"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.5"
+                  value={draftSg}
+                  onChange={(e) => {
+                    setDraftDirty(true);
+                    setDraftSg(e.target.value);
+                  }}
+                  placeholder="15"
+                  className="bg-surface font-mono tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="fund-tg-pc" className="text-ink text-xs">
+                  #2 PC mới (triệu)
+                </Label>
+                <Input
+                  id="fund-tg-pc"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.5"
+                  value={draftPc}
+                  onChange={(e) => {
+                    setDraftDirty(true);
+                    setDraftPc(e.target.value);
+                  }}
+                  placeholder="25"
+                  className="bg-surface font-mono tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="fund-tg-moto" className="text-ink text-xs">
+                  #3 Xe côn (triệu)
+                </Label>
+                <Input
+                  id="fund-tg-moto"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.5"
+                  value={draftMoto}
+                  onChange={(e) => {
+                    setDraftDirty(true);
+                    setDraftMoto(e.target.value);
+                  }}
+                  placeholder="45"
+                  className="bg-surface font-mono tabular-nums"
+                />
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="fund-start" className="text-ink text-xs">
+                  Số dư ban đầu (triệu)
+                </Label>
+                <Input
+                  id="fund-start"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.1"
+                  value={draftStart}
+                  onChange={(e) => {
+                    setDraftDirty(true);
+                    setDraftStart(e.target.value);
+                  }}
+                  placeholder="3.5"
+                  className="bg-surface font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleToggleEditor}
+                disabled={putTrackerDoc.isPending}
+              >
+                Đóng
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={putTrackerDoc.isPending}
+                className="min-h-10 sm:min-h-9"
+              >
+                <Save className="size-4" aria-hidden="true" />
+                <span>{putTrackerDoc.isPending ? 'Đang lưu…' : 'Lưu mục tiêu'}</span>
+              </Button>
+            </div>
+          </form>
+        )}
+
         <div className="space-y-3">
-          {funds.map((f) => {
+          {fundRows.map(({ f, priorityNum, achieved, estWeeks }) => {
             const isActive = Boolean(current && current.id === f.id);
-            const achieved = f.got + f.spent;
             const isDone = f.tg > 0 && achieved >= f.tg;
             const pct = f.tg > 0 ? Math.min(100, (achieved / f.tg) * 100) : 0;
 
@@ -317,30 +571,44 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                   isActive ? 'border-accent/50 bg-accent-soft/35' : 'border-border bg-bg/60'
                 )}
               >
-                <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="font-semibold text-sm text-ink">{f.name}</span>
-                    {isDone ? (
-                      <Badge className="bg-status-success-soft text-status-success-fg border-transparent">
-                        {f.spent > 0 && f.got === 0 ? 'Đã chi đủ' : 'Đã đủ'}
-                      </Badge>
-                    ) : isActive && f.tg > 0 ? (
-                      <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
-                        Đang dồn
-                      </Badge>
-                    ) : null}
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-ink-muted">
+                        #{priorityNum}
+                      </span>
+                      <span className="font-semibold text-sm text-ink">{f.name}</span>
+                      {isDone ? (
+                        <Badge className="bg-status-success-soft text-status-success-fg border-transparent">
+                          {f.spent > 0 && f.got === 0 ? 'Đã chi đủ' : 'Đã đủ'}
+                        </Badge>
+                      ) : isActive && f.tg > 0 ? (
+                        <Badge className="bg-accent-soft text-accent-soft-fg border-transparent">
+                          Đang dồn
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {f.note && <p className="text-xs text-ink-muted">{f.note}</p>}
                   </div>
-                  <span className="font-mono text-xs tabular-nums font-medium text-ink shrink-0">
-                    {f.tg > 0
-                      ? f.spent > 0
-                        ? f.got > 0
-                          ? `Còn ${formatMoneyShort(f.got)} · Chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
-                          : `Chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
-                        : `${formatMoneyShort(f.got)} / ${formatMoneyShort(f.tg)}`
-                      : f.spent > 0
-                        ? `Chi ${formatMoneyShort(f.spent)}`
-                        : 'Chưa đặt mục tiêu'}
-                  </span>
+
+                  <div className="sm:text-right shrink-0 space-y-0.5">
+                    <span className="font-mono text-xs tabular-nums font-medium text-ink block">
+                      {f.tg > 0
+                        ? f.spent > 0
+                          ? f.got > 0
+                            ? `Còn ${formatMoneyShort(f.got)} · Chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
+                            : `Chi ${formatMoneyShort(f.spent)} / ${formatMoneyShort(f.tg)}`
+                          : `${formatMoneyShort(f.got)} / ${formatMoneyShort(f.tg)}`
+                        : f.spent > 0
+                          ? `Chi ${formatMoneyShort(f.spent)}`
+                          : 'Chưa đặt mục tiêu'}
+                    </span>
+                    {estWeeks !== null && (
+                      <span className="font-mono text-[11px] tabular-nums text-ink-muted block">
+                        ~{estWeeks} tuần nữa đạt (TB {formatMoneyShort(recentWeeklySavingsVnd)}/tuần)
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div
@@ -429,131 +697,107 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
             )}
           </div>
         )}
-
-        <Separator />
-
-        <div className="space-y-3">
-          <button
-            type="button"
-            onClick={handleToggleEditor}
-            aria-expanded={editorOpen}
-            aria-controls="funds-targets-editor"
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm font-medium text-ink hover:bg-surface-2 transition-colors duration-120 cursor-pointer min-h-11 sm:min-h-10"
-          >
-            <span>Sửa mục tiêu &amp; số dư ban đầu</span>
-            <ChevronDown
-              className={cn(
-                'size-4 text-ink-muted transition-transform duration-180 shrink-0',
-                editorOpen && 'rotate-180'
-              )}
-              aria-hidden="true"
-            />
-          </button>
-
-          {editorOpen && (
-            <form
-              id="funds-targets-editor"
-              onSubmit={handleSavePrefs}
-              className="space-y-4 rounded-[var(--radius-md)] border border-border bg-bg p-4"
-            >
-              <p className="text-xs text-ink-muted">Đơn vị: triệu đồng.</p>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5 min-w-0">
-                  <Label htmlFor="fund-tg-sg" className="text-ink">
-                    Quỹ xuống Sài Gòn (triệu)
-                  </Label>
-                  <Input
-                    id="fund-tg-sg"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.5"
-                    value={draftSg}
-                    onChange={(e) => {
-                      setDraftDirty(true);
-                      setDraftSg(e.target.value);
-                    }}
-                    placeholder="15"
-                    className="bg-surface font-mono tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <Label htmlFor="fund-tg-pc" className="text-ink">
-                    PC mới (triệu)
-                  </Label>
-                  <Input
-                    id="fund-tg-pc"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.5"
-                    value={draftPc}
-                    onChange={(e) => {
-                      setDraftDirty(true);
-                      setDraftPc(e.target.value);
-                    }}
-                    placeholder="25"
-                    className="bg-surface font-mono tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <Label htmlFor="fund-tg-moto" className="text-ink">
-                    Xe côn (triệu)
-                  </Label>
-                  <Input
-                    id="fund-tg-moto"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.5"
-                    value={draftMoto}
-                    onChange={(e) => {
-                      setDraftDirty(true);
-                      setDraftMoto(e.target.value);
-                    }}
-                    placeholder="45"
-                    className="bg-surface font-mono tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <Label htmlFor="fund-start" className="text-ink">
-                    Số dư ban đầu (triệu)
-                  </Label>
-                  <Input
-                    id="fund-start"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.1"
-                    value={draftStart}
-                    onChange={(e) => {
-                      setDraftDirty(true);
-                      setDraftStart(e.target.value);
-                    }}
-                    placeholder="3.5"
-                    className="bg-surface font-mono tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end">
-                <Button
-                  type="submit"
-                  disabled={putTrackerDoc.isPending}
-                  className="min-h-10 sm:min-h-9"
-                >
-                  <Save className="size-4" aria-hidden="true" />
-                  <span>{putTrackerDoc.isPending ? 'Đang lưu…' : 'Lưu mục tiêu'}</span>
-                </Button>
-              </div>
-            </form>
-          )}
-        </div>
       </CardContent>
+
+      {/* Deposit (+ Góp quỹ) Dialog */}
+      <Dialog open={depositOpen} onOpenChange={setDepositOpen}>
+        <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg font-semibold text-ink">
+              Góp thêm vào quỹ tiết kiệm
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleRecordDeposit} noValidate className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="dep-amount" className="text-ink">
+                  Số tiền góp thêm (VNĐ)
+                </Label>
+                {parsedDepPreview > 0 && (
+                  <span className="font-mono text-xs font-semibold tabular-nums text-accent">
+                    + {parsedDepPreview.toLocaleString('vi-VN')} đ
+                  </span>
+                )}
+              </div>
+              <Input
+                id="dep-amount"
+                type="text"
+                inputMode="numeric"
+                value={depAmountRaw}
+                onChange={(e) => {
+                  setDepAmountRaw(e.target.value);
+                  if (depError) setDepError('');
+                }}
+                placeholder="500000"
+                autoFocus
+                aria-invalid={Boolean(depError)}
+                className="bg-bg border-border text-ink font-mono tabular-nums"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {(
+                  [
+                    [100_000, '100k'],
+                    [200_000, '200k'],
+                    [500_000, '500k'],
+                    [1_000_000, '1 triệu'],
+                    [2_000_000, '2 triệu']
+                  ] as const
+                ).map(([preset, lbl]) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setDepAmountRaw(String(preset));
+                      if (depError) setDepError('');
+                    }}
+                    className="rounded-md border border-border bg-bg px-2.5 h-8 text-xs font-mono text-ink-secondary hover:bg-surface-2 hover:text-ink cursor-pointer"
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              {depError && (
+                <p role="alert" className="text-xs font-medium text-status-danger-fg">
+                  {depError}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="dep-date" className="text-ink">
+                Ghi vào ngày
+              </Label>
+              <Input
+                id="dep-date"
+                type="date"
+                value={depDate}
+                onChange={(e) => setDepDate(e.target.value)}
+                className="bg-bg border-border text-ink font-mono tabular-nums h-10"
+              />
+              <p className="text-xs text-ink-muted font-mono tabular-nums">
+                {existingDepDayMoney > 0
+                  ? `Ngày này đã ghi ${formatMoneyShort(existingDepDayMoney)} → sau khi cộng sẽ là ${formatMoneyShort(existingDepDayMoney + parsedDepPreview)}.`
+                  : 'Cộng trực tiếp vào sổ tiết kiệm trong ngày để đồng bộ với trang Hôm nay.'}
+              </p>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDepositOpen(false)}
+                disabled={putTrackerDoc.isPending}
+              >
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={putTrackerDoc.isPending || parsedDepPreview <= 0}>
+                {putTrackerDoc.isPending ? 'Đang lưu…' : 'Cộng vào quỹ'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Withdraw / Spent Dialog */}
       <Dialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
@@ -617,6 +861,18 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                   {wdError}
                 </p>
               )}
+              {isWithdrawOverdraw && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-md border border-status-warning/40 bg-status-warning-soft/60 px-2.5 py-2 text-xs text-status-warning-fg"
+                >
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Khoản rút ({formatMoneyShort(parsedWdPreview)}) vượt số dư hiện có (
+                    {formatMoneyShort(total)}). Số dư hiển thị sẽ về 0 đ.
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -624,17 +880,16 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                 <Label htmlFor="wd-fund" className="text-ink">
                   Chi từ quỹ
                 </Label>
-                <select
+                <Select
                   id="wd-fund"
                   value={wdFundId}
                   onChange={(e) => setWdFundId(e.target.value as '' | TrackerFundId)}
-                  className="h-10 w-full rounded-md border border-border bg-bg px-2.5 text-sm text-ink outline-none focus-visible:border-accent cursor-pointer"
                 >
                   <option value="">Quỹ chung</option>
                   <option value="sg">Quỹ xuống Sài Gòn</option>
                   <option value="pc">PC mới</option>
                   <option value="moto">Xe côn</option>
-                </select>
+                </Select>
               </div>
 
               <div className="space-y-1.5">

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, KeyRound, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, ClipboardPaste, KeyRound, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
@@ -53,16 +53,45 @@ export function GenshinConnectDialog({
     setShowGuide(false);
   }, [open, editingAccount?.id]);
 
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText) {
+        toast.error('Trình duyệt không hỗ trợ đọc clipboard. Hãy dán thủ công (Ctrl+V).');
+        return;
+      }
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        toast.info('Clipboard đang trống.');
+        return;
+      }
+      setCookieRaw(text);
+      toast.success('Đã dán chuỗi Cookie từ clipboard.');
+    } catch {
+      toast.error('Trình duyệt chặn đọc clipboard. Hãy dán thủ công (Ctrl+V).');
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
+    const trimmedLabel = label.trim();
     const hasCookie =
       mode === 'raw'
         ? cookieRaw.trim().length > 0
-        : ltuidV2.trim().length > 0 || ltokenV2.trim().length > 0;
+        : ltuidV2.trim().length > 0 || ltokenV2.trim().length > 0 || ltmidV2.trim().length > 0;
 
     if (!editingAccount && !hasCookie) {
       toast.error('Dán chuỗi Cookie HoYoLAB hoặc điền ltuid_v2 & ltoken_v2.');
+      return;
+    }
+
+    const labelChanged = Boolean(
+      editingAccount && trimmedLabel.length > 0 && trimmedLabel !== editingAccount.label.trim()
+    );
+
+    // Chặn gửi PATCH rỗng khi đang sửa mà người dùng không đổi tên lẫn cookie
+    if (editingAccount && !labelChanged && !hasCookie) {
+      toast.info('Chưa có thay đổi nào để cập nhật.');
       return;
     }
 
@@ -82,7 +111,7 @@ export function GenshinConnectDialog({
         const res = await updateMutation.mutateAsync({
           id: editingAccount.id,
           patch: {
-            ...(label.trim() ? { label: label.trim() } : {}),
+            ...(labelChanged ? { label: trimmedLabel } : {}),
             ...cookiePayload
           }
         });
@@ -90,7 +119,7 @@ export function GenshinConnectDialog({
         onOpenChange(false);
       } else {
         const res = await connectMutation.mutateAsync({
-          ...(label.trim() ? { label: label.trim() } : {}),
+          ...(trimmedLabel ? { label: trimmedLabel } : {}),
           ...cookiePayload
         });
         onConnected?.(res.accounts);
@@ -129,13 +158,17 @@ export function GenshinConnectDialog({
               <span className="text-xs font-medium text-ink">
                 {editingAccount ? 'Cookie mới (bỏ trống nếu chỉ đổi tên)' : 'Cookie HoYoLAB'}
               </span>
-              <div className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5">
+              <div
+                className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5"
+                role="group"
+                aria-label="Chế độ nhập Cookie"
+              >
                 <button
                   type="button"
                   aria-pressed={mode === 'raw'}
                   onClick={() => setMode('raw')}
                   className={cn(
-                    'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    'min-h-10 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors',
                     mode === 'raw'
                       ? 'border border-border bg-surface text-ink'
                       : 'text-ink-muted hover:text-ink'
@@ -148,7 +181,7 @@ export function GenshinConnectDialog({
                   aria-pressed={mode === 'fields'}
                   onClick={() => setMode('fields')}
                   className={cn(
-                    'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    'min-h-10 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors',
                     mode === 'fields'
                       ? 'border border-border bg-surface text-ink'
                       : 'text-ink-muted hover:text-ink'
@@ -160,10 +193,22 @@ export function GenshinConnectDialog({
             </div>
 
             {mode === 'raw' ? (
-              <div className="space-y-1">
-                <Label htmlFor="genshin-cookie-raw" className="sr-only">
-                  Chuỗi Cookie HoYoLAB
-                </Label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="genshin-cookie-raw" className="text-[11px] text-ink-muted">
+                    Chuỗi Cookie HoYoLAB
+                  </Label>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => void handlePasteFromClipboard()}
+                    className="min-h-8 text-xs"
+                  >
+                    <ClipboardPaste className="size-3.5" aria-hidden="true" />
+                    <span>Dán từ clipboard</span>
+                  </Button>
+                </div>
                 <Textarea
                   id="genshin-cookie-raw"
                   rows={3}
@@ -221,7 +266,7 @@ export function GenshinConnectDialog({
               type="button"
               onClick={() => setShowGuide((prev) => !prev)}
               aria-expanded={showGuide}
-              className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 text-left font-medium text-ink"
+              className="flex min-h-10 sm:min-h-8 w-full cursor-pointer items-center justify-between gap-2 text-left font-medium text-ink"
             >
               <span className="inline-flex items-center gap-1.5">
                 <KeyRound className="size-3.5 text-accent" aria-hidden="true" />
@@ -241,7 +286,10 @@ export function GenshinConnectDialog({
                   (Battle Chronicle).
                 </li>
                 <li>
-                  Nhấn <kbd className="rounded border border-border bg-surface px-1 font-mono text-[11px]">F12</kbd>{' '}
+                  Nhấn{' '}
+                  <kbd className="rounded border border-border bg-surface px-1 font-mono text-[11px]">
+                    F12
+                  </kbd>{' '}
                   → Application → Cookies → <code className="font-mono text-[11px]">hoyolab.com</code>.
                 </li>
                 <li>
@@ -260,10 +308,11 @@ export function GenshinConnectDialog({
               variant="outline"
               disabled={busy}
               onClick={() => onOpenChange(false)}
+              className="min-h-10"
             >
               Huỷ
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy} className="min-h-10">
               {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
               {editingAccount ? 'Lưu & Đồng bộ' : 'Kết nối'}
             </Button>

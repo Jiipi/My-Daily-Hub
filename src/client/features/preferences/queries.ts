@@ -18,10 +18,11 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   wallpaperOpacity: 0.3
 };
 
-export function usePreferences() {
+export function usePreferences(options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: PREFERENCES_KEY,
-    queryFn: () => api.getPreferences()
+    queryFn: () => api.getPreferences(),
+    enabled: options?.enabled ?? true
   });
 
   return {

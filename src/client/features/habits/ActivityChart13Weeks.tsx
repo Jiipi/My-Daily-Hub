@@ -175,13 +175,14 @@ export function ActivityChart13Weeks({
           </div>
         </div>
 
-        <div className="w-full min-w-0">
-          <svg
-            viewBox={`0 0 ${totalWeeks * colWidth} ${topPad + chartHeight + 18}`}
-            className="w-full h-auto block"
-            role="img"
-            aria-label={`Biểu đồ hoạt động ${totalWeeks} tuần. Đang chọn tuần ${activePoint.week}: ${activePoint.planCounted} trên ${activePoint.planTotal} ngày lộ trình${totalHabitTarget > 0 ? ` và ${activePoint.habitChecks} lượt thói quen cá nhân` : ''}.`}
-          >
+        <div className="w-full min-w-0 overflow-x-auto pb-1">
+          <div style={{ minWidth: `${totalWeeks * 36}px` }} className="sm:!min-w-0">
+            <svg
+              viewBox={`0 0 ${totalWeeks * colWidth} ${topPad + chartHeight + 18}`}
+              className="w-full h-auto block"
+              role="img"
+              aria-label={`Biểu đồ hoạt động ${totalWeeks} tuần. Đang chọn tuần ${activePoint.week}: ${activePoint.planCounted} trên ${activePoint.planTotal} ngày lộ trình${totalHabitTarget > 0 ? ` và ${activePoint.habitChecks} lượt thói quen cá nhân` : ''}.`}
+            >
             <line
               x1={8}
               x2={totalWeeks * colWidth - 8}
@@ -281,33 +282,35 @@ export function ActivityChart13Weeks({
             })}
           </svg>
 
-          <div
-            role="group"
-            aria-label="Chọn tuần trên biểu đồ 13 tuần"
-            className="grid grid-cols-[repeat(13,minmax(0,1fr))] gap-0.5 sm:gap-1 mt-1"
-          >
-            {weeks.map((pt) => {
-              const isSelected = pt.week === selectedWeek;
-              return (
-                <button
-                  key={pt.week}
-                  type="button"
-                  onClick={() => onSelectWeek(pt.week)}
-                  aria-pressed={isSelected}
-                  aria-label={`Chọn tuần ${pt.week}: ${pt.planCounted} trên ${pt.planTotal} ngày`}
-                  className={cn(
-                    'flex items-center justify-center rounded-md px-0 py-1.5 min-w-0 font-mono text-[11px] tabular-nums transition-colors duration-120 cursor-pointer min-h-9 sm:min-h-8',
-                    isSelected
-                      ? 'bg-accent text-accent-fg font-semibold'
-                      : pt.isCurrent
-                        ? 'bg-accent-soft text-accent-soft-fg font-medium hover:bg-accent-soft/80'
-                        : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
-                  )}
-                >
-                  {pt.week}
-                </button>
-              );
-            })}
+            <div
+              role="group"
+              aria-label={`Chọn tuần trên biểu đồ ${totalWeeks} tuần`}
+              style={{ gridTemplateColumns: `repeat(${totalWeeks}, minmax(0, 1fr))` }}
+              className="grid gap-1 mt-1"
+            >
+              {weeks.map((pt) => {
+                const isSelected = pt.week === selectedWeek;
+                return (
+                  <button
+                    key={pt.week}
+                    type="button"
+                    onClick={() => onSelectWeek(pt.week)}
+                    aria-pressed={isSelected}
+                    aria-label={`Chọn tuần ${pt.week}: ${pt.planCounted} trên ${pt.planTotal} ngày`}
+                    className={cn(
+                      'flex items-center justify-center rounded-md px-0 py-1.5 min-w-8 sm:min-w-0 font-mono text-[11px] tabular-nums transition-colors duration-120 cursor-pointer min-h-9 sm:min-h-8',
+                      isSelected
+                        ? 'bg-accent text-accent-fg font-semibold'
+                        : pt.isCurrent
+                          ? 'bg-accent-soft text-accent-soft-fg font-medium hover:bg-accent-soft/80'
+                          : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
+                    )}
+                  >
+                    {pt.week}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </CardContent>

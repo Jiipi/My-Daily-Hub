@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -68,6 +68,10 @@ export function MovieCard({
   const [statusOpen, setStatusOpen] = useState(false);
   const [imageBroken, setImageBroken] = useState(false);
 
+  useEffect(() => {
+    setImageBroken(false);
+  }, [movie.posterUrl]);
+
   const regionMeta = MOVIE_REGION_META[movie.region] ?? MOVIE_REGION_META.khac;
   const showPoster = Boolean(movie.posterUrl) && !imageBroken;
   const showOriginalTitle =
@@ -83,12 +87,12 @@ export function MovieCard({
     <article
       id={`movie-${movie.id}`}
       className={cn(
-        'group flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors duration-180 hover:border-border-strong',
+        'flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors duration-180 hover:border-border-strong',
         highlighted && 'ring-2 ring-accent ring-offset-2 ring-offset-bg'
       )}
     >
-      {/* Khung Poster 2:3 */}
-      <div className="relative aspect-[2/3] w-full overflow-hidden bg-surface-2">
+      {/* Khung Poster 2:3 — hover zoom scoped strictly to group/poster */}
+      <div className="group/poster relative aspect-[2/3] w-full overflow-hidden bg-surface-2">
         {showPoster ? (
           <img
             src={movie.posterUrl ?? undefined}
@@ -97,7 +101,7 @@ export function MovieCard({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImageBroken(true)}
-            className="size-full object-cover transition-transform duration-180 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+            className="size-full object-cover transition-transform duration-180 group-hover/poster:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover/poster:scale-100"
           />
         ) : (
           <button
@@ -120,8 +124,25 @@ export function MovieCard({
           </button>
         )}
 
+        {/* Nút Yêu thích góc trên phải poster — giải phóng chân thẻ cho mobile 2 cột */}
+        <button
+          type="button"
+          onClick={() => onToggleFavorite(movie)}
+          aria-pressed={movie.isFavorite}
+          aria-label={
+            movie.isFavorite ? `Bỏ yêu thích: ${movie.title}` : `Yêu thích: ${movie.title}`
+          }
+          title={movie.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+          className={cn(
+            'absolute top-2 right-2 z-10 flex size-9 sm:size-8 cursor-pointer items-center justify-center rounded-full border border-border/75 bg-surface/85 backdrop-blur-xs transition-colors hover:bg-surface',
+            movie.isFavorite ? 'text-status-warning' : 'text-ink-secondary hover:text-ink'
+          )}
+        >
+          <Star className={cn('size-4', movie.isFavorite && 'fill-current')} aria-hidden="true" />
+        </button>
+
         {/* Định dạng + Năm góc dưới trái */}
-        <span className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-tight text-ink-secondary">
+        <span className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-border bg-surface/92 px-1.5 py-0.5 text-[10px] font-medium leading-tight text-ink-secondary">
           {MOVIE_KIND_LABELS[movie.kind]}
           {movie.year ? ` · ${movie.year}` : ''}
         </span>
@@ -177,8 +198,8 @@ export function MovieCard({
         </div>
       </div>
 
-      {/* Trạng thái xem + Yêu thích + Tuỳ chọn */}
-      <div className="mt-2 flex items-center justify-between gap-1 border-t border-border/60 px-2.5 py-1 sm:px-3">
+      {/* Chân thẻ gọn: chỉ Trạng thái xem + Tuỳ chọn */}
+      <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/60 px-2.5 py-1.5 sm:px-3">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger
             render={
@@ -186,7 +207,7 @@ export function MovieCard({
                 type="button"
                 aria-label={`Đổi trạng thái xem cho ${movie.title} (hiện tại: ${MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]})`}
                 className={cn(
-                  'inline-flex min-h-9 max-w-[120px] cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors sm:min-h-8',
+                  'inline-flex min-h-10 sm:min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
                   WATCH_STATUS_TONE[movie.watchStatus]
                 )}
               >
@@ -197,7 +218,7 @@ export function MovieCard({
                 ) : (
                   <Bookmark className="size-3 shrink-0" aria-hidden="true" />
                 )}
-                <span className="truncate">{MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]}</span>
+                <span>{MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]}</span>
               </button>
             }
           />
@@ -228,59 +249,41 @@ export function MovieCard({
           </PopoverContent>
         </Popover>
 
-        <div className="-mr-1.5 flex items-center">
-          <button
-            type="button"
-            onClick={() => onToggleFavorite(movie)}
-            aria-pressed={movie.isFavorite}
-            aria-label={
-              movie.isFavorite ? `Bỏ yêu thích: ${movie.title}` : `Yêu thích: ${movie.title}`
-            }
-            title={movie.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
-            className={cn(
-              'flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md hover:bg-surface-2 sm:min-h-8 sm:min-w-8',
-              movie.isFavorite ? 'text-status-warning' : 'text-ink-muted hover:text-ink'
-            )}
-          >
-            <Star className={cn('size-4', movie.isFavorite && 'fill-current')} aria-hidden="true" />
-          </button>
-
-          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-            <PopoverTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={`Tuỳ chọn: ${movie.title}`}
-                  title="Tuỳ chọn"
-                  className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink sm:min-h-8 sm:min-w-8"
-                >
-                  <MoreHorizontal className="size-4" aria-hidden="true" />
-                </button>
-              }
-            />
-            <PopoverContent className="w-48 space-y-1 p-1.5" align="end">
-              <button type="button" className={MENU_ITEM} onClick={() => openEditor('details')}>
-                <Pencil className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-                <span>Sửa thông tin</span>
-              </button>
-              <button type="button" className={MENU_ITEM} onClick={() => openEditor('poster')}>
-                <ImagePlus className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-                <span>Đổi ảnh poster</span>
-              </button>
+        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+          <PopoverTrigger
+            render={
               <button
                 type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onDelete(movie);
-                }}
-                className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
+                aria-label={`Tuỳ chọn: ${movie.title}`}
+                title="Tuỳ chọn"
+                className="-mr-1 flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
               >
-                <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>Xoá khỏi tủ</span>
+                <MoreHorizontal className="size-4" aria-hidden="true" />
               </button>
-            </PopoverContent>
-          </Popover>
-        </div>
+            }
+          />
+          <PopoverContent className="w-48 space-y-1 p-1.5" align="end">
+            <button type="button" className={MENU_ITEM} onClick={() => openEditor('details')}>
+              <Pencil className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>Sửa thông tin</span>
+            </button>
+            <button type="button" className={MENU_ITEM} onClick={() => openEditor('poster')}>
+              <ImagePlus className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>Đổi ảnh poster</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onDelete(movie);
+              }}
+              className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
+            >
+              <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Xoá khỏi tủ</span>
+            </button>
+          </PopoverContent>
+        </Popover>
       </div>
     </article>
   );

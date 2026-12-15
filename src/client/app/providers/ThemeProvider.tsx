@@ -5,12 +5,17 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type AccentKey = 'cobalt' | 'emerald' | 'amber' | 'rose' | 'graphite';
 export type ReducedMotionPref = 'system' | 'always' | 'never';
 
-export const ACCENT_PRESETS: Array<{ key: AccentKey; label: string; swatch: string }> = [
-  { key: 'cobalt', label: 'Cobalt', swatch: 'oklch(0.52 0.17 262)' },
-  { key: 'emerald', label: 'Lục bảo', swatch: 'oklch(0.49 0.13 160)' },
-  { key: 'amber', label: 'Hổ phách', swatch: 'oklch(0.55 0.14 68)' },
-  { key: 'rose', label: 'Hồng', swatch: 'oklch(0.53 0.17 12)' },
-  { key: 'graphite', label: 'Than chì', swatch: 'oklch(0.32 0.012 260)' }
+export const ACCENT_PRESETS: Array<{
+  key: AccentKey;
+  label: string;
+  swatch: string;
+  swatchDark: string;
+}> = [
+  { key: 'cobalt', label: 'Cobalt', swatch: 'oklch(0.52 0.17 262)', swatchDark: 'oklch(0.72 0.13 262)' },
+  { key: 'emerald', label: 'Lục bảo', swatch: 'oklch(0.49 0.13 160)', swatchDark: 'oklch(0.72 0.12 160)' },
+  { key: 'amber', label: 'Hổ phách', swatch: 'oklch(0.55 0.14 68)', swatchDark: 'oklch(0.76 0.13 72)' },
+  { key: 'rose', label: 'Hồng', swatch: 'oklch(0.53 0.17 12)', swatchDark: 'oklch(0.73 0.14 12)' },
+  { key: 'graphite', label: 'Than chì', swatch: 'oklch(0.32 0.012 260)', swatchDark: 'oklch(0.84 0.008 85)' }
 ];
 
 interface ThemeContextValue {

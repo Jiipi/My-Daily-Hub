@@ -636,12 +636,15 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
       )
       .run();
 
-    // Tự động nâng cấp hình minh họa mẫu tủ đồ cũ (file-seed-*) sang bản flat-lay mới (file-v2-seed-*)
+    // Tự động nâng cấp hình minh họa mẫu tủ đồ cũ (file-seed-* / file-v2-seed-*) sang bản trong suốt mới nhất
     const legacySeedItems = await db
       .prepare(
         `SELECT id, image_file_id FROM wardrobe_items
-         WHERE id LIKE 'seed-%' AND image_file_id = 'file-' || id`
+         WHERE id LIKE 'seed-%'
+           AND image_file_id LIKE 'file-%seed-%'
+           AND image_file_id != ('file-' || ? || '-' || id)`
       )
+      .bind(STARTER_SVG_VERSION)
       .all<{ id: string; image_file_id: string }>();
 
     if (legacySeedItems.results.length > 0) {
@@ -666,6 +669,7 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
             .bind(`/api/media/${nextFileId}`, nextFileId, seed.id)
         ]);
       }
+      await db.prepare(`UPDATE daily_briefings SET status = 'stale'`).run();
     }
 
     schemaInitializedDbs.add(db);

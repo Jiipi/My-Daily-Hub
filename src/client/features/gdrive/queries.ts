@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import type { GDriveAccountView, GDriveOAuthConfigView } from '../../../shared/types';
@@ -46,6 +46,17 @@ export function useGDriveFolder(
   return useQuery({
     queryKey: GDRIVE_KEYS.folder(accountId ?? '', folderId, pageToken),
     queryFn: () => api.browseGDriveFolder(accountId!, folderId, pageToken),
+    enabled: Boolean(accountId),
+    staleTime: 60_000
+  });
+}
+
+export function useGDriveFolderPages(accountId: string | null, folderId: string) {
+  return useInfiniteQuery({
+    queryKey: ['gdrive-folder', 'pages', accountId ?? '', folderId] as const,
+    queryFn: ({ pageParam }) => api.browseGDriveFolder(accountId!, folderId, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextPageToken ?? undefined,
     enabled: Boolean(accountId),
     staleTime: 60_000
   });

@@ -8,6 +8,7 @@ import '@/styles/globals.css';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/app/providers/ThemeProvider';
 import { AuthProvider } from '@/app/providers/AuthProvider';
+import { FocusTimerProvider } from '@/app/providers/FocusTimerProvider';
 import { QueryProvider } from '@/app/providers/QueryProvider';
 import { NhipApp } from '@/app/NhipApp';
 
@@ -17,9 +18,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <ThemeProvider>
         <AuthProvider>
           <QueryProvider>
-            <TooltipProvider>
-              <NhipApp />
-            </TooltipProvider>
+            <FocusTimerProvider>
+              <TooltipProvider>
+                <NhipApp />
+              </TooltipProvider>
+            </FocusTimerProvider>
           </QueryProvider>
         </AuthProvider>
       </ThemeProvider>

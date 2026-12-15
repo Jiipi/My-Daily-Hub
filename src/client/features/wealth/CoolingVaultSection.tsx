@@ -1,10 +1,11 @@
-import React, { startTransition, useState } from 'react';
+import React, { startTransition, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   Clock,
   ExternalLink,
+  Info,
   Loader2,
   PiggyBank,
   Plus,
@@ -15,21 +16,16 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/cn';
 import { TRACKER_DOCS_KEY } from '@/features/tracker/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/state-blocks';
 import { Switch } from '@/components/ui/switch';
 import type {
   CoolingCategory,
@@ -49,6 +45,8 @@ import {
 interface CoolingVaultSectionProps {
   cooling: CoolingVaultSummary | null;
   isLoading: boolean;
+  formOpen?: boolean;
+  onFormOpenChange?: (open: boolean) => void;
   onSwitchToMaintenance?: (assetName: string) => void;
 }
 
@@ -59,8 +57,13 @@ const CATEGORY_LABELS: Record<CoolingCategory, string> = {
   game: 'Game'
 };
 
-const SELECT_CLS =
-  'h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-ink transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
+const QUICK_PRICE_CHIPS: Array<{ label: string; value: number }> = [
+  { label: '300k', value: 300_000 },
+  { label: '500k', value: 500_000 },
+  { label: '1tr', value: 1_000_000 },
+  { label: '2tr', value: 2_000_000 },
+  { label: '5tr', value: 5_000_000 }
+];
 
 function previewCoolingTierLabel(
   priceRaw: string,
@@ -78,15 +81,52 @@ function previewCoolingTierLabel(
   return 'Chờ 60 ngày';
 }
 
+function computeCoolingProgress(item: CoolingVaultItem): { pct: number; elapsedLabel: string } {
+  if (item.isPlannedNeed || item.coolingDays <= 0 || item.isExpiredNow || item.status === 'ready_to_decide') {
+    return {
+      pct: 100,
+      elapsedLabel: item.isPlannedNeed ? 'Có kế hoạch' : `Đã đủ ${item.coolingDays} ngày`
+    };
+  }
+  const createdMs = Date.parse(item.createdAt);
+  const unlockMs = Date.parse(item.unlockAt);
+  const totalMs =
+    Number.isFinite(createdMs) && Number.isFinite(unlockMs) && unlockMs > createdMs
+      ? unlockMs - createdMs
+      : item.coolingDays * 86_400_000;
+  const elapsedMs = Number.isFinite(createdMs) ? Math.max(0, Date.now() - createdMs) : 0;
+  const pct = Math.min(100, Math.max(4, Math.round((elapsedMs / Math.max(1, totalMs)) * 100)));
+  const elapsedDays = Math.min(item.coolingDays, Math.floor(elapsedMs / 86_400_000));
+  return {
+    pct,
+    elapsedLabel: `${elapsedDays}/${item.coolingDays} ngày`
+  };
+}
+
 export function CoolingVaultSection({
   cooling,
   isLoading,
+  formOpen: controlledOpen,
+  onFormOpenChange,
   onSwitchToMaintenance
 }: CoolingVaultSectionProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [formOpen, setFormOpen] = useState(false);
-  const [pendingDeleteItem, setPendingDeleteItem] = useState<CoolingVaultItem | null>(null);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const formOpen = controlledOpen ?? internalOpen;
+  const setFormOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(formOpen) : next;
+    if (onFormOpenChange) onFormOpenChange(resolved);
+    else setInternalOpen(resolved);
+  };
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
+
   const dnaQuery = useQuery({
     queryKey: ['profile-dna'],
     queryFn: () => api.getProfileDna(),
@@ -139,15 +179,11 @@ export function CoolingVaultSection({
     creditFundMutation.mutate(item);
   };
 
-  const handleDropSaveMoney = (item: CoolingVaultItem, autoCreditFund = false) => {
+  const handleDropSaveMoney = (item: CoolingVaultItem) => {
     resolveMutation.mutate(
       { id: item.id, action: 'drop_save_money', skipDefaultToast: true },
       {
         onSuccess: () => {
-          if (autoCreditFund) {
-            handleAddSavedToTodayFund(item);
-            return;
-          }
           toast.success(`Đã giữ ví +${formatVnd(item.priceVnd)}`, {
             duration: 7000,
             action: {
@@ -187,6 +223,15 @@ export function CoolingVaultSection({
         }
       }
     );
+  };
+
+  const handleTwoStepDelete = (itemId: string) => {
+    if (confirmDeleteId === itemId) {
+      setConfirmDeleteId(null);
+      deleteMutation.mutate(itemId);
+    } else {
+      setConfirmDeleteId(itemId);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -238,16 +283,18 @@ export function CoolingVaultSection({
             </h2>
           </CardTitle>
 
-          <Button
-            type="button"
-            size="sm"
-            variant={formOpen ? 'outline' : 'default'}
-            onClick={() => setFormOpen((o) => !o)}
-            className="min-h-9 shrink-0"
-          >
-            {formOpen ? <X className="size-4" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
-            <span>{formOpen ? 'Đóng' : 'Thêm món'}</span>
-          </Button>
+          {formOpen && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setFormOpen(false)}
+              className="min-h-10 sm:min-h-8 shrink-0"
+            >
+              <X className="size-4" aria-hidden="true" />
+              <span>Đóng</span>
+            </Button>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-4">
@@ -272,17 +319,16 @@ export function CoolingVaultSection({
 
                 <div className="sm:col-span-3 space-y-1.5 min-w-0">
                   <Label htmlFor="cooling-category">Nhóm</Label>
-                  <select
+                  <Select
                     id="cooling-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as CoolingCategory)}
-                    className={SELECT_CLS}
                   >
                     <option value="tech">Công nghệ</option>
                     <option value="clothing">Quần áo</option>
                     <option value="game">Game</option>
                     <option value="figure_hobby">Sở thích</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="sm:col-span-3 space-y-1.5 min-w-0">
@@ -303,6 +349,30 @@ export function CoolingVaultSection({
                 </div>
               </div>
 
+              {/* Quick VND amount chips */}
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Chọn nhanh mức giá">
+                <span className="text-[11px] text-ink-muted mr-0.5">Chọn nhanh:</span>
+                {QUICK_PRICE_CHIPS.map((chip) => {
+                  const active = numericPricePreview === chip.value;
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPriceStr(String(chip.value))}
+                      className={cn(
+                        'min-h-9 sm:min-h-7 px-2.5 rounded-md border text-xs font-mono tabular-nums font-medium cursor-pointer transition-colors',
+                        active
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                          : 'border-border bg-surface text-ink-secondary hover:border-border-strong hover:text-ink'
+                      )}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               {category === 'clothing' && title.trim().length >= 2 && (
                 <div className="rounded-[var(--radius-md)] border border-accent/25 bg-accent-soft/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-ink-secondary">Kiểm tra xem tủ đồ đã có món tương tự chưa?</span>
@@ -310,7 +380,7 @@ export function CoolingVaultSection({
                     type="button"
                     size="xs"
                     variant="outline"
-                    className="bg-surface"
+                    className="bg-surface min-h-9 sm:min-h-7"
                     onClick={() =>
                       startTransition(() =>
                         navigate(`/wardrobe?view=gaps&checkName=${encodeURIComponent(title.trim())}`)
@@ -351,7 +421,7 @@ export function CoolingVaultSection({
 
               <label
                 htmlFor="cooling-planned-need"
-                className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2.5 cursor-pointer min-h-10"
+                className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2.5 cursor-pointer min-h-11 sm:min-h-10"
               >
                 <span className="text-xs sm:text-sm text-ink-secondary">
                   Đã lên kế hoạch trước (không cần chờ)
@@ -393,62 +463,65 @@ export function CoolingVaultSection({
 
           {isLoading ? (
             <div className="space-y-3">
-              <Skeleton className="h-24 w-full rounded-lg" />
-              <Skeleton className="h-24 w-full rounded-lg" />
+              <Skeleton className="h-28 w-full rounded-lg" />
+              <Skeleton className="h-28 w-full rounded-lg" />
             </div>
           ) : items.length === 0 ? (
-            <div className="rounded-[var(--radius-lg)] border border-dashed border-border bg-surface-2/50 p-6 text-center space-y-2.5">
-              <p className="text-sm font-medium text-ink">Chưa có món nào đang chờ mua.</p>
-              {!formOpen && (
-                <Button type="button" size="sm" variant="outline" onClick={() => setFormOpen(true)}>
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span>Thêm món đầu tiên</span>
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              compact
+              icon={<ShieldAlert className="size-5" />}
+              title="Chưa có món nào đang chờ mua"
+              description="Đưa món định mua vào đây để đếm ngược làm nguội trước khi xuống tiền."
+              action={
+                !formOpen ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setFormOpen(true)}
+                    className="min-h-10 sm:min-h-8"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    <span>Thêm món đầu tiên</span>
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="space-y-4">
               {activeItems.length === 0 ? (
                 <p className="text-xs text-ink-muted">Không có món nào đang chờ.</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   {activeItems.map((item) => {
                     const safeUrl = sanitizeHttpUrl(item.sourceUrl);
-                    const isReady = item.status === 'ready_to_decide';
+                    const isReady = item.status === 'ready_to_decide' || item.isExpiredNow;
+                    const progress = computeCoolingProgress(item);
+                    const isConfirmingDelete = confirmDeleteId === item.id;
 
                     return (
                       <article
                         key={item.id}
-                        className={`rounded-[var(--radius-lg)] border p-3.5 space-y-2.5 min-w-0 ${
+                        className={cn(
+                          'rounded-[var(--radius-lg)] border p-3.5 space-y-3 min-w-0',
                           isReady
-                            ? 'border-status-warning/45 bg-status-warning-soft/35'
+                            ? 'border-status-warning/45 bg-status-warning-soft/30'
                             : 'border-border bg-bg'
-                        }`}
+                        )}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="text-sm font-semibold text-ink break-words">
                                 {item.title}
                               </h3>
-                              <span className="font-mono text-sm font-semibold tabular-nums text-ink">
-                                {formatVnd(item.priceVnd)}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
                               <Badge variant="outline" className="text-[11px]">
                                 {CATEGORY_LABELS[item.category]}
                               </Badge>
-                              {isReady ? (
+                              {isReady && (
                                 <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
                                   Hết hạn chờ
                                 </Badge>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-xs font-mono text-ink-muted">
-                                  <Clock className="size-3" aria-hidden="true" />
-                                  <span>{item.remainingLabel}</span>
-                                </span>
                               )}
                             </div>
 
@@ -457,75 +530,123 @@ export function CoolingVaultSection({
                             )}
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-mono text-base font-semibold tabular-nums text-ink shrink-0">
+                            {formatVnd(item.priceVnd)}
+                          </span>
+                        </div>
+
+                        {/* Horizontal cooling countdown progress bar */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                            <span className="inline-flex items-center gap-1 text-ink-secondary">
+                              <Clock className="size-3 shrink-0 text-ink-muted" aria-hidden="true" />
+                              <span>{item.remainingLabel}</span>
+                            </span>
+                            <span className="text-ink-muted">{progress.elapsedLabel}</span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-label={`Tiến độ làm nguội ${item.title}`}
+                            aria-valuenow={progress.pct}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            className="h-1.5 w-full rounded-full bg-surface-2 overflow-hidden"
+                          >
+                            <div
+                              style={{ width: `${progress.pct}%` }}
+                              className={cn(
+                                'h-full rounded-full transition-all duration-260',
+                                isReady ? 'bg-status-warning' : 'bg-accent'
+                              )}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Cross-check hint */}
+                        {item.crossCheckHint && (
+                          <div className="rounded-[var(--radius-md)] border border-border bg-surface-2/60 px-2.5 py-2 flex items-start gap-2 text-xs text-ink-secondary">
+                            <Info className="size-3.5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                            <span className="min-w-0 leading-relaxed">{item.crossCheckHint}</span>
+                          </div>
+                        )}
+
+                        {/* Aligned Card Footer */}
+                        <div className="pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={resolveMutation.isPending}
+                              onClick={() => handleDropSaveMoney(item)}
+                              className="bg-status-success-soft text-status-success-fg border border-status-success/40 hover:bg-status-success hover:text-accent-fg min-h-10 sm:min-h-8"
+                            >
+                              <Check className="size-3.5" aria-hidden="true" />
+                              <span>Bỏ mua (+giữ ví)</span>
+                            </Button>
+
+                            {(item.isExpiredNow || item.isPlannedNeed) && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={resolveMutation.isPending}
+                                onClick={() => handleMarkPurchased(item)}
+                                className="min-h-10 sm:min-h-8 bg-surface"
+                              >
+                                Đã mua
+                              </Button>
+                            )}
+
+                            {item.category === 'clothing' && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  startTransition(() =>
+                                    navigate(
+                                      `/wardrobe?view=gaps&checkName=${encodeURIComponent(item.title)}`
+                                    )
+                                  )
+                                }
+                                className="min-h-10 sm:min-h-8 bg-surface"
+                              >
+                                <Shirt className="size-3.5" aria-hidden="true" />
+                                <span>So Tủ đồ</span>
+                              </Button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 ml-auto">
                             {safeUrl && (
                               <a
                                 href={safeUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label={`Mở link ${item.title}`}
-                                className="size-9 sm:size-8 inline-flex items-center justify-center rounded-md text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors"
+                                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface px-2.5 text-xs font-medium text-ink-secondary hover:border-border-strong hover:text-ink transition-colors"
                               >
-                                <ExternalLink className="size-4" aria-hidden="true" />
+                                <ExternalLink className="size-3.5" aria-hidden="true" />
+                                <span>Mở link</span>
                               </a>
                             )}
                             <Button
                               type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Xoá ${item.title}`}
+                              variant={isConfirmingDelete ? 'destructive' : 'ghost'}
+                              size={isConfirmingDelete ? 'sm' : 'icon-sm'}
+                              aria-label={isConfirmingDelete ? `Xác nhận xoá ${item.title}` : `Xoá ${item.title}`}
                               disabled={deleteMutation.isPending}
-                              onClick={() => setPendingDeleteItem(item)}
-                              className="min-h-9 min-w-9 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft"
+                              onClick={() => handleTwoStepDelete(item.id)}
+                              className={cn(
+                                'min-h-10 sm:min-h-8',
+                                isConfirmingDelete
+                                  ? 'px-2.5 bg-status-danger-soft text-status-danger-fg border border-status-danger/40 hover:bg-status-danger hover:text-accent-fg'
+                                  : 'min-w-10 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
+                              )}
                             >
                               <Trash2 className="size-3.5" aria-hidden="true" />
+                              {isConfirmingDelete && <span>Xoá thật?</span>}
                             </Button>
                           </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={resolveMutation.isPending}
-                            onClick={() => handleDropSaveMoney(item)}
-                            className="bg-status-success text-accent-fg hover:bg-status-success/90 min-h-9"
-                          >
-                            <Check className="size-3.5" aria-hidden="true" />
-                            <span>Bỏ mua (+giữ ví)</span>
-                          </Button>
-
-                          {(item.isExpiredNow || item.isPlannedNeed) && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={resolveMutation.isPending}
-                              onClick={() => handleMarkPurchased(item)}
-                              className="min-h-9 bg-surface"
-                            >
-                              Đã mua
-                            </Button>
-                          )}
-
-                          {item.category === 'clothing' && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                startTransition(() =>
-                                  navigate(
-                                    `/wardrobe?view=gaps&checkName=${encodeURIComponent(item.title)}`
-                                  )
-                                )
-                              }
-                              className="min-h-9 bg-surface"
-                            >
-                              <Shirt className="size-3.5" aria-hidden="true" />
-                              <span>So Tủ đồ</span>
-                            </Button>
-                          )}
                         </div>
                       </article>
                     );
@@ -535,12 +656,13 @@ export function CoolingVaultSection({
 
               {resolvedItems.length > 0 && (
                 <details className="rounded-[var(--radius-lg)] border border-border bg-bg/50 overflow-hidden">
-                  <summary className="px-3.5 py-2.5 text-xs font-medium text-ink-secondary cursor-pointer select-none hover:bg-surface-2/60">
+                  <summary className="px-3.5 py-2.5 text-xs font-medium text-ink-secondary cursor-pointer select-none hover:bg-surface-2/60 min-h-10 flex items-center">
                     Đã xử lý ({resolvedItems.length})
                   </summary>
                   <div className="border-t border-border divide-y divide-border">
                     {resolvedItems.map((item) => {
                       const isSaved = item.status === 'dropped_saved';
+                      const isConfirming = confirmDeleteId === item.id;
                       return (
                         <div
                           key={item.id}
@@ -571,10 +693,11 @@ export function CoolingVaultSection({
                                 variant="outline"
                                 disabled={
                                   Boolean(item.creditedToFundAt) ||
-                                  (creditFundMutation.isPending && creditFundMutation.variables?.id === item.id)
+                                  (creditFundMutation.isPending &&
+                                    creditFundMutation.variables?.id === item.id)
                                 }
                                 onClick={() => handleAddSavedToTodayFund(item)}
-                                className="bg-surface text-ink min-h-8"
+                                className="bg-surface text-ink min-h-10 sm:min-h-8"
                               >
                                 <PiggyBank className="size-3 text-accent" aria-hidden="true" />
                                 <span>
@@ -586,14 +709,22 @@ export function CoolingVaultSection({
                             )}
                             <Button
                               type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`Xoá ${item.title}`}
+                              variant={isConfirming ? 'destructive' : 'ghost'}
+                              size={isConfirming ? 'xs' : 'icon-xs'}
+                              aria-label={
+                                isConfirming ? `Xác nhận xoá ${item.title}` : `Xoá ${item.title}`
+                              }
                               disabled={deleteMutation.isPending}
-                              onClick={() => deleteMutation.mutate(item.id)}
-                              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-danger-fg"
+                              onClick={() => handleTwoStepDelete(item.id)}
+                              className={cn(
+                                'min-h-10 sm:min-h-8',
+                                isConfirming
+                                  ? 'px-2 bg-status-danger-soft text-status-danger-fg border border-status-danger/40'
+                                  : 'min-w-10 sm:min-w-8 text-ink-muted hover:text-status-danger-fg'
+                              )}
                             >
                               <Trash2 className="size-3.5" aria-hidden="true" />
+                              {isConfirming && <span>Xoá thật?</span>}
                             </Button>
                           </div>
                         </div>
@@ -606,55 +737,6 @@ export function CoolingVaultSection({
           )}
         </CardContent>
       </Card>
-
-      <Dialog
-        open={pendingDeleteItem !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDeleteItem(null);
-        }}
-      >
-        <DialogContent className="bg-surface border border-border sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="font-display text-lg text-ink">
-              Xoá &ldquo;{pendingDeleteItem?.title}&rdquo;?
-            </DialogTitle>
-            <DialogDescription className="text-ink-secondary">
-              Chọn &ldquo;Bỏ mua &amp; cộng quỹ&rdquo; nếu bạn quyết định không mua món này nữa.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button type="button" variant="outline" onClick={() => setPendingDeleteItem(null)}>
-              Huỷ
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (!pendingDeleteItem) return;
-                const id = pendingDeleteItem.id;
-                setPendingDeleteItem(null);
-                deleteMutation.mutate(id);
-              }}
-            >
-              Xoá hẳn
-            </Button>
-            <Button
-              type="button"
-              disabled={resolveMutation.isPending}
-              onClick={() => {
-                if (!pendingDeleteItem) return;
-                const target = pendingDeleteItem;
-                setPendingDeleteItem(null);
-                handleDropSaveMoney(target, true);
-              }}
-              className="bg-status-success text-accent-fg hover:bg-status-success/90"
-            >
-              Bỏ mua &amp; cộng quỹ
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import {
-  AlertCircle,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
   FileArchive,
@@ -17,12 +17,16 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Settings2,
   ShieldCheck,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/cn';
+import { normalizeVietnameseSearch } from '@/lib/platform';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -36,12 +40,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
+import { StatTile } from '@/components/ui/stat-tile';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDriveBytes } from '../../../shared/genshin-drive-helpers';
 import type { GDriveAccountView, GDriveFileItem } from '../../../shared/types';
 import {
   useDeleteGDriveAccount,
-  useGDriveFolder,
+  useGDriveFolderPages,
   useGDriveHeavyFiles,
   useGDriveOverview,
   useSaveGDriveOAuthConfig,
@@ -52,6 +58,7 @@ import {
 } from './queries';
 
 type ExplorerTab = 'folders' | 'heavy' | 'trash';
+type MimeFilter = 'all' | 'video' | 'image' | 'archive' | 'doc';
 
 interface BreadcrumbNode {
   id: string;
@@ -59,20 +66,47 @@ interface BreadcrumbNode {
 }
 
 const CHIP =
-  'inline-flex min-h-9 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors';
+  'inline-flex min-h-10 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors duration-120';
 const CHIP_ON = 'border-accent bg-accent-soft text-accent-soft-fg';
-const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
+const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink hover:border-border-strong';
+
+const MIME_FILTER_OPTIONS: Array<{ id: MimeFilter; label: string }> = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'video', label: 'Video' },
+  { id: 'image', label: 'Ảnh' },
+  { id: 'archive', label: 'File nén' },
+  { id: 'doc', label: 'Tài liệu' }
+];
+
+function classifyMime(item: GDriveFileItem): Exclude<MimeFilter, 'all'> | 'folder' {
+  if (item.isFolder) return 'folder';
+  const m = item.mimeType.toLowerCase();
+  const n = item.name.toLowerCase();
+  if (m.startsWith('video/') || /\.(mp4|mkv|mov|avi|webm|flv)$/.test(n)) return 'video';
+  if (m.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg|heic|raw)$/.test(n)) return 'image';
+  if (
+    m.includes('zip') ||
+    m.includes('rar') ||
+    m.includes('7z') ||
+    m.includes('tar') ||
+    m.includes('gzip') ||
+    m.includes('compressed') ||
+    /\.(zip|rar|7z|tar|gz)$/.test(n)
+  ) {
+    return 'archive';
+  }
+  return 'doc';
+}
 
 function renderFileIcon(item: GDriveFileItem) {
-  if (item.isFolder) return <Folder className="size-4 shrink-0 text-accent" aria-hidden="true" />;
-  const m = item.mimeType.toLowerCase();
-  if (m.startsWith('video/'))
+  const kind = classifyMime(item);
+  if (kind === 'folder') return <Folder className="size-4 shrink-0 text-accent" aria-hidden="true" />;
+  if (kind === 'video')
     return <Film className="size-4 shrink-0 text-ev-terracotta-fg" aria-hidden="true" />;
-  if (m.startsWith('image/'))
+  if (kind === 'image')
     return <ImageIcon className="size-4 shrink-0 text-ev-cobalt-fg" aria-hidden="true" />;
-  if (m.includes('zip') || m.includes('rar') || m.includes('7z') || m.includes('tar')) {
+  if (kind === 'archive')
     return <FileArchive className="size-4 shrink-0 text-ev-amber-fg" aria-hidden="true" />;
-  }
   return <FileText className="size-4 shrink-0 text-ink-muted" aria-hidden="true" />;
 }
 
@@ -85,6 +119,40 @@ function formatShortDate(iso: string | null): string {
     month: '2-digit',
     year: 'numeric'
   }).format(d);
+}
+
+function formatSyncedRelative(iso: string | null): string {
+  if (!iso) return 'Chưa đồng bộ';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return 'Chưa đồng bộ';
+  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (diffMin < 1) return 'Vừa đồng bộ';
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const h = Math.floor(diffMin / 60);
+  if (h < 24) return `${h} giờ trước`;
+  return formatShortDate(iso);
+}
+
+function filterDriveItems(
+  items: GDriveFileItem[],
+  query: string,
+  mimeFilter: MimeFilter
+): GDriveFileItem[] {
+  const q = normalizeVietnameseSearch(query);
+  if (!q && mimeFilter === 'all') return items;
+  return items.filter((item) => {
+    if (mimeFilter !== 'all') {
+      if (item.isFolder) return false;
+      if (classifyMime(item) !== mimeFilter) return false;
+    }
+    if (q) {
+      const hay = normalizeVietnameseSearch(
+        `${item.name} ${item.accountLabel ?? ''} ${item.accountEmail ?? ''}`
+      );
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 }
 
 export function GoogleDrivePage() {
@@ -116,6 +184,10 @@ export function GoogleDrivePage() {
     { id: 'root', name: 'Drive của tôi' }
   ]);
   const [heavyScopeAccountId, setHeavyScopeAccountId] = useState<string>('all');
+
+  // Client-side file search & MIME filter
+  const [fileSearch, setFileSearch] = useState('');
+  const [mimeFilter, setMimeFilter] = useState<MimeFilter>('all');
 
   useEffect(() => {
     if (oauth?.clientId && !clientIdInput) {
@@ -161,7 +233,7 @@ export function GoogleDrivePage() {
     name: 'Drive của tôi'
   };
 
-  const folderQuery = useGDriveFolder(
+  const folderQuery = useGDriveFolderPages(
     explorerTab === 'folders' ? (activeBrowseAccount?.id ?? null) : null,
     currentFolder.id
   );
@@ -170,6 +242,34 @@ export function GoogleDrivePage() {
     heavyScopeAccountId,
     accounts.length > 0 && (explorerTab === 'heavy' || explorerTab === 'trash')
   );
+
+  const rawFolderItems = useMemo(() => {
+    const pages = folderQuery.data?.pages ?? [];
+    const seen = new Set<string>();
+    const merged: GDriveFileItem[] = [];
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+    }
+    return merged;
+  }, [folderQuery.data?.pages]);
+
+  const filteredFolderItems = useMemo(
+    () => filterDriveItems(rawFolderItems, fileSearch, mimeFilter),
+    [rawFolderItems, fileSearch, mimeFilter]
+  );
+
+  const rawHeavyItems = heavyQuery.data?.items ?? [];
+  const filteredHeavyItems = useMemo(
+    () => filterDriveItems(rawHeavyItems, fileSearch, mimeFilter),
+    [rawHeavyItems, fileSearch, mimeFilter]
+  );
+
+  const hasActiveFileFilter = fileSearch.trim().length > 0 || mimeFilter !== 'all';
 
   const totals = useMemo(() => {
     let usage = 0;
@@ -193,9 +293,20 @@ export function GoogleDrivePage() {
     return { usage, limit, drive, trash, free, hasUnlimited, pct };
   }, [accounts]);
 
-  const selectAccountForBrowse = (acc: GDriveAccountView) => {
-    setSelectedAccountId(acc.id);
-    setBreadcrumbs([{ id: 'root', name: 'Drive của tôi' }]);
+  const handleSelectAccountCard = (acc: GDriveAccountView) => {
+    if (explorerTab === 'folders') {
+      setSelectedAccountId(acc.id);
+      setBreadcrumbs([{ id: 'root', name: 'Drive của tôi' }]);
+      return;
+    }
+    setHeavyScopeAccountId((prev) => {
+      const next = prev === acc.id ? 'all' : acc.id;
+      if (next === acc.id) {
+        setSelectedAccountId(acc.id);
+        setBreadcrumbs([{ id: 'root', name: 'Drive của tôi' }]);
+      }
+      return next;
+    });
   };
 
   const handleSaveOAuthConfig = async (e: FormEvent) => {
@@ -226,56 +337,94 @@ export function GoogleDrivePage() {
     }
   };
 
+  const isConfiguredWithAccounts = Boolean(oauth?.configured) && accounts.length > 0;
+
   return (
     <div className="space-y-6">
       {/* Đầu trang */}
       <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-          Google Drive
-        </h1>
+        <div className="min-w-0 space-y-1">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+            Google Drive
+          </h1>
+          {accounts.length > 0 && (
+            <p className="text-xs sm:text-sm text-ink-secondary">
+              Quản lý dung lượng, thư mục và tệp nặng trên {accounts.length} tài khoản.
+            </p>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {oauth && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setConfigDialogOpen(true)}
-              className="min-h-10"
-            >
-              <Settings2 className="size-4" aria-hidden="true" />
-              <span>Cấu hình OAuth</span>
-            </Button>
-          )}
-          {accounts.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={syncAll.isPending}
-              onClick={() => syncAll.mutate()}
-              className="min-h-10"
-            >
-              {syncAll.isPending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="size-4" aria-hidden="true" />
+          {isConfiguredWithAccounts ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => setConfigDialogOpen(true)}
+                aria-label="Cấu hình OAuth"
+                title="Cấu hình OAuth"
+                className="min-h-10 min-w-10 text-ink-secondary"
+              >
+                <Settings2 className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={syncAll.isPending}
+                onClick={() => syncAll.mutate()}
+                className="min-h-10"
+              >
+                {syncAll.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                )}
+                <span>Đồng bộ tất cả</span>
+              </Button>
+              <Button
+                type="button"
+                disabled={startOAuth.isPending}
+                onClick={() => startOAuth.mutate()}
+                className="min-h-10"
+              >
+                {startOAuth.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Plus className="size-4" aria-hidden="true" />
+                )}
+                <span>Thêm tài khoản</span>
+              </Button>
+            </>
+          ) : (
+            <>
+              {oauth && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfigDialogOpen(true)}
+                  className="min-h-10"
+                >
+                  <Settings2 className="size-4" aria-hidden="true" />
+                  <span>Cấu hình OAuth</span>
+                </Button>
               )}
-              <span>Làm mới</span>
-            </Button>
-          )}
-          {oauth?.configured && (
-            <Button
-              type="button"
-              disabled={startOAuth.isPending}
-              onClick={() => startOAuth.mutate()}
-              className="min-h-10"
-            >
-              {startOAuth.isPending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Plus className="size-4" aria-hidden="true" />
+              {oauth?.configured && (
+                <Button
+                  type="button"
+                  disabled={startOAuth.isPending}
+                  onClick={() => startOAuth.mutate()}
+                  className="min-h-10"
+                >
+                  {startOAuth.isPending ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Plus className="size-4" aria-hidden="true" />
+                  )}
+                  <span>Thêm tài khoản</span>
+                </Button>
               )}
-              <span>Kết nối tài khoản</span>
-            </Button>
+            </>
           )}
         </div>
       </header>
@@ -283,83 +432,154 @@ export function GoogleDrivePage() {
       {/* Trạng thái tải / lỗi / trống */}
       {isLoading ? (
         <div className="space-y-4">
-          <Skeleton className="h-14 w-full rounded-xl" />
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-24 rounded-[var(--radius-lg)]" />
+            ))}
+          </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Skeleton className="h-36 rounded-xl" />
-            <Skeleton className="h-36 rounded-xl" />
+            <Skeleton className="h-40 rounded-xl" />
+            <Skeleton className="h-40 rounded-xl" />
           </div>
         </div>
       ) : isError ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-surface p-8 text-center">
-          <AlertCircle className="size-6 text-status-danger-fg" aria-hidden="true" />
-          <p className="text-sm text-ink">
-            {error instanceof Error ? error.message : 'Chưa tải được danh sách Google Drive.'}
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
-            Thử lại
-          </Button>
-        </div>
+        <ErrorState
+          title="Chưa tải được danh sách Google Drive"
+          description={
+            error instanceof Error ? error.message : 'Kết nối tạm gián đoạn. Hãy thử tải lại.'
+          }
+          onRetry={() => void refetch()}
+        />
       ) : !oauth?.configured && accounts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-surface px-4 py-10 text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-ink-muted">
-            <HardDrive className="size-6" aria-hidden="true" />
+        <EmptyState
+          icon={<HardDrive className="size-5" />}
+          title="Kết nối Google Drive đa tài khoản"
+          description="Cấu hình Google OAuth2 một lần để theo dõi dung lượng, lọc tệp nặng và dọn Thùng rác trên tất cả tài khoản Google của bạn."
+          action={
+            <Button type="button" className="min-h-10" onClick={() => setConfigDialogOpen(true)}>
+              <Settings2 className="size-4" aria-hidden="true" />
+              <span>Cấu hình OAuth</span>
+            </Button>
+          }
+        >
+          {/* Preview minh hoạ thanh dung lượng đa tài khoản + 3 bước thiết lập */}
+          <div className="mt-4 w-full max-w-2xl space-y-4 text-left">
+            <div
+              aria-hidden="true"
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 rounded-[var(--radius-lg)] border border-border bg-bg p-3"
+            >
+              {[
+                { name: 'Tài khoản chính', used: '11.8 / 15 GB', pct: 79, drive: 62, trash: 8, other: 9 },
+                { name: 'Kho Clip & Backup', used: '4.2 / 15 GB', pct: 28, drive: 26, trash: 2, other: 0 }
+              ].map((sample) => (
+                <div
+                  key={sample.name}
+                  className="rounded-lg border border-border bg-surface p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-ink truncate">{sample.name}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                      {sample.pct}%
+                    </span>
+                  </div>
+                  <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2">
+                    <div className="h-full bg-accent" style={{ width: `${sample.drive}%` }} />
+                    <div className="h-full bg-status-warning" style={{ width: `${sample.trash}%` }} />
+                    <div className="h-full bg-ink-muted/60" style={{ width: `${sample.other}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted">
+                    <span>{sample.used}</span>
+                    <span>Drive · Rác · Khác</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <ol className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
+              {[
+                { step: '01', title: 'Bật Drive API', desc: 'Google Cloud Console → Library → Google Drive API.' },
+                { step: '02', title: 'Tạo OAuth Web', desc: 'Credentials → Web Application & dán Redirect URI.' },
+                { step: '03', title: 'Dán Client ID', desc: 'Lưu một lần, thêm bao nhiêu tài khoản Drive tuỳ thích.' }
+              ].map((s) => (
+                <li
+                  key={s.step}
+                  className="rounded-lg border border-border bg-surface p-2.5 space-y-0.5"
+                >
+                  <span className="font-mono text-[10px] font-semibold text-accent">{s.step}</span>
+                  <p className="font-medium text-ink">{s.title}</p>
+                  <p className="text-[11px] text-ink-muted leading-snug">{s.desc}</p>
+                </li>
+              ))}
+            </ol>
           </div>
-          <p className="text-sm text-ink-secondary max-w-md">
-            Chưa cấu hình Google OAuth. Nhập Client ID &amp; Secret một lần để kết nối các tài khoản
-            Drive.
-          </p>
-          <Button type="button" onClick={() => setConfigDialogOpen(true)}>
-            <Settings2 className="size-4" aria-hidden="true" />
-            Cấu hình OAuth
-          </Button>
-        </div>
+        </EmptyState>
       ) : accounts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-surface px-4 py-10 text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-ink-muted">
-            <HardDrive className="size-6" aria-hidden="true" />
-          </div>
-          <p className="text-sm text-ink-secondary max-w-md">
-            Chưa liên kết tài khoản Google Drive nào.
-          </p>
-          <Button
-            type="button"
-            disabled={startOAuth.isPending}
-            onClick={() => startOAuth.mutate()}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Kết nối tài khoản Google
-          </Button>
-        </div>
+        <EmptyState
+          icon={<HardDrive className="size-5" />}
+          title="Chưa liên kết tài khoản Google Drive nào"
+          description="Google OAuth2 đã sẵn sàng. Kết nối tài khoản đầu tiên để xem dung lượng, duyệt thư mục và tìm tệp nặng."
+          action={
+            <Button
+              type="button"
+              className="min-h-10"
+              disabled={startOAuth.isPending}
+              onClick={() => startOAuth.mutate()}
+            >
+              {startOAuth.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="size-4" aria-hidden="true" />
+              )}
+              <span>Kết nối tài khoản Google</span>
+            </Button>
+          }
+        />
       ) : (
         <>
-          {/* Thanh tổng hợp 1 dòng */}
-          <p
+          {/* Thanh tổng hợp 4 StatTile */}
+          <section
             aria-label="Tổng hợp dung lượng Google Drive"
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-surface px-4 py-3 font-mono text-xs tabular-nums text-ink-secondary"
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
           >
-            <span>
-              <strong className="text-ink">{accounts.length}</strong> tài khoản
-            </span>
-            <span>·</span>
-            <span>
-              Đã dùng <strong className="text-ink">{formatDriveBytes(totals.usage)}</strong>
-              {!totals.hasUnlimited ? ` / ${formatDriveBytes(totals.limit)}` : ''}
-              {totals.pct !== null ? ` (${totals.pct}%)` : ''}
-            </span>
-            <span>·</span>
-            <span>
-              Trống{' '}
-              <strong className="text-ink">
-                {totals.free === null ? 'Không giới hạn' : formatDriveBytes(totals.free)}
-              </strong>
-            </span>
-            <span>·</span>
-            <span>
-              Thùng rác <strong className="text-ink">{formatDriveBytes(totals.trash)}</strong>
-            </span>
-          </p>
+            <StatTile
+              label="Tài khoản"
+              value={accounts.length}
+              hint="Đang liên kết"
+              icon={<HardDrive className="size-3.5" />}
+            />
+            <StatTile
+              label="Đã dùng"
+              value={formatDriveBytes(totals.usage)}
+              hint={
+                !totals.hasUnlimited
+                  ? `Tổng ${formatDriveBytes(totals.limit)}${totals.pct !== null ? ` (${totals.pct}%)` : ''}`
+                  : 'Có gói không giới hạn'
+              }
+              tone={
+                totals.pct !== null && totals.pct >= 90
+                  ? 'danger'
+                  : totals.pct !== null && totals.pct >= 75
+                    ? 'warning'
+                    : 'accent'
+              }
+            />
+            <StatTile
+              label="Còn trống"
+              value={totals.free === null ? '∞' : formatDriveBytes(totals.free)}
+              hint={`Drive: ${formatDriveBytes(totals.drive)}`}
+              tone="success"
+            />
+            <StatTile
+              label="Thùng rác"
+              value={formatDriveBytes(totals.trash)}
+              hint={totals.trash > 0 ? 'Bấm tab Thùng rác để dọn' : 'Đã sạch sẽ'}
+              tone={totals.trash > 0 ? 'warning' : 'default'}
+              icon={<Trash2 className="size-3.5" />}
+              onClick={() => setExplorerTab('trash')}
+            />
+          </section>
 
-          {/* Danh sách thẻ tài khoản (bấm thẻ để duyệt thư mục) */}
+          {/* Danh sách thẻ tài khoản */}
           <section
             aria-label="Tài khoản Google Drive"
             className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3"
@@ -375,22 +595,25 @@ export function GoogleDrivePage() {
               const trashPct = limit && limit > 0 ? (acc.quotaTrashBytes / limit) * 100 : 0;
               const otherPct = limit && limit > 0 ? (acc.quotaOtherBytes / limit) * 100 : 0;
               const freeBytes = limit !== null ? Math.max(0, limit - acc.quotaUsageBytes) : null;
-              const isSelected = activeBrowseAccount?.id === acc.id;
+              const isSelected =
+                explorerTab === 'folders'
+                  ? activeBrowseAccount?.id === acc.id
+                  : heavyScopeAccountId === acc.id;
 
               return (
                 <article
                   key={acc.id}
                   className={cn(
-                    'flex min-w-0 flex-col gap-3 rounded-xl border p-3.5 transition-colors duration-180',
+                    'flex min-w-0 flex-col gap-3 rounded-xl border p-3.5 transition-colors duration-180 shadow-[var(--shadow-card)]',
                     isSelected
-                      ? 'border-accent bg-accent-soft/20'
+                      ? 'border-accent bg-accent-soft/20 ring-1 ring-accent/35'
                       : 'border-border bg-surface hover:border-border-strong'
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => selectAccountForBrowse(acc)}
+                      onClick={() => handleSelectAccountCard(acc)}
                       aria-pressed={isSelected}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
                     >
@@ -407,9 +630,16 @@ export function GoogleDrivePage() {
                         </div>
                       )}
                       <div className="min-w-0">
-                        <h2 className="truncate text-sm font-semibold text-ink">
-                          {acc.label || acc.displayName}
-                        </h2>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h2 className="truncate text-sm font-semibold text-ink">
+                            {acc.label || acc.displayName}
+                          </h2>
+                          {isSelected && (
+                            <Badge className="shrink-0 bg-accent-soft text-accent-soft-fg border border-accent/30 text-[10px] px-1.5 py-0">
+                              Đang xem
+                            </Badge>
+                          )}
+                        </div>
                         <p className="truncate font-mono text-[11px] text-ink-muted">{acc.email}</p>
                       </div>
                     </button>
@@ -418,10 +648,12 @@ export function GoogleDrivePage() {
                       {pct !== null && (
                         <span
                           className={cn(
-                            'rounded-md px-1.5 py-0.5 font-mono text-xs font-semibold',
+                            'rounded-md px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums',
                             pct >= 85
                               ? 'bg-status-danger-soft text-status-danger-fg'
-                              : 'bg-surface-2 text-ink'
+                              : pct >= 70
+                                ? 'bg-status-warning-soft text-status-warning-fg'
+                                : 'bg-surface-2 text-ink'
                           )}
                         >
                           {pct}%
@@ -439,7 +671,7 @@ export function GoogleDrivePage() {
                               size="icon-sm"
                               variant="ghost"
                               aria-label={`Tuỳ chọn cho ${acc.email}`}
-                              className="min-h-9 min-w-9 sm:min-h-8 sm:min-w-8"
+                              className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
                             >
                               <MoreHorizontal className="size-4" aria-hidden="true" />
                             </Button>
@@ -487,18 +719,18 @@ export function GoogleDrivePage() {
                   </div>
 
                   {acc.syncStatus !== 'ok' && acc.syncMessage && (
-                    <p className="rounded-md bg-status-warning-soft px-2 py-1.5 text-[11px] text-ink">
+                    <p className="rounded-md bg-status-warning-soft px-2 py-1.5 text-[11px] text-status-warning-fg">
                       {acc.syncMessage}
                     </p>
                   )}
 
                   <button
                     type="button"
-                    onClick={() => selectAccountForBrowse(acc)}
-                    className="space-y-1.5 text-left cursor-pointer"
+                    onClick={() => handleSelectAccountCard(acc)}
+                    className="space-y-2 text-left cursor-pointer"
                   >
                     <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="font-mono font-semibold text-ink">
+                      <span className="font-mono font-semibold tabular-nums text-ink">
                         {formatDriveBytes(acc.quotaUsageBytes)}
                         <span className="font-normal text-ink-muted">
                           {' '}
@@ -529,17 +761,40 @@ export function GoogleDrivePage() {
                       </div>
                     )}
 
+                    {/* Chú giải màu sắc khớp từng đoạn thanh dung lượng */}
                     <div className="grid grid-cols-3 gap-1 pt-0.5 text-[11px] text-ink-secondary">
-                      <span className="truncate">
-                        Drive: <strong className="font-mono text-ink">{formatDriveBytes(driveCleanBytes)}</strong>
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                        <span className="truncate">
+                          Drive <strong className="font-mono text-ink">{formatDriveBytes(driveCleanBytes)}</strong>
+                        </span>
                       </span>
-                      <span className="truncate">
-                        Rác: <strong className="font-mono text-ink">{formatDriveBytes(acc.quotaTrashBytes)}</strong>
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <span
+                          className="size-2 shrink-0 rounded-full bg-status-warning"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          Rác <strong className="font-mono text-ink">{formatDriveBytes(acc.quotaTrashBytes)}</strong>
+                        </span>
                       </span>
-                      <span className="truncate">
-                        Khác: <strong className="font-mono text-ink">{formatDriveBytes(acc.quotaOtherBytes)}</strong>
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <span
+                          className="size-2 shrink-0 rounded-full bg-ink-muted/60"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          Khác <strong className="font-mono text-ink">{formatDriveBytes(acc.quotaOtherBytes)}</strong>
+                        </span>
                       </span>
                     </div>
+
+                    {acc.lastSyncedAt && (
+                      <p className="flex items-center gap-1 text-[10px] font-mono text-ink-muted pt-0.5 border-t border-border/60">
+                        <Clock className="size-3 shrink-0" aria-hidden="true" />
+                        <span>Đồng bộ: {formatSyncedRelative(acc.lastSyncedAt)}</span>
+                      </p>
+                    )}
                   </button>
                 </article>
               );
@@ -549,58 +804,123 @@ export function GoogleDrivePage() {
           {/* Duyệt Thư mục / Top tệp nặng / Thùng rác */}
           <section
             aria-label="Duyệt thư mục và tệp"
-            className="space-y-3 rounded-xl border border-border bg-surface p-3.5 sm:p-4"
+            className="space-y-3.5 rounded-xl border border-border bg-surface p-3.5 sm:p-4"
           >
             <Tabs
               value={explorerTab}
               onValueChange={(v) => setExplorerTab(v as ExplorerTab)}
-              className="space-y-3"
+              className="space-y-3.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
-                  <TabsTrigger value="folders" className="flex-none h-auto min-h-8 px-3 py-1 text-xs">
+                  <TabsTrigger value="folders" className="flex-none h-auto min-h-9 px-3 py-1 text-xs">
                     <Folder className="size-3.5" aria-hidden="true" />
                     <span>Thư mục</span>
                   </TabsTrigger>
-                  <TabsTrigger value="heavy" className="flex-none h-auto min-h-8 px-3 py-1 text-xs">
+                  <TabsTrigger value="heavy" className="flex-none h-auto min-h-9 px-3 py-1 text-xs">
                     <HardDrive className="size-3.5" aria-hidden="true" />
                     <span>Top tệp nặng nhất</span>
                   </TabsTrigger>
-                  <TabsTrigger value="trash" className="flex-none h-auto min-h-8 px-3 py-1 text-xs">
+                  <TabsTrigger value="trash" className="flex-none h-auto min-h-9 px-3 py-1 text-xs">
                     <Trash2 className="size-3.5" aria-hidden="true" />
                     <span>Thùng rác</span>
                   </TabsTrigger>
                 </TabsList>
 
-                {explorerTab !== 'folders' && accounts.length > 1 && (
-                  <div
-                    className="flex flex-wrap items-center gap-1"
-                    role="group"
-                    aria-label="Phạm vi tài khoản"
-                  >
+                <div className="flex flex-wrap items-center gap-2">
+                  {explorerTab === 'trash' && (
+                    <a
+                      href="https://drive.google.com/drive/trash"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-md border border-status-warning/40 bg-status-warning-soft/50 px-3 text-xs font-medium text-status-warning-fg hover:bg-status-warning-soft transition-colors"
+                    >
+                      <span>Mở Thùng rác Drive →</span>
+                      <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                    </a>
+                  )}
+
+                  {explorerTab !== 'folders' && accounts.length > 1 && (
+                    <div
+                      className="flex flex-wrap items-center gap-1"
+                      role="group"
+                      aria-label="Phạm vi tài khoản"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={heavyScopeAccountId === 'all'}
+                        onClick={() => setHeavyScopeAccountId('all')}
+                        className={cn(CHIP, heavyScopeAccountId === 'all' ? CHIP_ON : CHIP_OFF)}
+                      >
+                        Tất cả ({accounts.length})
+                      </button>
+                      {accounts.map((acc) => (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          aria-pressed={heavyScopeAccountId === acc.id}
+                          onClick={() => setHeavyScopeAccountId(acc.id)}
+                          className={cn(CHIP, heavyScopeAccountId === acc.id ? CHIP_ON : CHIP_OFF)}
+                        >
+                          <span className="max-w-28 truncate">
+                            {acc.label || acc.email.split('@')[0]}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Thanh tìm kiếm tệp & lọc theo loại MIME */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="group"
+                  aria-label="Lọc theo loại tệp"
+                >
+                  {MIME_FILTER_OPTIONS.map((opt) => {
+                    const active = mimeFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setMimeFilter(opt.id)}
+                        className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Label htmlFor="gdrive-file-search" className="sr-only">
+                    Tìm tên tệp hoặc thư mục
+                  </Label>
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="gdrive-file-search"
+                    value={fileSearch}
+                    onChange={(e) => setFileSearch(e.target.value)}
+                    placeholder="Lọc tên tệp…"
+                    className="h-10 sm:h-8 pl-8 pr-10 text-xs"
+                  />
+                  {fileSearch && (
                     <button
                       type="button"
-                      aria-pressed={heavyScopeAccountId === 'all'}
-                      onClick={() => setHeavyScopeAccountId('all')}
-                      className={cn(CHIP, heavyScopeAccountId === 'all' ? CHIP_ON : CHIP_OFF)}
+                      onClick={() => setFileSearch('')}
+                      aria-label="Xoá từ khoá tìm tệp"
+                      className="absolute top-1/2 right-0 sm:right-1 flex min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink"
                     >
-                      Tất cả ({accounts.length})
+                      <X className="size-3.5" aria-hidden="true" />
                     </button>
-                    {accounts.map((acc) => (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        aria-pressed={heavyScopeAccountId === acc.id}
-                        onClick={() => setHeavyScopeAccountId(acc.id)}
-                        className={cn(CHIP, heavyScopeAccountId === acc.id ? CHIP_ON : CHIP_OFF)}
-                      >
-                        <span className="max-w-28 truncate">
-                          {acc.label || acc.email.split('@')[0]}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               <TabsContent value="folders">
@@ -608,25 +928,27 @@ export function GoogleDrivePage() {
                   <div className="space-y-3">
                     <nav
                       aria-label="Đường dẫn thư mục"
-                      className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-2/60 px-3 py-2 text-xs"
+                      className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-surface-2/60 px-2.5 py-1 text-xs"
                     >
-                      <span className="font-medium text-ink-muted">
+                      <span className="px-1 font-medium text-ink-muted">
                         {activeBrowseAccount.label || activeBrowseAccount.email}:
                       </span>
                       {breadcrumbs.map((node, idx) => {
                         const isLast = idx === breadcrumbs.length - 1;
                         return (
-                          <span key={node.id} className="inline-flex items-center gap-1">
+                          <span key={node.id} className="inline-flex items-center gap-0.5">
                             {idx > 0 && (
                               <ChevronRight className="size-3.5 text-ink-muted" aria-hidden="true" />
                             )}
                             {isLast ? (
-                              <span className="font-semibold text-ink">{node.name}</span>
+                              <span className="inline-flex min-h-10 sm:min-h-8 items-center px-1.5 font-semibold text-ink">
+                                {node.name}
+                              </span>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => setBreadcrumbs((prev) => prev.slice(0, idx + 1))}
-                                className="cursor-pointer text-accent hover:underline"
+                                className="inline-flex min-h-10 sm:min-h-8 items-center rounded-md px-1.5 cursor-pointer text-accent hover:bg-surface hover:underline"
                               >
                                 {node.name}
                               </button>
@@ -643,70 +965,119 @@ export function GoogleDrivePage() {
                         ))}
                       </div>
                     ) : folderQuery.isError ? (
-                      <p className="rounded-lg border border-border bg-surface-2 p-4 text-xs text-status-danger-fg">
-                        {folderQuery.error instanceof Error
-                          ? folderQuery.error.message
-                          : 'Không đọc được nội dung thư mục.'}
-                      </p>
-                    ) : (folderQuery.data?.items.length ?? 0) === 0 ? (
-                      <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-ink-muted">
-                        Thư mục trống.
-                      </p>
-                    ) : (
-                      <ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border">
-                        {folderQuery.data!.items.map((item) => (
-                          <li
-                            key={item.id}
-                            className="flex items-center justify-between gap-2 bg-surface px-3 py-2.5 text-xs hover:bg-surface-2/60"
+                      <ErrorState
+                        compact
+                        title="Không đọc được nội dung thư mục"
+                        description={
+                          folderQuery.error instanceof Error
+                            ? folderQuery.error.message
+                            : 'Kiểm tra quyền truy cập hoặc thử lại.'
+                        }
+                        onRetry={() => void folderQuery.refetch()}
+                      />
+                    ) : rawFolderItems.length === 0 ? (
+                      <EmptyState
+                        compact
+                        icon={<Folder className="size-4" />}
+                        title="Thư mục trống"
+                        description="Chưa có tệp hay thư mục con nào trong mục này."
+                      />
+                    ) : filteredFolderItems.length === 0 ? (
+                      <EmptyState
+                        compact
+                        icon={<Search className="size-4" />}
+                        title="Không có tệp khớp bộ lọc"
+                        action={
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setFileSearch('');
+                              setMimeFilter('all');
+                            }}
                           >
-                            {item.isFolder ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setBreadcrumbs((prev) => [
-                                    ...prev,
-                                    { id: item.id, name: item.name }
-                                  ])
-                                }
-                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left font-medium text-ink hover:text-accent"
-                              >
-                                {renderFileIcon(item)}
-                                <span className="truncate">{item.name}</span>
-                              </button>
-                            ) : (
-                              <div className="flex min-w-0 flex-1 items-center gap-2">
-                                {renderFileIcon(item)}
-                                <span className="truncate text-ink">{item.name}</span>
-                              </div>
-                            )}
-
-                            <div className="flex shrink-0 items-center gap-2.5">
-                              {!item.isFolder && (
-                                <span className="font-mono text-[11px] font-medium text-ink">
-                                  {formatDriveBytes(item.sizeBytes)}
-                                </span>
-                              )}
-                              {item.modifiedTime && (
-                                <span className="hidden font-mono text-[11px] text-ink-muted sm:inline">
-                                  {formatShortDate(item.modifiedTime)}
-                                </span>
-                              )}
-                              {item.webViewLink && (
-                                <a
-                                  href={item.webViewLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Mở ${item.name} trên Google Drive`}
-                                  title="Mở trên Google Drive"
-                                  className="inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
+                            Xoá bộ lọc
+                          </Button>
+                        }
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        <ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border">
+                          {filteredFolderItems.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 bg-surface px-3 py-2 text-xs hover:bg-surface-2/60"
+                            >
+                              {item.isFolder ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setBreadcrumbs((prev) => [
+                                      ...prev,
+                                      { id: item.id, name: item.name }
+                                    ])
+                                  }
+                                  className="flex min-h-10 sm:min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 text-left font-medium text-ink hover:text-accent"
                                 >
-                                  <ExternalLink className="size-3.5" aria-hidden="true" />
-                                </a>
+                                  {renderFileIcon(item)}
+                                  <span className="truncate">{item.name}</span>
+                                </button>
+                              ) : (
+                                <div className="flex min-h-10 sm:min-h-8 min-w-0 flex-1 items-center gap-2">
+                                  {renderFileIcon(item)}
+                                  <span className="truncate text-ink">{item.name}</span>
+                                </div>
                               )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
+
+                              <div className="flex shrink-0 items-center gap-2">
+                                {!item.isFolder && (
+                                  <span className="font-mono text-[11px] font-medium tabular-nums text-ink">
+                                    {formatDriveBytes(item.sizeBytes)}
+                                  </span>
+                                )}
+                                {item.modifiedTime && (
+                                  <span className="hidden font-mono text-[11px] text-ink-muted sm:inline">
+                                    {formatShortDate(item.modifiedTime)}
+                                  </span>
+                                )}
+                                {item.webViewLink && (
+                                  <a
+                                    href={item.webViewLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Mở ${item.name} trên Google Drive`}
+                                    title="Mở trên Google Drive"
+                                    className="inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
+                                  >
+                                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                                  </a>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+
+                        {folderQuery.hasNextPage && (
+                          <div className="flex justify-center pt-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={folderQuery.isFetchingNextPage}
+                              onClick={() => void folderQuery.fetchNextPage()}
+                              className="min-h-10 sm:min-h-9"
+                            >
+                              {folderQuery.isFetchingNextPage && (
+                                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                              )}
+                              <span>
+                                {folderQuery.isFetchingNextPage ? 'Đang tải thêm…' : 'Tải thêm'}
+                              </span>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -719,16 +1090,49 @@ export function GoogleDrivePage() {
                       <Skeleton key={i} className="h-12 w-full rounded-lg" />
                     ))}
                   </div>
-                ) : (heavyQuery.data?.items.length ?? 0) === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-ink-muted">
-                    Chưa có tệp nào.
-                  </p>
+                ) : heavyQuery.isError ? (
+                  <ErrorState
+                    compact
+                    title="Không tải được danh sách tệp nặng"
+                    description={
+                      heavyQuery.error instanceof Error
+                        ? heavyQuery.error.message
+                        : 'Kết nối tới Google Drive tạm gián đoạn.'
+                    }
+                    onRetry={() => void heavyQuery.refetch()}
+                  />
+                ) : rawHeavyItems.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={<HardDrive className="size-4" />}
+                    title="Chưa có tệp nào"
+                    description="Không tìm thấy tệp dung lượng lớn trong phạm vi tài khoản đã chọn."
+                  />
+                ) : filteredHeavyItems.length === 0 && hasActiveFileFilter ? (
+                  <EmptyState
+                    compact
+                    icon={<Search className="size-4" />}
+                    title="Không có tệp khớp bộ lọc"
+                    action={
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setFileSearch('');
+                          setMimeFilter('all');
+                        }}
+                      >
+                        Xoá bộ lọc
+                      </Button>
+                    }
+                  />
                 ) : (
                   <ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border">
-                    {heavyQuery.data!.items.map((item) => (
+                    {filteredHeavyItems.map((item) => (
                       <li
                         key={`${item.accountId}:${item.id}`}
-                        className="flex items-center justify-between gap-2 bg-surface px-3 py-2.5 text-xs hover:bg-surface-2/60"
+                        className="flex items-center justify-between gap-2 bg-surface px-3 py-2 text-xs hover:bg-surface-2/60"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
                           {renderFileIcon(item)}
@@ -743,7 +1147,7 @@ export function GoogleDrivePage() {
                         </div>
 
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                          <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
                             {formatDriveBytes(item.sizeBytes)}
                           </span>
                           {item.webViewLink && (
@@ -753,7 +1157,7 @@ export function GoogleDrivePage() {
                               rel="noopener noreferrer"
                               aria-label={`Mở ${item.name} trên Google Drive`}
                               title="Mở trên Google Drive"
-                              className="inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
+                              className="inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
                             >
                               <ExternalLink className="size-3.5" aria-hidden="true" />
                             </a>
@@ -772,16 +1176,49 @@ export function GoogleDrivePage() {
                       <Skeleton key={i} className="h-12 w-full rounded-lg" />
                     ))}
                   </div>
-                ) : (heavyQuery.data?.items.length ?? 0) === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-ink-muted">
-                    Không có tệp nào trong Thùng rác.
-                  </p>
+                ) : heavyQuery.isError ? (
+                  <ErrorState
+                    compact
+                    title="Không tải được Thùng rác"
+                    description={
+                      heavyQuery.error instanceof Error
+                        ? heavyQuery.error.message
+                        : 'Kết nối tới Google Drive tạm gián đoạn.'
+                    }
+                    onRetry={() => void heavyQuery.refetch()}
+                  />
+                ) : rawHeavyItems.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={<Trash2 className="size-4" />}
+                    title="Không có tệp nào trong Thùng rác"
+                    description="Dung lượng thùng rác đang sạch sẽ."
+                  />
+                ) : filteredHeavyItems.length === 0 && hasActiveFileFilter ? (
+                  <EmptyState
+                    compact
+                    icon={<Search className="size-4" />}
+                    title="Không có tệp khớp bộ lọc"
+                    action={
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setFileSearch('');
+                          setMimeFilter('all');
+                        }}
+                      >
+                        Xoá bộ lọc
+                      </Button>
+                    }
+                  />
                 ) : (
                   <ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border">
-                    {heavyQuery.data!.items.map((item) => (
+                    {filteredHeavyItems.map((item) => (
                       <li
                         key={`${item.accountId}:${item.id}`}
-                        className="flex items-center justify-between gap-2 bg-surface px-3 py-2.5 text-xs hover:bg-surface-2/60"
+                        className="flex items-center justify-between gap-2 bg-surface px-3 py-2 text-xs hover:bg-surface-2/60"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
                           {renderFileIcon(item)}
@@ -796,7 +1233,7 @@ export function GoogleDrivePage() {
                         </div>
 
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                          <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">
                             {formatDriveBytes(item.sizeBytes)}
                           </span>
                           {item.webViewLink && (
@@ -806,7 +1243,7 @@ export function GoogleDrivePage() {
                               rel="noopener noreferrer"
                               aria-label={`Mở ${item.name} trên Google Drive`}
                               title="Mở trên Google Drive"
-                              className="inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
+                              className="inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
                             >
                               <ExternalLink className="size-3.5" aria-hidden="true" />
                             </a>

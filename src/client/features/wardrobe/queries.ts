@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { formatDdMmVn } from '../../../shared/date-vn';
 import type { DaNangClimateMode, WardrobeCategory, WardrobeItem } from '../../../shared/types';
 
 export const WARDROBE_KEYS = {
   all: ['wardrobe'] as const,
-  items: () => ['wardrobe', 'items'] as const
+  items: () => ['wardrobe', 'items'] as const,
+  gaps: () => ['wardrobe', 'gaps'] as const,
+  fashionDigest: () => ['wardrobe', 'fashion-digest'] as const
 };
 
 function isUnauthorizedError(err: unknown): boolean {
@@ -160,6 +163,82 @@ export function useDeleteWardrobeItem() {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    }
+  });
+}
+
+export function useWearOutfit() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      itemIds: string[];
+      source: 'ai_pick' | 'deterministic_fallback' | 'manual';
+    }) => api.wearOutfit(payload.itemIds, payload.source),
+    onSuccess: (res, vars) => {
+      const count = vars.itemIds.length;
+      const washLabel = res.washUntilDateVn ? formatDdMmVn(res.washUntilDateVn) : null;
+      toast.success(
+        washLabel
+          ? `Đã ghi nhận mặc ${count} món · giặt đến ${washLabel}.`
+          : `Đã ghi nhận mặc ${count} món hôm nay.`,
+        res.wearLogId
+          ? {
+              duration: 7000,
+              action: {
+                label: 'Hoàn tác',
+                onClick: () => {
+                  if (!res.wearLogId) return;
+                  api
+                    .undoWearOutfit(res.wearLogId)
+                    .then(() => {
+                      toast.success('Đã hoàn tác lượt mặc.');
+                      void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
+                      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+                    })
+                    .catch((err: unknown) => {
+                      if (!isUnauthorizedError(err)) {
+                        toast.error(err instanceof Error ? err.message : 'Không thể hoàn tác.');
+                      }
+                    });
+                }
+              }
+            }
+          : undefined
+      );
+      void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể ghi nhận set mặc hôm nay.');
+      }
+    }
+  });
+}
+
+export function useFashionWeeklyDigest(enabled = true) {
+  return useQuery({
+    queryKey: WARDROBE_KEYS.fashionDigest(),
+    queryFn: () => api.getFashionWeeklyDigest(),
+    enabled,
+    staleTime: 10 * 60_000
+  });
+}
+
+export function useRefreshFashionWeeklyDigest() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.refreshFashionWeeklyDigest(),
+    onSuccess: (res) => {
+      queryClient.setQueryData(WARDROBE_KEYS.fashionDigest(), res);
+      toast.success('Đã cập nhật điểm tin xu hướng tuần.');
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật xu hướng tuần.');
+      }
     }
   });
 }

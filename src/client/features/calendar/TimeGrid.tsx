@@ -104,6 +104,7 @@ interface EventBlockProps {
   onToggleTask: (taskId: string, done: boolean) => void;
   onUnscheduleTask: (taskId: string) => void;
   onResizeDuration: (item: UnifiedCalendarItem, nextDurationMin: number) => void;
+  onSelectDay?: (dateVn: string) => void;
 }
 
 interface EventCardInnerProps extends EventBlockProps {
@@ -264,7 +265,7 @@ function CalendarEventCardInner({
                 isCascadingOverlap ? 'px-1.5 py-0.5' : 'px-2 py-1',
                 item.readonly || isContinuation
                   ? 'cursor-pointer'
-                  : 'cursor-grab active:cursor-grabbing touch-none'
+                  : 'cursor-grab active:cursor-grabbing'
               )}
             >
               <div className="flex items-center gap-1 min-w-0 w-full">
@@ -389,7 +390,7 @@ function CalendarEventCardInner({
           aria-label={`Kéo đổi thời lượng ${item.title}`}
           data-testid={`cal-resize-${item.id}`}
           onPointerDown={handleResizePointerDown}
-          className="absolute inset-x-1 bottom-0 h-2 cursor-ns-resize flex items-center justify-center group"
+          className="absolute inset-x-1 bottom-0 h-2.5 cursor-ns-resize touch-none flex items-center justify-center group"
         >
           <span className="h-0.5 w-6 rounded-full bg-current opacity-25 group-hover:opacity-75 transition-opacity" />
         </div>
@@ -448,6 +449,7 @@ interface TimeGridProps {
   onToggleTask: (taskId: string, done: boolean) => void;
   onUnscheduleTask: (taskId: string) => void;
   onResizeDuration: (item: UnifiedCalendarItem, nextDurationMin: number) => void;
+  onSelectDay?: (dateVn: string) => void;
 }
 
 interface DaySegmentBlock {
@@ -472,7 +474,8 @@ export function TimeGrid({
   onDeleteEvent,
   onToggleTask,
   onUnscheduleTask,
-  onResizeDuration
+  onResizeDuration,
+  onSelectDay
 }: TimeGridProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [nowMinutes, setNowMinutes] = useState(() => {
@@ -603,6 +606,32 @@ export function TimeGrid({
             {days.map((d) => {
               const dow = dayOfWeekVn(d);
               const isToday = d === todayVn;
+              const dateLabel = `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
+              const canJumpDay = Boolean(onSelectDay && days.length > 1);
+              if (canJumpDay) {
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => onSelectDay?.(d)}
+                    aria-label={`Xem chế độ Ngày cho ${WD_SHORT[dow]} ${dateLabel}`}
+                    className={cn(
+                      'h-12 px-1.5 sm:px-2 flex flex-col items-center justify-center border-r last:border-r-0 border-border transition-colors cursor-pointer hover:bg-surface-2',
+                      isToday && 'bg-accent-soft/45 hover:bg-accent-soft/65'
+                    )}
+                  >
+                    <span className="text-[11px] font-medium text-ink-muted">{WD_SHORT[dow]}</span>
+                    <span
+                      className={cn(
+                        'font-mono text-sm tabular-nums leading-tight',
+                        isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
+                      )}
+                    >
+                      {dateLabel}
+                    </span>
+                  </button>
+                );
+              }
               return (
                 <div
                   key={d}
@@ -618,7 +647,7 @@ export function TimeGrid({
                       isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
                     )}
                   >
-                    {Number(d.slice(8, 10))}/{Number(d.slice(5, 7))}
+                    {dateLabel}
                   </span>
                 </div>
               );
