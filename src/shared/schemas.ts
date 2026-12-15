@@ -42,8 +42,32 @@ const SafeOptionalHttpUrlSchema = v.optional(
   )
 );
 
-export const LoginPinSchema = v.object({
-  pin: v.pipe(v.string(), v.minLength(4), v.maxLength(64))
+const AuthEmailSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(5),
+  v.maxLength(160),
+  v.check((val) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), 'Địa chỉ email không hợp lệ.')
+);
+
+export const LoginAccountSchema = v.object({
+  email: AuthEmailSchema,
+  password: v.pipe(v.string(), v.minLength(6), v.maxLength(128))
+});
+
+export const SetupOwnerAccountSchema = v.object({
+  displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  email: AuthEmailSchema,
+  password: v.pipe(v.string(), v.minLength(8), v.maxLength(128))
+});
+
+export const UpdateAccountPasswordSchema = v.object({
+  currentPassword: v.optional(v.pipe(v.string(), v.maxLength(128))),
+  newPassword: v.pipe(v.string(), v.minLength(8), v.maxLength(128))
+});
+
+export const UpdateAccountProfileSchema = v.object({
+  displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))
 });
 
 export const UpsertMitSchema = v.object({

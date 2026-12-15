@@ -18,14 +18,20 @@ async function setTheme(page: Page, mode: 'light' | 'dark') {
   await page.waitForTimeout(160);
 }
 
-async function loginWithDevPin(page: Page) {
+async function loginWithDevAccount(page: Page) {
   await page.goto('/');
-  const pinInput = page.getByLabel('Mã PIN');
-  if (await pinInput.isVisible({ timeout: 2500 }).catch(() => false)) {
-    await pinInput.fill('2026');
-    await page.getByRole('button', { name: /Mở khóa/i }).click();
+  const emailInput = page.getByLabel('Email');
+  const mainHeading = page.locator('main#main-content h1').first();
+  await Promise.race([
+    emailInput.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined),
+    mainHeading.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined)
+  ]);
+  if (await emailInput.isVisible()) {
+    await emailInput.fill('dev@nhip.local');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('nhip-dev-password');
+    await page.getByRole('button', { name: /^Đăng nhập$/i }).click();
   }
-  await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
+  await expect(mainHeading).toBeVisible({ timeout: 10000 });
 }
 
 async function expectNoSeriousA11yIssues(page: Page, label: string) {
@@ -81,7 +87,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     const todayVn = getVnDateParts().dateVn;
     const yesterdayVn = addDaysVn(todayVn, -1);
 
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Seed real classic lt90:* v2 data into localStorage (matches public/tracker/app.js 1:1)
@@ -196,7 +202,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
   test('2. Calendar create, drag-move, 15-min resize & reload persistence', async ({ page }) => {
     const todayVn = getVnDateParts().dateVn;
 
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/calendar?view=week');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -289,7 +295,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     const todayVn = getVnDateParts().dateVn;
     const tomorrowVn = addDaysVn(todayVn, 1);
 
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/tasks');
 
@@ -406,7 +412,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     page
   }) => {
     const todayVn = getVnDateParts().dateVn;
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     const bodyObj = {
@@ -457,11 +463,11 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expect(page.getByRole('button', { name: 'Sửa' })).toHaveCount(0);
   });
 
-  test('5. Dark reload no-flash, prefers-reduced-motion, keyboard nav & 401 session expiry -> PIN Lock', async ({
+  test('5. Dark reload no-flash, prefers-reduced-motion, keyboard nav & 401 session expiry -> Account Login', async ({
     page,
     context
   }) => {
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Dark reload persistence check
@@ -496,15 +502,30 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await page.keyboard.press('t');
     await expect(page).toHaveURL(/\/$/);
 
-    // Session expiry (401): clear session cookie and navigate/trigger query -> auto PIN Lock
+    // Session expiry (401): clear session cookie and navigate/trigger query -> auto Account Login
     await context.clearCookies();
     await page.goto('/tasks');
-    await expect(page.getByLabel('Mã PIN')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByLabel('Email')).toBeVisible({ timeout: 8000 });
+    await expectNoSeriousA11yIssues(page, 'login-page-1440-dark');
+    await page.screenshot({
+      path: path.join(FINAL_SHOT_DIR, 'login-1440-dark.png'),
+      fullPage: false
+    });
 
-    // Re-authenticate cleanly
-    await page.getByLabel('Mã PIN').fill('2026');
-    await page.getByRole('button', { name: /Mở khóa/i }).click();
+    // Re-authenticate cleanly via Account Login
+    await page.getByLabel('Email').fill('dev@nhip.local');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('nhip-dev-password');
+    await page.getByRole('button', { name: /^Đăng nhập$/i }).click();
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 8000 });
+
+    // Verify Account & Active Devices card in Settings #account
+    await page.goto('/settings#account');
+    await expect(page.getByText('Thiết bị đang đăng nhập')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('Thiết bị này', { exact: true })).toBeVisible({ timeout: 8000 });
+    await page.screenshot({
+      path: path.join(FINAL_SHOT_DIR, 'settings-account-1440-dark.png'),
+      fullPage: false
+    });
 
     // Regression: Savings input >= 10M (15000 nghìn = 15.000.000 đ) survives focus + blur without dividing by 1000
     await page.goto('/');
@@ -533,7 +554,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     page
   }) => {
     test.setTimeout(120_000);
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.goto('/saved');
     await expect(page.getByRole('heading', { level: 1, name: 'Đã lưu' })).toBeVisible();
     await expect(page.getByText('Chưa lưu bài nào')).toBeVisible();
@@ -648,7 +669,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     page
   }) => {
     test.setTimeout(90_000);
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.goto('/stream');
     await expect(page.getByRole('heading', { level: 1, name: 'Stream Tiệm Net' })).toBeVisible();
 
@@ -719,7 +740,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     page
   }) => {
     test.setTimeout(90_000);
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
 
     const mockPosterUrl =
       'https://m.media-amazon.com/images/M/MV5BMjAxMzY3NjcxNF5BMl5BanBnXkFtZTcwNTI5OTM0Mw@@._V1_UX500_.jpg';
@@ -845,7 +866,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     page
   }) => {
     test.setTimeout(90_000);
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
 
     // 1. Kiểm tra trang Genshin Impact (Tab Hằng ngày + Tab Nhân vật)
     const futureFullAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
@@ -1096,7 +1117,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
   test('5f. Mạng xã hội 10 nền tảng: thêm kênh nhận URL tự động, Check-in 10s, chiến dịch 1->10 & chi tiết', async ({
     page
   }) => {
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/socials');
     await expect(page.getByRole('heading', { level: 1, name: 'Mạng xã hội' })).toBeVisible();
@@ -1145,7 +1166,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     page
   }) => {
     test.setTimeout(320_000);
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
 
     const routes = [
       { path: '/', slug: 'today' },

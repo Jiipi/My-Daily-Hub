@@ -36,7 +36,8 @@ export function Sidebar({
   const queryClient = useQueryClient();
   const todayVn = useTodayVn();
   const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
-  const { authenticated, logout } = useAuth();
+  const { authenticated, user, logout } = useAuth();
+  const [avatarBroken, setAvatarBroken] = useState(false);
 
   const [vaultCollapsed, setVaultCollapsed] = useState<boolean>(() => {
     try {
@@ -356,8 +357,46 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Footer Utility Deck: Instant Accent Picker + Theme + Lock */}
+      {/* Footer Utility Deck: User Identity + Instant Accent Picker + Theme + Logout */}
       <div className="border-t border-border/75 p-2.5 space-y-2 shrink-0 bg-surface-2/35 dark:bg-surface-2/25">
+        {authenticated && user && (
+          <button
+            type="button"
+            onClick={() => handleNav('/settings#account')}
+            title={`${user.displayName} (${user.email}) — Cài đặt tài khoản`}
+            aria-label={`Tài khoản ${user.displayName}`}
+            className={cn(
+              'w-full rounded-xl border border-border/70 bg-surface/75 dark:bg-surface-2/60 hover:bg-surface hover:border-border-strong transition-all cursor-pointer flex items-center gap-2.5',
+              collapsed ? 'justify-center p-1.5' : 'justify-center lg:justify-start p-1.5 lg:px-2'
+            )}
+          >
+            {user.avatarUrl && !avatarBroken ? (
+              <img
+                src={user.avatarUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarBroken(true)}
+                className="size-7 rounded-full object-cover border border-border shrink-0"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="size-7 rounded-full bg-accent text-accent-fg font-display text-xs font-bold inline-flex items-center justify-center shrink-0"
+              >
+                {(user.displayName || user.email || 'N').trim().slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <div className={cn('min-w-0 text-left hidden', !collapsed && 'lg:block')}>
+              <span className="block text-xs font-semibold text-ink truncate leading-tight">
+                {user.displayName}
+              </span>
+              <span className="block text-[10px] text-ink-muted truncate leading-tight mt-0.5">
+                {user.email}
+              </span>
+            </div>
+          </button>
+        )}
+
         {!collapsed && (
           <div
             role="group"
@@ -424,14 +463,14 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => void logout()}
-                    aria-label="Khóa phiên (Đăng xuất)"
+                    aria-label="Đăng xuất"
                     className="size-9 rounded-xl flex items-center justify-center text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft border border-transparent hover:border-status-danger/25 transition-all cursor-pointer shrink-0"
                   >
                     <LogOut className="size-4" />
                   </button>
                 }
               />
-              <TooltipContent side="right">Khóa phiên</TooltipContent>
+              <TooltipContent side="right">Đăng xuất</TooltipContent>
             </Tooltip>
           )}
         </div>

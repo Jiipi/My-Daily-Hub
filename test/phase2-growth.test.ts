@@ -3,6 +3,7 @@ import { app } from '../src/server/index';
 import type { Env } from '../src/server/env';
 import { createSqliteDatabase } from '../src/server/db/sqlite-adapter';
 import { DEFAULT_PROFILE_DNA, resetSchemaReadyFlagForTests } from '../src/server/db/bootstrap';
+import { loginAsDevOwner } from './helpers/auth-session';
 import { normalizeSteamPriceVnd } from '../src/server/domain/game-radar';
 import { parseYoutubeAtomFeed } from '../src/server/domain/content-engine';
 import { buildSanitizedContentBridgePrompt } from '../src/server/privacy/airlock';
@@ -25,20 +26,9 @@ describe('My Daily Hub — Phase 2 (Creative Engine, Game Radar VND & Financial 
     env = {
       DB: db,
       APP_ENV: 'development',
-      PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn',
-      APP_ACCESS_PIN: '2026'
+      PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn'
     };
-
-    const loginRes = await app.request(
-      'http://localhost/api/auth/login',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '2026' })
-      },
-      env
-    );
-    cookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0];
+    cookie = await loginAsDevOwner(env);
   });
 
   afterAll(async () => {

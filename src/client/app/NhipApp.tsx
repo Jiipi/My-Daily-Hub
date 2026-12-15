@@ -5,7 +5,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { useAuth } from './providers/AuthProvider';
 import { useTheme } from './providers/ThemeProvider';
 import { AppShell } from './shell/AppShell';
-import { PinLock } from './shell/PinLock';
+import { LoginPage } from './shell/LoginPage';
 import { usePreferences } from '@/features/preferences/queries';
 
 const TodayPage = lazy(() =>
@@ -101,7 +101,15 @@ function useIsMobileViewport(): boolean {
 }
 
 export function NhipApp() {
-  const { authChecked, authenticated, localDevHintPin, markAuthenticated } = useAuth();
+  const {
+    authChecked,
+    authenticated,
+    googleEnabled,
+    passwordEnabled,
+    needsInitialSetup,
+    localDevDemoAccount,
+    markAuthenticated
+  } = useAuth();
   const { resolvedTheme } = useTheme();
   const location = useLocation();
   const isMobile = useIsMobileViewport();
@@ -131,7 +139,13 @@ export function NhipApp() {
           Đang khởi động Nhịp…
         </div>
       ) : !authenticated && !isPublicStyleguide ? (
-        <PinLock localDevHintPin={localDevHintPin} onUnlocked={markAuthenticated} />
+        <LoginPage
+          googleEnabled={googleEnabled}
+          passwordEnabled={passwordEnabled}
+          needsInitialSetup={needsInitialSetup}
+          localDevDemoAccount={localDevDemoAccount}
+          onAuthenticated={markAuthenticated}
+        />
       ) : (
         <Routes>
           <Route element={<AppShell />}>

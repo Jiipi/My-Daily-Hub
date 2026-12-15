@@ -35,7 +35,7 @@ export default defineConfig({
     env: {
       ...process.env,
       APP_ENV: 'development',
-      APP_ACCESS_PIN: '2026',
+      VAULT_MASTER_KEY: 'nhip-e2e-vault-master-2026',
       GAS_WEBHOOK_SECRET: 'nhip-e2e-webhook-secret-2026',
       HOST: '127.0.0.1',
       PORT: '3198',

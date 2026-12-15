@@ -3,6 +3,7 @@ import { app } from '../src/server/index';
 import type { Env } from '../src/server/env';
 import { createSqliteDatabase } from '../src/server/db/sqlite-adapter';
 import { resetSchemaReadyFlagForTests } from '../src/server/db/bootstrap';
+import { loginAsDevOwner } from './helpers/auth-session';
 import { decryptSecret, encryptSecret } from '../src/server/auth/secret-vault';
 import {
   generateHoyolabDs,
@@ -63,20 +64,10 @@ describe('Genshin Impact (HoYoLAB) & Google Drive đa tài khoản', () => {
       DB: db,
       APP_ENV: 'development',
       PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn',
-      APP_ACCESS_PIN: '2468',
+      VAULT_MASTER_KEY: 'test-vault-master-2026',
       GAS_WEBHOOK_SECRET: 'test-vault-seed-2026'
     };
-    const loginRes = await app.request(
-      'http://localhost/api/auth/login',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '2468' })
-      },
-      env
-    );
-    expect(loginRes.status).toBe(200);
-    cookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0];
+    cookie = await loginAsDevOwner(env);
   });
 
   afterEach(() => {
@@ -91,7 +82,7 @@ describe('Genshin Impact (HoYoLAB) & Google Drive đa tài khoản', () => {
     // 1. Secret Vault AES-256-GCM
     const secret = 'ltoken_v2=v2_CAISD_secret_value; ltuid_v2=987654321';
     const cipher = await encryptSecret(env, secret);
-    expect(cipher.startsWith('enc:v1:')).toBe(true);
+    expect(cipher.startsWith('enc:v2:')).toBe(true);
     expect(cipher).not.toContain('v2_CAISD');
     expect(await decryptSecret(env, cipher)).toBe(secret);
     expect(await decryptSecret(env, cipher.slice(0, -4) + 'AAAA')).toBeNull();

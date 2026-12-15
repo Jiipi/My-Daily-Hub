@@ -6,7 +6,8 @@ import { resetSchemaReadyFlagForTests, DEFAULT_PROFILE_DNA } from '../src/server
 import { addDaysVn, getVnDateParts } from '../src/shared/date-vn';
 import { buildSanitizedBriefingPrompt } from '../src/server/privacy/airlock';
 import { computeHmacSha256Hex } from '../src/server/auth/webhook-hmac';
-import type { TodayBriefingResponse } from '../src/shared/types';
+import type { AuthStatusResponse, TodayBriefingResponse } from '../src/shared/types';
+import { seedOwnerAccount, TEST_DEV_EMAIL, TEST_DEV_PASSWORD } from './helpers/auth-session';
 
 function makeMinimalWebpBytes(size = 64): Uint8Array {
   const buf = new Uint8Array(size);
@@ -36,7 +37,6 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
       DB: db,
       APP_ENV: 'development',
       PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn',
-      APP_ACCESS_PIN: '2468',
       GAS_WEBHOOK_SECRET: 'test-gas-hmac-secret-999'
     };
   });
@@ -98,20 +98,20 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
     expect(prompt.userText).toContain('work_meeting');
   });
 
-  it('refuses default 2026 PIN fallback and hides localDevHintPin in production environment', async () => {
+  it('hides localDevDemoAccount and refuses legacy PIN login in production environment', async () => {
     const prodEnv: Env = {
       DB: env.DB,
       APP_ENV: 'production',
       PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn',
-      APP_ACCESS_PIN: ''
+      OWNER_GOOGLE_EMAILS: 'owner@gmail.com'
     };
 
     const statusRes = await app.request('https://hub.tranngochung.id.vn/api/auth/status', undefined, prodEnv);
     expect(statusRes.status).toBe(200);
-    const statusJson = (await statusRes.json()) as { authenticated: boolean; localDevHintPin: string | null };
-    expect(statusJson.localDevHintPin).toBeNull();
+    const statusJson = (await statusRes.json()) as AuthStatusResponse;
+    expect(statusJson.localDevDemoAccount).toBeNull();
 
-    const prodLoginAttempt = await app.request(
+    const prodLegacyPinAttempt = await app.request(
       'https://hub.tranngochung.id.vn/api/auth/login',
       {
         method: 'POST',
@@ -120,38 +120,47 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
       },
       prodEnv
     );
-    expect(prodLoginAttempt.status).toBe(503);
+    expect(prodLegacyPinAttempt.status).toBe(400);
   });
 
   it('sets Secure cookie when proxied over HTTPS via Nginx X-Forwarded-Proto', async () => {
-    const prodEnv: Env = {
-      DB: env.DB,
-      APP_ENV: 'production',
-      PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn',
-      APP_ACCESS_PIN: '9876'
-    };
+    const prodDb = createSqliteDatabase(':memory:');
+    try {
+      await seedOwnerAccount(prodDb, {
+        email: 'owner@hub.vn',
+        password: 'ProdStrongPassword#9876',
+        displayName: 'Owner Prod'
+      });
+      const prodEnv: Env = {
+        DB: prodDb,
+        APP_ENV: 'production',
+        PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn'
+      };
 
-    const res = await app.request(
-      'http://hub.tranngochung.id.vn/api/auth/login',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-real-ip': '203.0.113.77',
-          'x-forwarded-proto': 'https'
+      const res = await app.request(
+        'http://hub.tranngochung.id.vn/api/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-real-ip': '203.0.113.77',
+            'x-forwarded-proto': 'https'
+          },
+          body: JSON.stringify({ email: 'owner@hub.vn', password: 'ProdStrongPassword#9876' })
         },
-        body: JSON.stringify({ pin: '9876' })
-      },
-      prodEnv
-    );
-    expect(res.status).toBe(200);
-    const cookieHeader = res.headers.get('set-cookie') ?? '';
-    expect(cookieHeader).toContain('HttpOnly');
-    expect(cookieHeader).toContain('Secure');
-    expect(cookieHeader).toContain('SameSite=Lax');
+        prodEnv
+      );
+      expect(res.status).toBe(200);
+      const cookieHeader = res.headers.get('set-cookie') ?? '';
+      expect(cookieHeader).toContain('HttpOnly');
+      expect(cookieHeader).toContain('Secure');
+      expect(cookieHeader).toContain('SameSite=Lax');
+    } finally {
+      prodDb.close();
+    }
   });
 
-  it('blocks unauthenticated API access, enforces 5-attempt PIN lockout, and unlocks with HttpOnly Lax cookie', async () => {
+  it('blocks unauthenticated API access, enforces 5-attempt login lockout, and unlocks with HttpOnly Lax cookie', async () => {
     const unauth = await app.request('http://localhost/api/briefing/today', undefined, env);
     expect(unauth.status).toBe(401);
 
@@ -161,7 +170,7 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '10.0.0.99' },
-          body: JSON.stringify({ pin: '0000' })
+          body: JSON.stringify({ email: TEST_DEV_EMAIL, password: 'wrong-password' })
         },
         env
       );
@@ -173,7 +182,7 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '10.0.0.99' },
-        body: JSON.stringify({ pin: '2468' })
+        body: JSON.stringify({ email: TEST_DEV_EMAIL, password: TEST_DEV_PASSWORD })
       },
       env
     );
@@ -184,7 +193,7 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '127.0.0.1' },
-        body: JSON.stringify({ pin: '2468' })
+        body: JSON.stringify({ email: TEST_DEV_EMAIL, password: TEST_DEV_PASSWORD })
       },
       env
     );

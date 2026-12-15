@@ -1,4 +1,7 @@
 import type {
+  AuthSessionItem,
+  AuthStatusResponse,
+  AuthUserView,
   BacklogPickResult,
   CalendarCategory,
   ClosetGapAnalysis,
@@ -110,18 +113,48 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getAuthStatus: () =>
-    requestJson<{ authenticated: boolean; localDevHintPin: string | null }>('/api/auth/status'),
+  getAuthStatus: () => requestJson<AuthStatusResponse>('/api/auth/status'),
 
-  login: (pin: string) =>
-    requestJson<{ ok: boolean }>('/api/auth/login', {
+  loginAccount: (payload: { email: string; password: string }) =>
+    requestJson<{ ok: boolean; user: AuthUserView }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ pin })
+      body: JSON.stringify(payload)
+    }),
+
+  setupOwnerAccount: (payload: { displayName: string; email: string; password: string }) =>
+    requestJson<{ ok: boolean; user: AuthUserView }>('/api/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     }),
 
   logout: () =>
     requestJson<{ ok: boolean }>('/api/auth/logout', {
       method: 'POST'
+    }),
+
+  getAuthSessions: () => requestJson<{ sessions: AuthSessionItem[] }>('/api/auth/sessions'),
+
+  revokeAuthSession: (id: string) =>
+    requestJson<{ ok: boolean; revokedCurrent: boolean }>(
+      `/api/auth/sessions/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+
+  revokeOtherAuthSessions: () =>
+    requestJson<{ ok: boolean; revokedCount: number }>('/api/auth/sessions/revoke-others', {
+      method: 'POST'
+    }),
+
+  updateAccountPassword: (payload: { currentPassword?: string; newPassword: string }) =>
+    requestJson<{ ok: boolean; user: AuthUserView }>('/api/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }),
+
+  updateAccountProfile: (payload: { displayName: string }) =>
+    requestJson<{ ok: boolean; user: AuthUserView }>('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
     }),
 
   // --- Nhịp Planner APIs (Phase 2) ---

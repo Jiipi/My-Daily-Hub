@@ -1155,3 +1155,37 @@ export interface SocialOverviewResponse {
   };
 }
 
+// ─── Hệ thống Xác thực Tài khoản (Google OAuth 2.0 + Email/Mật khẩu) ─────────
+export type AuthLoginMethod = 'google' | 'password';
+
+export interface AuthUserView {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  googleLinked: boolean;
+  hasPassword: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface AuthSessionItem {
+  id: string;
+  loginMethod: AuthLoginMethod;
+  userAgent: string;
+  ipHint: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  user: AuthUserView | null;
+  googleEnabled: boolean;
+  passwordEnabled: boolean;
+  needsInitialSetup: boolean;
+  localDevDemoAccount: { email: string; password: string } | null;
+}
+

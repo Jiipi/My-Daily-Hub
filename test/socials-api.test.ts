@@ -3,6 +3,7 @@ import { app } from '../src/server/index';
 import type { Env } from '../src/server/env';
 import { createSqliteDatabase } from '../src/server/db/sqlite-adapter';
 import { resetSchemaReadyFlagForTests } from '../src/server/db/bootstrap';
+import { loginAsDevOwner } from './helpers/auth-session';
 import {
   formatCompactNumberVi,
   parseSocialProfileUrl,
@@ -38,20 +39,9 @@ describe('Mạng xã hội 10 nền tảng (/api/socials)', () => {
     env = {
       DB: db,
       APP_ENV: 'development',
-      PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn',
-      APP_ACCESS_PIN: '2468'
+      PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn'
     };
-    const loginRes = await app.request(
-      'http://localhost/api/auth/login',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: '2468' })
-      },
-      env
-    );
-    expect(loginRes.status).toBe(200);
-    cookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0];
+    cookie = await loginAsDevOwner(env);
   });
 
   afterEach(() => {

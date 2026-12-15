@@ -14,6 +14,7 @@ import {
   generateObsConfigFiles
 } from '../src/server/domain/obs-kit-builder';
 import { buildStoreZip, isValidZipMagicBytes } from '../src/server/domain/zip-builder';
+import { loginAsDevOwner } from './helpers/auth-session';
 
 function createTestEnv(): { env: Env; close: () => void } {
   resetSchemaReadyFlagForTests();
@@ -22,7 +23,6 @@ function createTestEnv(): { env: Env; close: () => void } {
     env: {
       DB: db,
       APP_ENV: 'development',
-      APP_ACCESS_PIN: '2468',
       PUBLIC_ORIGIN: 'http://localhost:8787'
     },
     close: () => db.close()
@@ -30,16 +30,7 @@ function createTestEnv(): { env: Env; close: () => void } {
 }
 
 async function loginAndGetCookie(env: Env): Promise<string> {
-  const res = await app.fetch(
-    new Request('http://localhost:8787/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: '2468' })
-    }),
-    env
-  );
-  expect(res.status).toBe(200);
-  const rawCookie = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  const rawCookie = await loginAsDevOwner(env);
   expect(rawCookie.length).toBeGreaterThan(5);
   return rawCookie;
 }

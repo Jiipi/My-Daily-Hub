@@ -1,15 +1,12 @@
 import { Hono } from 'hono';
 import * as v from 'valibot';
 import type { Env } from './env';
-import { getEffectiveAccessPin, isLocalDevRequest } from './env';
+import { isLocalDevRequest } from './env';
 import { ensureDatabaseReady } from './db/bootstrap';
-import {
-  clearCurrentSession,
-  requireOwnerAuth,
-  validateSessionCookie,
-  verifyPinAndCreateSession
-} from './auth/pin-auth';
+import { requireOwnerAuth } from './auth/account-auth';
+import { migrateLegacyVaultSecretsIfNeeded } from './auth/secret-vault';
 import { verifyGasWebhookHmac } from './auth/webhook-hmac';
+import { protectedAuthRoutes, publicAuthRoutes } from './routes/auth';
 import {
   AddGameWatchSchema,
   AddYoutubeChannelSchema,
@@ -21,7 +18,6 @@ import {
   FeedbackSchema,
   GasCalendarWebhookSchema,
   GenerateContentBridgeSchema,
-  LoginPinSchema,
   ProfileDnaSchema,
   ResolveCoolingItemSchema,
   ToggleMitSchema,
@@ -119,6 +115,7 @@ export const app = new Hono<{ Bindings: Env }>();
 
 app.use('/api/*', async (c, next) => {
   await ensureDatabaseReady(c.env.DB, isLocalDevRequest(c.env, c.req.url));
+  await migrateLegacyVaultSecretsIfNeeded(c.env);
   await next();
   if (!c.res.headers.has('X-Content-Type-Options')) {
     c.res.headers.set('X-Content-Type-Options', 'nosniff');
@@ -166,43 +163,8 @@ app.get('/api/weather/public', async (c) => {
   return c.json(data);
 });
 
-// --- 1. Auth Endpoints ---
-app.get('/api/auth/status', async (c) => {
-  const authenticated = await validateSessionCookie(c);
-  let localDevHintPin: string | null = null;
-  if (!authenticated && isLocalDevRequest(c.env, c.req.url)) {
-    try {
-      const pinInfo = getEffectiveAccessPin(c.env, c.req.url);
-      if (pinInfo.usingDefaultDevPin) {
-        localDevHintPin = pinInfo.pin;
-      }
-    } catch {
-      localDevHintPin = null;
-    }
-  }
-  return c.json({
-    authenticated,
-    localDevHintPin
-  });
-});
-
-app.post('/api/auth/login', async (c) => {
-  const body = await c.req.json().catch(() => null);
-  const parsed = v.safeParse(LoginPinSchema, body);
-  if (!parsed.success) {
-    return c.json({ error: 'INVALID_INPUT', message: 'Mã PIN cần ít nhất 4 ký tự.' }, 400);
-  }
-  const result = await verifyPinAndCreateSession(c, parsed.output.pin);
-  if (!result.ok) {
-    return c.json({ error: 'AUTH_FAILED', message: result.error }, result.status);
-  }
-  return c.json({ ok: true });
-});
-
-app.post('/api/auth/logout', async (c) => {
-  await clearCurrentSession(c);
-  return c.json({ ok: true });
-});
+// --- 1. Auth Endpoints (Google OAuth 2.0 + Email/Mật khẩu) ---
+app.route('/api', publicAuthRoutes);
 
 // --- 2. Scoped Google Apps Script Webhook (HMAC-SHA256 + 64KB Guard) ---
 app.post('/api/webhooks/calendar', async (c) => {
@@ -296,6 +258,7 @@ app.post('/api/webhooks/calendar', async (c) => {
 // --- 3. Protected Owner API Routes ---
 app.use('/api/*', requireOwnerAuth);
 
+app.route('/api', protectedAuthRoutes);
 app.route('/api', plannerRoutes);
 app.route('/api/tracker', trackerRoutes);
 app.route('/api', phase3Routes);

@@ -16,8 +16,9 @@ export function MobileTabBar() {
   const queryClient = useQueryClient();
   const todayVn = useTodayVn();
   const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
-  const { authenticated, logout } = useAuth();
+  const { authenticated, user, logout } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [avatarBroken, setAvatarBroken] = useState(false);
 
   const primaryItems = MOBILE_PRIMARY_NAV_IDS.map(
     (id) => NAV_ITEMS.find((item) => item.id === id)!
@@ -152,6 +153,38 @@ export function MobileTabBar() {
           </SheetHeader>
 
           <div className="px-4 space-y-5">
+            {authenticated && user && (
+              <button
+                type="button"
+                onClick={() => go('/settings#account')}
+                className="w-full rounded-2xl border border-border/80 bg-surface/85 hover:bg-surface-2 p-3 flex items-center gap-3 text-left cursor-pointer transition-colors"
+              >
+                {user.avatarUrl && !avatarBroken ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarBroken(true)}
+                    className="size-10 rounded-full object-cover border border-border shrink-0"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="size-10 rounded-full bg-accent text-accent-fg font-display text-sm font-bold inline-flex items-center justify-center shrink-0"
+                  >
+                    {(user.displayName || user.email || 'N').trim().slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-ink truncate">
+                    {user.displayName}
+                  </span>
+                  <span className="block text-xs text-ink-muted truncate">{user.email}</span>
+                </div>
+                <span className="text-[11px] font-medium text-accent shrink-0">Tài khoản</span>
+              </button>
+            )}
+
             {/* Quick Theme & Accent Dock */}
             <div className="rounded-2xl border border-border/80 bg-surface-2/60 p-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -266,7 +299,7 @@ export function MobileTabBar() {
                   className="w-full min-h-11 rounded-2xl border border-status-danger/30 bg-status-danger-soft text-status-danger-fg text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <LogOut className="size-4" />
-                  <span>Khóa phiên PIN</span>
+                  <span>Đăng xuất</span>
                 </button>
               </div>
             )}

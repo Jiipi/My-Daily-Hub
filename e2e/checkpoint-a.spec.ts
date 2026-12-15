@@ -14,14 +14,20 @@ async function setTheme(page: Page, mode: 'light' | 'dark') {
   await page.waitForTimeout(180);
 }
 
-async function loginWithDevPin(page: Page) {
+async function loginWithDevAccount(page: Page) {
   await page.goto('/');
-  const pinInput = page.getByLabel('Mã PIN');
-  if (await pinInput.isVisible({ timeout: 2500 }).catch(() => false)) {
-    await pinInput.fill('2026');
-    await page.getByRole('button', { name: /Mở khóa/i }).click();
+  const emailInput = page.getByLabel('Email');
+  const mainHeading = page.locator('main#main-content h1').first();
+  await Promise.race([
+    emailInput.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined),
+    mainHeading.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined)
+  ]);
+  if (await emailInput.isVisible()) {
+    await emailInput.fill('dev@nhip.local');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('nhip-dev-password');
+    await page.getByRole('button', { name: /^Đăng nhập$/i }).click();
   }
-  await expect(page.locator('main#main-content h1').first()).toBeVisible({ timeout: 10000 });
+  await expect(mainHeading).toBeVisible({ timeout: 10000 });
 }
 
 async function expectNoSeriousA11yIssues(page: Page, label: string) {
@@ -41,7 +47,7 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
   test('captures styleguide & app shell at 1440/375 × light/dark and passes Axe AA', async ({
     page
   }) => {
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
 
     // 1. Desktop 1440 × Light & Dark — App Shell (/)
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -114,7 +120,7 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
   test('verifies keyboard shortcuts, legacy URL redirects, share target, and /classic preservation', async ({
     page
   }) => {
-    await loginWithDevPin(page);
+    await loginWithDevAccount(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Keyboard shortcuts 1-4 & N & Esc

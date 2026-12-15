@@ -1,4 +1,4 @@
-import { timingSafeEqualStr } from './pin-auth';
+import { timingSafeEqualStr } from './account-auth';
 
 const MAX_SKEW_SECONDS = 300; // 5 minutes replay protection
 

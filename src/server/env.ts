@@ -4,7 +4,14 @@ export interface Env {
   DB: HubDatabase;
   APP_ENV?: string;
   PUBLIC_ORIGIN?: string;
+  /** Chỉ giữ để giải mã dữ liệu vault enc:v1 cũ khi chuyển đổi sang VAULT_MASTER_KEY; không còn dùng để đăng nhập PIN */
   APP_ACCESS_PIN?: string;
+  /** Khoá chủ AES-256-GCM độc lập cho secret-vault (enc:v2) */
+  VAULT_MASTER_KEY?: string;
+  /** Danh sách Gmail chủ sở hữu được phép đăng nhập (cách nhau bằng dấu phẩy) */
+  OWNER_GOOGLE_EMAILS?: string;
+  /** Mật khẩu tài khoản dev chỉ dùng trên localhost khi APP_ENV=development */
+  AUTH_DEV_PASSWORD?: string;
   GEMINI_API_KEY?: string;
   IMAGEKIT_PRIVATE_KEY?: string;
   IMAGEKIT_URL_ENDPOINT?: string;
@@ -19,6 +26,9 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
 }
 
+export const DEV_LOCAL_EMAIL = 'dev@nhip.local';
+export const DEV_LOCAL_DEFAULT_PASSWORD = 'nhip-dev-password';
+
 export function isLoopbackRequest(requestUrl: string): boolean {
   try {
     const hostname = new URL(requestUrl).hostname.toLowerCase();
@@ -32,18 +42,13 @@ export function isLocalDevRequest(env: Env, requestUrl: string): boolean {
   return env.APP_ENV === 'development' && isLoopbackRequest(requestUrl);
 }
 
-export function getEffectiveAccessPin(
-  env: Env,
-  requestUrl: string
-): { pin: string; usingDefaultDevPin: boolean } {
-  const configured = env.APP_ACCESS_PIN?.trim();
-  if (configured && configured.length >= 4) {
-    // Chỉ hiển thị gợi ý PIN 2026 trên localhost khi đang để mặc định 2026 ở chế độ development
-    const isDefaultHint = configured === '2026' && isLocalDevRequest(env, requestUrl);
-    return { pin: configured, usingDefaultDevPin: isDefaultHint };
+export function getOwnerGoogleAllowlist(env: Env): string[] {
+  const raw = env.OWNER_GOOGLE_EMAILS?.trim() ?? '';
+  if (!raw) return [];
+  const unique = new Set<string>();
+  for (const part of raw.split(/[\s,;]+/)) {
+    const clean = part.trim().toLowerCase();
+    if (clean && clean.includes('@')) unique.add(clean);
   }
-  if (!isLocalDevRequest(env, requestUrl)) {
-    throw new Error('APP_ACCESS_PIN must be explicitly configured (>= 4 chars) in production');
-  }
-  return { pin: '2026', usingDefaultDevPin: true };
+  return Array.from(unique);
 }

@@ -9,8 +9,6 @@ import {
   Image as ImageIcon,
   Keyboard,
   Loader2,
-  Lock,
-  LogOut,
   RefreshCw,
   Save,
   SlidersHorizontal,
@@ -23,7 +21,6 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { compressWallpaperImage } from '@/lib/image-pipeline';
 import { getCmdShortcutLabel } from '@/lib/platform';
-import { useAuth } from '@/app/providers/AuthProvider';
 import {
   ACCENT_PRESETS,
   type AccentKey,
@@ -40,6 +37,7 @@ import {
 } from '@/features/preferences/queries';
 import { TrackerLoadGuard } from '@/features/tracker/TrackerLoadGuard';
 import { LocationPickerPopover } from '@/features/today/LocationPickerPopover';
+import { AccountSecuritySection } from './AccountSecuritySection';
 import { MemoryRulesSection } from './MemoryRulesSection';
 import {
   readClassicLocalStorageSnapshot,
@@ -134,7 +132,6 @@ function downloadJsonBlob(obj: unknown, filename: string) {
 export function SettingsPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { logout } = useAuth();
   const { theme, resolvedTheme, setTheme, accent, setAccent, reducedMotion, setReducedMotion } =
     useTheme();
   const { preferences } = usePreferences();
@@ -205,11 +202,17 @@ export function SettingsPage() {
   const todayVn = useTodayVn();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
-    location.hash === '#import' ? 'data' : 'appearance'
+    location.hash === '#import' || location.hash === '#account' || location.hash === '#security'
+      ? 'data'
+      : 'appearance'
   );
 
   useEffect(() => {
-    if (location.hash === '#import') {
+    if (
+      location.hash === '#import' ||
+      location.hash === '#account' ||
+      location.hash === '#security'
+    ) {
       setActiveTab('data');
     }
   }, [location.hash]);
@@ -724,7 +727,7 @@ export function SettingsPage() {
             value="data"
             className="flex-none h-auto min-h-9 px-3 py-1.5 text-xs sm:text-sm"
           >
-            Dữ liệu &amp; Nâng cao
+            Tài khoản &amp; Dữ liệu
           </TabsTrigger>
         </TabsList>
 
@@ -1673,8 +1676,10 @@ export function SettingsPage() {
           )}
         </TabsContent>
 
-        {/* TAB 3: DỮ LIỆU & NÂNG CAO */}
+        {/* TAB 3: TÀI KHOẢN, BẢO MẬT & DỮ LIỆU */}
         <TabsContent value="data" className="space-y-5">
+          <AccountSecuritySection />
+
           <div className="grid gap-5 lg:grid-cols-2 items-start">
             {/* Dữ liệu & Sao lưu */}
             <Card id="import" className="min-w-0">
@@ -1738,7 +1743,7 @@ export function SettingsPage() {
               </CardContent>
             </Card>
 
-            {/* Cột phải: Kết nối dịch vụ + Bảo mật phiên */}
+            {/* Cột phải: Kết nối dịch vụ */}
             <div className="space-y-5 min-w-0">
               <Card className="min-w-0">
                 <CardHeader className="flex flex-row items-center justify-between gap-2">
@@ -1788,32 +1793,6 @@ export function SettingsPage() {
                       </Badge>
                     </div>
                   ))}
-                </CardContent>
-              </Card>
-
-              {/* Bảo mật phiên PIN */}
-              <Card className="min-w-0">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Lock className="size-4 text-ink-muted" aria-hidden="true" />
-                    <span>Bảo mật phiên</span>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-ink-secondary max-w-sm">
-                    Khoá phiên làm việc trên thiết bị này và yêu cầu nhập lại mã PIN ở lần mở tiếp
-                    theo.
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void logout()}
-                    className="min-h-10 text-status-danger-fg hover:bg-status-danger-soft hover:text-status-danger-fg"
-                  >
-                    <LogOut className="size-3.5" aria-hidden="true" />
-                    <span>Khoá phiên PIN</span>
-                  </Button>
                 </CardContent>
               </Card>
             </div>

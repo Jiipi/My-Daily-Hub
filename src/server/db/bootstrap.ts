@@ -47,8 +47,25 @@ export const DEFAULT_PROFILE_DNA: Omit<ProfileDna, 'updatedAt'> = {
 };
 
 const SCHEMA_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS auth_users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT,
+    google_sub TEXT UNIQUE,
+    password_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner')),
+    last_login_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
+    id TEXT,
+    user_id TEXT REFERENCES auth_users(id) ON DELETE CASCADE,
+    login_method TEXT NOT NULL DEFAULT 'google',
+    ip_hint TEXT NOT NULL DEFAULT '',
+    created_at TEXT,
     expires_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
     user_agent TEXT
@@ -687,6 +704,34 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
     if (!plannerEventColSet.has('recurrence_exdates_json')) {
       await db.prepare(`ALTER TABLE planner_events ADD COLUMN recurrence_exdates_json TEXT`).run();
     }
+
+    const sessionColumns = await db
+      .prepare(`PRAGMA table_info(sessions)`)
+      .all<{ name: string }>();
+    const sessionColSet = new Set(sessionColumns.results.map((col) => col.name));
+    if (!sessionColSet.has('id')) {
+      await db.prepare(`ALTER TABLE sessions ADD COLUMN id TEXT`).run();
+    }
+    if (!sessionColSet.has('user_id')) {
+      await db
+        .prepare(`ALTER TABLE sessions ADD COLUMN user_id TEXT REFERENCES auth_users(id) ON DELETE CASCADE`)
+        .run();
+    }
+    if (!sessionColSet.has('login_method')) {
+      await db
+        .prepare(`ALTER TABLE sessions ADD COLUMN login_method TEXT NOT NULL DEFAULT 'google'`)
+        .run();
+    }
+    if (!sessionColSet.has('ip_hint')) {
+      await db
+        .prepare(`ALTER TABLE sessions ADD COLUMN ip_hint TEXT NOT NULL DEFAULT ''`)
+        .run();
+    }
+    if (!sessionColSet.has('created_at')) {
+      await db.prepare(`ALTER TABLE sessions ADD COLUMN created_at TEXT`).run();
+    }
+    // Dọn các phiên PIN cũ không gắn user_id khi nâng cấp lên hệ thống Tài khoản
+    await db.prepare(`DELETE FROM sessions WHERE user_id IS NULL`).run();
 
     await db
       .prepare(
