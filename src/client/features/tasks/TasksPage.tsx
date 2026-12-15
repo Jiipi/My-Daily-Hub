@@ -960,10 +960,26 @@ export function TasksPage() {
 
   return (
     <div className="space-y-5">
-      <header className="border-b border-border pb-4">
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-          Việc &amp; Dự án
-        </h1>
+      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1.5 min-w-0">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
+            Việc &amp; Dự án
+          </h1>
+          <p className="text-xs sm:text-sm text-ink-secondary">
+            Gõ tiếng Việt tự nhiên (VD: &ldquo;mai 9h họp dự án !2&rdquo;) · Đồng bộ hai chiều với MIT &amp; Lịch.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs tabular-nums shrink-0">
+          <span className="rounded-full bg-surface/85 dark:bg-surface-2/75 border border-border/80 px-2.5 py-1 text-ink font-medium">
+            {tabCounts.today} hôm nay
+          </span>
+          <span className="rounded-full bg-surface/80 dark:bg-surface-2/65 border border-border/75 px-2.5 py-1 text-ink-secondary">
+            {tabCounts.inbox} hộp thư
+          </span>
+          <span className="rounded-full bg-surface/80 dark:bg-surface-2/65 border border-border/75 px-2.5 py-1 text-ink-secondary">
+            {tabCounts.upcoming} sắp tới
+          </span>
+        </div>
       </header>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as TasksTab)} className="space-y-4">

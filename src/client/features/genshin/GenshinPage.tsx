@@ -295,8 +295,8 @@ export function GenshinPage() {
 
   return (
     <div className="space-y-6">
-      {/* Đầu trang */}
-      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      {/* Hero Bento Header */}
+      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1.5">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
             Genshin Impact

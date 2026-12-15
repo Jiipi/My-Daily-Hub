@@ -78,7 +78,7 @@ const CLIMATE_SURFACES = [
     title: 'Mưa lớn · Độ ẩm cao',
     token: '--climate-rain-*',
     note: 'Ưu tiên áo khoác trượt nước & quần ống gọn.',
-    cls: 'bg-climate-rain-bg border-climate-rain-border',
+    cls: 'climate-glass-rain',
     icon: CloudRain
   },
   {
@@ -86,7 +86,7 @@ const CLIMATE_SURFACES = [
     title: 'Nắng gắt · 35°C+',
     token: '--climate-heat-*',
     note: 'Chọn chất liệu linen/cotton thoáng khí, màu sáng.',
-    cls: 'bg-climate-heat-bg border-climate-heat-border',
+    cls: 'climate-glass-heat',
     icon: ThermometerSun
   },
   {
@@ -94,7 +94,7 @@ const CLIMATE_SURFACES = [
     title: 'Se lạnh · Gió biển',
     token: '--climate-cool-*',
     note: 'Thêm lớp cardigan hoặc áo khoác gió nhẹ.',
-    cls: 'bg-climate-cool-bg border-climate-cool-border',
+    cls: 'climate-glass-cool',
     icon: Wind
   },
   {
@@ -102,7 +102,7 @@ const CLIMATE_SURFACES = [
     title: 'Khô ráo · Dịu mát',
     token: '--climate-dry-*',
     note: 'Tự do phối đồ chuẩn nhịp sống hằng ngày.',
-    cls: 'bg-climate-dry-bg border-climate-dry-border',
+    cls: 'climate-glass-dry',
     icon: Sun
   }
 ] as const;
@@ -136,20 +136,20 @@ export function StyleguidePage() {
 
   return (
     <div className="space-y-8 pb-8">
-      {/* Masthead */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-6">
+      {/* Hero Bento Masthead */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-accent">
-            <span>DESIGN.md</span>
+          <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-accent font-semibold">
+            <span>DESIGN SYSTEM 3.0</span>
             <span className="text-ink-muted">/</span>
-            <span>Paper &amp; Ink 2.0 · Cobalt</span>
+            <span>Modern Bento &amp; Glass</span>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
             Hệ thống thiết kế Nhịp
           </h1>
           <p className="text-sm text-ink-secondary">
-            Bề mặt giấy ấm, mực sâu có độ tương phản cao, chữ tự host hỗ trợ đủ dấu tiếng Việt
-            (Fraunces · Geist · Geist Mono) và chuyển động tiết chế 120–260ms.
+            Thẻ Bento nổi khối, bề mặt kính mờ phản xạ sắc thái màu điểm nhấn &amp; thời tiết,
+            tương phản WCAG 2.1 AA ở cả Sáng lẫn Tối, chữ tự host tiếng Việt (Fraunces · Geist · Geist Mono).
           </p>
         </div>
 

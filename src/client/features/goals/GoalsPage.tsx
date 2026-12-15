@@ -232,8 +232,8 @@ export function GoalsPage() {
 
   return (
     <div className="space-y-8">
-      {/* Page Masthead */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
+      {/* Hero Bento Masthead */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted tabular-nums">
             <span>

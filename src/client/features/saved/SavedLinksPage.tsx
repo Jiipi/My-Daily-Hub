@@ -279,7 +279,7 @@ export function SavedLinksPage() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1.5">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
             Đã lưu

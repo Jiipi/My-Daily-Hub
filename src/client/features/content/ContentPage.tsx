@@ -165,8 +165,8 @@ export function ContentPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
+      {/* Hero Bento Header */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Nội dung

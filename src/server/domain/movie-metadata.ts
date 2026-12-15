@@ -266,16 +266,29 @@ interface WikidataEntity {
     vi?: { value?: string };
     en?: { value?: string };
   };
+  descriptions?: {
+    vi?: { value?: string };
+    en?: { value?: string };
+  };
   claims?: Record<
     string,
     Array<{
       mainsnak?: {
         datavalue?: {
-          value?: string | { id?: string };
+          value?: string | { id?: string; time?: string };
         };
       };
     }>
   >;
+}
+
+interface ViWikiHit {
+  qid: string;
+  viPageTitle: string;
+  rawTitle: string;
+  extract: string;
+  thumbnailUrl: string | null;
+  isPrefixMatch: boolean;
 }
 
 interface EnrichedWork {
@@ -312,6 +325,174 @@ function extractClaimStrings(entity: WikidataEntity | undefined, prop: string): 
     }
   }
   return out;
+}
+
+function extractClaimYear(entity: WikidataEntity | undefined, prop: string): number | null {
+  const list = entity?.claims?.[prop] ?? [];
+  for (const item of list) {
+    const val = item.mainsnak?.datavalue?.value;
+    if (val && typeof val === 'object' && typeof val.time === 'string') {
+      const m = val.time.match(/^[+-]?(\d{4})/);
+      if (m) {
+        const y = Number(m[1]);
+        if (y >= 1900 && y <= 2100) return y;
+      }
+    }
+  }
+  return null;
+}
+
+const WIKIDATA_MEDIA_INSTANCE_QIDS = new Set([
+  'Q11424', // film
+  'Q5398426', // television series
+  'Q1107', // anime
+  'Q506240', // television film
+  'Q1259759', // miniseries
+  'Q63952888', // anime television series
+  'Q24856', // film series
+  'Q526877', // web series
+  'Q15416', // television program
+  'Q21191270', // television series episode (rarely matched)
+  'Q202866' // animated film
+]);
+
+function inferWikiFallbackWork(w: ViWikiHit, entity: WikidataEntity | undefined): EnrichedWork | null {
+  if (/^(danh sách|thể loại|bản mẫu)\b/i.test(w.rawTitle)) return null;
+
+  const p31s = extractClaimStrings(entity, 'P31');
+  // Q5 = human (diễn viên, ca sĩ, đạo diễn...) -> tuyệt đối không trả về như phim
+  if (p31s.includes('Q5')) return null;
+
+  const descVi = entity?.descriptions?.vi?.value ?? '';
+  const descEn = entity?.descriptions?.en?.value ?? '';
+  const extract = w.extract ?? '';
+  const combined = `${w.rawTitle} ${descVi} ${descEn} ${extract}`;
+
+  // Loại các bài viết về người, địa danh hoặc vụ việc không phải phim
+  const introHead = `${descVi} ${extract.slice(0, 180)}`.toLowerCase();
+  if (
+    /(?:\((?:sinh|mất)\s|sinh ngày\s|sinh năm\s|là (?:một )?(?:nam |nữ )?(?:diễn viên|ca sĩ|đạo diễn|nhạc sĩ|nhà thơ|nhà văn|chính trị gia|cầu thủ|nhân vật|vụ trộm|khu du lịch|khu di tích|thành phố|tỉnh|quận))/.test(
+      introHead
+    ) &&
+    !/\b(phim truyền hình|bộ phim|phim điện ảnh|phim hoạt hình|tv[- ]?series)\b/i.test(introHead)
+  ) {
+    return null;
+  }
+
+  const hasMediaInstance = p31s.some((q) => WIKIDATA_MEDIA_INSTANCE_QIDS.has(q));
+  const hasMediaTitleTag = /\((phim|phim truyền hình|loạt phim|anime)/i.test(w.rawTitle);
+  const hasMediaText =
+    /\b(phim truyền hình|phim điện ảnh|bộ phim|phim hoạt hình|phim ngắn|phim chiếu rạp|web drama|sitcom|tv[- ]?series|television series|television drama|feature film|anime|chương trình truyền hình nhiều tập)\b/i.test(
+      combined
+    );
+
+  if (!hasMediaInstance && !hasMediaTitleTag && !hasMediaText) return null;
+
+  // Xác định thể loại: anime / series / movie
+  let kind: MovieKind = 'movie';
+  if (
+    p31s.includes('Q1107') ||
+    p31s.includes('Q63952888') ||
+    /\banime\b/i.test(combined) ||
+    (/phim hoạt hình/i.test(combined) && /nhật bản|trung quốc|japanese/i.test(combined))
+  ) {
+    kind = 'anime';
+  } else if (
+    p31s.includes('Q5398426') ||
+    p31s.includes('Q1259759') ||
+    p31s.includes('Q526877') ||
+    /\b(phim truyền hình|phim bộ|loạt phim|tv[- ]?series|television series|web drama|sitcom|vfc|vtv\d?|số tập)\b/i.test(
+      combined
+    )
+  ) {
+    kind = 'series';
+  }
+
+  // Quốc gia
+  const countryCodes: string[] = [];
+  for (const cq of extractClaimStrings(entity, 'P495')) {
+    if (COUNTRY_QID_TO_ISO[cq]) countryCodes.push(COUNTRY_QID_TO_ISO[cq]);
+  }
+  if (countryCodes.length === 0) {
+    if (/việt nam|đài truyền hình việt nam|\bvtv\d?\b|\bvfc\b|\bhtv\d?\b/i.test(combined)) {
+      countryCodes.push('VN');
+    } else if (/hàn quốc|korean|\btvn\b|\bsbs\b|\bkbs2?\b|\bmbc\b|\bjtbc\b/i.test(combined)) {
+      countryCodes.push('KR');
+    } else if (/trung quốc|chinese|youku|iqiyi|tencent|wetv|mango tv/i.test(combined)) {
+      countryCodes.push('CN');
+    } else if (/nhật bản|japanese/i.test(combined)) {
+      countryCodes.push('JP');
+    } else if (/thái lan|thai|\bgmm\s?25\b|\bgmmtv\b/i.test(combined)) {
+      countryCodes.push('TH');
+    } else if (/hoa kỳ|mỹ\b|american/i.test(combined)) {
+      countryCodes.push('US');
+    }
+  }
+
+  // Đài phát sóng / nền tảng
+  let rawNetwork: string | null = null;
+  for (const nq of [...extractClaimStrings(entity, 'P449'), ...extractClaimStrings(entity, 'P750')]) {
+    if (NETWORK_QID_TO_NAME[nq]) {
+      rawNetwork = NETWORK_QID_TO_NAME[nq];
+      break;
+    }
+  }
+  if (!rawNetwork) {
+    const netPatterns: Array<[RegExp, string]> = [
+      [/\b(vtv\d?|vfc|đài truyền hình việt nam)\b/i, 'VTV'],
+      [/\bhtv\d?\b/i, 'HTV'],
+      [/\bvieon\b/i, 'VieON'],
+      [/\bfpt play\b/i, 'FPT Play'],
+      [/\bnetflix\b/i, 'Netflix'],
+      [/\btvn\b/i, 'tvN'],
+      [/\bsbs\b/i, 'SBS'],
+      [/\bkbs2?\b/i, 'KBS2'],
+      [/\bmbc\b/i, 'MBC'],
+      [/\bjtbc\b/i, 'JTBC'],
+      [/\byouku\b/i, 'Youku'],
+      [/\biqiyi\b/i, 'iQIYI'],
+      [/\b(tencent|wetv)\b/i, 'Tencent Video (WeTV)'],
+      [/\bmango tv\b/i, 'Mango TV'],
+      [/\bdisney\+/i, 'Disney+'],
+      [/\bhbo\b/i, 'HBO / Max']
+    ];
+    for (const [re, name] of netPatterns) {
+      if (re.test(combined)) {
+        rawNetwork = name;
+        break;
+      }
+    }
+  }
+
+  // Năm phát sóng / ra mắt
+  let year = extractClaimYear(entity, 'P580') ?? extractClaimYear(entity, 'P577');
+  if (!year) {
+    const yearMatch =
+      `${descVi} ${descEn} ${extract}`.match(/(?:năm|ra mắt|phát sóng|tháng \d+ năm)\s*(19\d{2}|20\d{2})\b/i) ??
+      `${descVi} ${descEn} ${extract}`.match(/\b(19\d{2}|20\d{2})\b/);
+    if (yearMatch) {
+      year = Number(yearMatch[1]);
+    }
+  }
+
+  const enLabel = entity?.labels?.en?.value?.trim() || null;
+  const originalTitle =
+    enLabel && enLabel.toLowerCase() !== w.viPageTitle.toLowerCase() ? enLabel.slice(0, 160) : null;
+
+  return {
+    externalSource: 'wikipedia',
+    externalId: w.qid,
+    imdbId: null,
+    title: w.viPageTitle.slice(0, 160),
+    originalTitle,
+    year,
+    kind,
+    countryCodes,
+    language: countryCodes.includes('VN') ? 'vi' : null,
+    rawNetwork,
+    posterUrl: optimizePosterUrl(w.thumbnailUrl),
+    castHint: null
+  };
 }
 
 function cleanWikiPageTitle(raw: string): string {
@@ -457,25 +638,17 @@ async function lookupImdbById(imdbId: string): Promise<RawImdbHit | null> {
   return (data?.d ?? []).find((x) => x.id === imdbId) ?? null;
 }
 
-async function searchVietnameseWikipediaWorks(query: string): Promise<
-  Array<{
-    qid: string;
-    viPageTitle: string;
-  }>
-> {
-  const searchQuery = /phim|anime/i.test(query) ? query : `${query} phim`;
-  const url = `https://vi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=5&prop=pageprops&ppprop=wikibase_item&format=json`;
+interface WikiApiPage {
+  index?: number;
+  title?: string;
+  extract?: string;
+  thumbnail?: { source?: string };
+  pageprops?: { wikibase_item?: string };
+}
+
+async function fetchViWikiGenerator(url: string, isPrefixMatch: boolean): Promise<ViWikiHit[]> {
   const data = await safeFetchJson<{
-    query?: {
-      pages?: Record<
-        string,
-        {
-          index?: number;
-          title?: string;
-          pageprops?: { wikibase_item?: string };
-        }
-      >;
-    };
+    query?: { pages?: Record<string, WikiApiPage> };
   }>(url, { headers: { 'User-Agent': HUB_UA } }, 2800);
 
   const pages = Object.values(data?.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
@@ -483,18 +656,46 @@ async function searchVietnameseWikipediaWorks(query: string): Promise<
     .filter((p) => Boolean(p.pageprops?.wikibase_item && p.title))
     .map((p) => ({
       qid: p.pageprops!.wikibase_item!,
-      viPageTitle: cleanWikiPageTitle(p.title!)
+      viPageTitle: cleanWikiPageTitle(p.title!),
+      rawTitle: p.title!,
+      extract: p.extract ?? '',
+      thumbnailUrl: p.thumbnail?.source ?? null,
+      isPrefixMatch
     }));
+}
+
+async function searchVietnameseWikipediaWorks(query: string): Promise<ViWikiHit[]> {
+  const searchQuery = /phim|anime/i.test(query) ? query : `${query} phim`;
+  const commonProps =
+    'prop=pageprops|pageimages|extracts&ppprop=wikibase_item&piprop=thumbnail&pithumbsize=500&exintro=1&explaintext=1&exsentences=2&exlimit=6&format=json';
+  const searchUrl = `https://vi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=6&${commonProps}`;
+  const prefixUrl = `https://vi.wikipedia.org/w/api.php?action=query&generator=prefixsearch&gpssearch=${encodeURIComponent(query)}&gpslimit=4&${commonProps}`;
+
+  const [prefixHits, searchHits] = await Promise.all([
+    fetchViWikiGenerator(prefixUrl, true),
+    fetchViWikiGenerator(searchUrl, false)
+  ]);
+
+  const seenQids = new Set<string>();
+  const merged: ViWikiHit[] = [];
+
+  // Ưu tiên kết quả khớp đầu tên (VD: "Mùa hè năm ấy", "Khó dỗ dành", "Khi anh chạy về phía em") trước
+  for (const hit of [...prefixHits, ...searchHits]) {
+    if (seenQids.has(hit.qid)) continue;
+    seenQids.add(hit.qid);
+    merged.push(hit);
+  }
+  return merged.slice(0, 8);
 }
 
 async function fetchWikidataEntities(qids: string[]): Promise<Record<string, WikidataEntity>> {
   const unique = Array.from(new Set(qids.filter((q) => /^Q\d+$/.test(q)))).slice(0, 16);
   if (unique.length === 0) return {};
-  const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${unique.join('|')}&props=labels|claims&languages=vi|en&format=json`;
+  const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${unique.join('|')}&props=labels|descriptions|claims&languages=vi|en&format=json`;
   const data = await safeFetchJson<{ entities?: Record<string, WikidataEntity> }>(
     url,
     { headers: { 'User-Agent': HUB_UA } },
-    2800
+    3800
   );
   return data?.entities ?? {};
 }
@@ -631,7 +832,7 @@ export async function searchMovieCatalog(
   }
 
   const nowIso = new Date().toISOString();
-  const cacheKey = `movie_search:v1:${cleanQuery.toLowerCase()}`;
+  const cacheKey = `movie_search:v2:${cleanQuery.toLowerCase()}`;
 
   const cached = await env.DB.prepare(
     `SELECT payload_json, expires_at FROM media_lookup_cache WHERE cache_key = ?`
@@ -697,60 +898,102 @@ export async function searchMovieCatalog(
   const imdbSearchQids = await findWikidataQidsByImdbIds(Array.from(worksByImdb.keys()));
   const entities = await fetchWikidataEntities([...wikiQids, ...imdbSearchQids]);
 
-  // Thu thập những IMDb ID mới phát hiện từ Wikipedia tiếng Việt để lấy poster chuẩn từ IMDb
-  const missingImdbLookups: Array<{ imdbId: string; viTitle: string; entity: WikidataEntity }> = [];
+  // Thu thập kết quả theo đúng thứ tự liên quan từ Wikipedia tiếng Việt:
+  // - Có IMDb ID -> lấy thêm poster/năm từ IMDb
+  // - Không có IMDb ID (VD: phim truyền hình VTV như "Mùa hè năm ấy") -> vẫn giữ lại bằng dữ liệu Wikipedia + Wikidata
+  const missingImdbIds: string[] = [];
+  const wikiMetaByQid = new Map<string, { hit: ViWikiHit; imdbId: string | null; entity: WikidataEntity | undefined }>();
   for (const w of viWikiHits) {
     const ent = entities[w.qid];
-    if (!ent) continue;
     const imdbIds = extractClaimStrings(ent, 'P345').filter((id) => /^tt\d+$/.test(id));
-    const imdbId = imdbIds[0];
-    if (!imdbId) continue;
-    if (!worksByImdb.has(imdbId)) {
-      missingImdbLookups.push({ imdbId, viTitle: w.viPageTitle, entity: ent });
+    const imdbId = imdbIds[0] ?? null;
+    wikiMetaByQid.set(w.qid, { hit: w, imdbId, entity: ent });
+    if (imdbId && !worksByImdb.has(imdbId) && missingImdbIds.length < 5) {
+      missingImdbIds.push(imdbId);
     }
   }
 
-  if (missingImdbLookups.length > 0) {
+  const fetchedImdbById = new Map<string, RawImdbHit | null>();
+  if (missingImdbIds.length > 0) {
     const fetched = await Promise.all(
-      missingImdbLookups.slice(0, 4).map(async (item) => ({
-        ...item,
-        hit: await lookupImdbById(item.imdbId)
+      missingImdbIds.map(async (imdbId) => ({
+        imdbId,
+        hit: await lookupImdbById(imdbId)
       }))
     );
     for (const item of fetched) {
-      const kind = mapImdbQidToKind(item.hit?.qid) ?? 'series';
-      const enTitle = item.hit?.l || item.entity.labels?.en?.value || item.viTitle;
-      // Đặt kết quả khớp tiếng Việt lên trước
-      const existingEntries = Array.from(worksByImdb.entries());
-      worksByImdb.clear();
-      worksByImdb.set(item.imdbId, {
-        externalSource: 'imdb',
-        externalId: item.imdbId,
-        imdbId: item.imdbId,
-        title: item.viTitle.slice(0, 160),
-        originalTitle:
-          enTitle && enTitle.toLowerCase() !== item.viTitle.toLowerCase() ? enTitle.slice(0, 160) : null,
-        year: typeof item.hit?.y === 'number' ? item.hit.y : null,
-        kind,
-        countryCodes: [],
-        language: null,
-        rawNetwork: null,
-        posterUrl: optimizePosterUrl(item.hit?.i?.imageUrl ?? null),
-        castHint: item.hit?.s ?? null
-      });
-      for (const [k, v] of existingEntries) worksByImdb.set(k, v);
+      fetchedImdbById.set(item.imdbId, item.hit);
     }
   }
 
+  // Giữ đúng thứ tự liên quan của viWikiHits (không đảo ngược như trước)
+  const prioritizedWikiWorks: EnrichedWork[] = [];
+  const prioritizedImdbIds = new Set<string>();
+  const wikiStandaloneById = new Map<string, EnrichedWork>();
+
+  for (const w of viWikiHits) {
+    const meta = wikiMetaByQid.get(w.qid);
+    if (!meta) continue;
+    const { imdbId, entity } = meta;
+    if (imdbId) {
+      if (prioritizedImdbIds.has(imdbId)) continue;
+      prioritizedImdbIds.add(imdbId);
+      const existing = worksByImdb.get(imdbId);
+      if (existing) {
+        if (w.viPageTitle.toLowerCase() !== existing.title.toLowerCase()) {
+          existing.originalTitle = existing.originalTitle ?? existing.title;
+          existing.title = w.viPageTitle.slice(0, 160);
+        }
+        prioritizedWikiWorks.push(existing);
+      } else {
+        const imdbHit = fetchedImdbById.get(imdbId) ?? null;
+        const kind = mapImdbQidToKind(imdbHit?.qid) ?? 'series';
+        const enTitle = imdbHit?.l || entity?.labels?.en?.value || w.viPageTitle;
+        const work: EnrichedWork = {
+          externalSource: 'imdb',
+          externalId: imdbId,
+          imdbId,
+          title: w.viPageTitle.slice(0, 160),
+          originalTitle:
+            enTitle && enTitle.toLowerCase() !== w.viPageTitle.toLowerCase() ? enTitle.slice(0, 160) : null,
+          year: typeof imdbHit?.y === 'number' ? imdbHit.y : extractClaimYear(entity, 'P580') ?? extractClaimYear(entity, 'P577'),
+          kind,
+          countryCodes: [],
+          language: null,
+          rawNetwork: null,
+          posterUrl: optimizePosterUrl(imdbHit?.i?.imageUrl ?? w.thumbnailUrl ?? null),
+          castHint: imdbHit?.s ?? null
+        };
+        worksByImdb.set(imdbId, work);
+        prioritizedWikiWorks.push(work);
+      }
+    } else {
+      const fallback = inferWikiFallbackWork(w, entity);
+      if (fallback) {
+        wikiStandaloneById.set(fallback.externalId, fallback);
+        prioritizedWikiWorks.push(fallback);
+      }
+    }
+  }
+
+  // Đặt lại thứ tự worksByImdb để các phim khớp Wikipedia tiếng Việt nằm đúng đầu danh sách
+  const remainingImdbWorks = Array.from(worksByImdb.values()).filter(
+    (w) => !w.imdbId || !prioritizedImdbIds.has(w.imdbId)
+  );
+
   // Ánh xạ thông tin Quốc gia (P495), Đài gốc (P449), Nhà phân phối (P750) và Tên tiếng Việt từ Wikidata vào worksByImdb
   const unknownNetworkQids = new Set<string>();
-  const pendingNetworkQidsByImdb = new Map<string, string[]>();
+  const pendingNetworkQidsByWorkKey = new Map<string, string[]>();
 
   for (const ent of Object.values(entities)) {
     const imdbId = extractClaimStrings(ent, 'P345').find((id) => /^tt\d+$/.test(id));
-    if (!imdbId) continue;
-    const work = worksByImdb.get(imdbId);
+    const work = imdbId
+      ? worksByImdb.get(imdbId)
+      : ent.id
+        ? wikiStandaloneById.get(ent.id)
+        : undefined;
     if (!work) continue;
+    const workKey = imdbId ?? work.externalId;
 
     const viLabel = ent.labels?.vi?.value ? cleanWikiPageTitle(ent.labels.vi.value) : null;
     if (viLabel && viLabel.toLowerCase() !== work.title.toLowerCase()) {
@@ -760,7 +1003,9 @@ export async function searchMovieCatalog(
 
     const countryQids = extractClaimStrings(ent, 'P495');
     for (const cq of countryQids) {
-      if (COUNTRY_QID_TO_ISO[cq]) work.countryCodes.push(COUNTRY_QID_TO_ISO[cq]);
+      if (COUNTRY_QID_TO_ISO[cq] && !work.countryCodes.includes(COUNTRY_QID_TO_ISO[cq])) {
+        work.countryCodes.push(COUNTRY_QID_TO_ISO[cq]);
+      }
     }
 
     const netQids = [...extractClaimStrings(ent, 'P449'), ...extractClaimStrings(ent, 'P750')];
@@ -774,12 +1019,13 @@ export async function searchMovieCatalog(
       }
     }
     if (!work.rawNetwork && unresolved.length > 0) {
-      pendingNetworkQidsByImdb.set(imdbId, unresolved);
+      pendingNetworkQidsByWorkKey.set(workKey, unresolved);
     }
   }
 
   // Chạy song song: TVmaze cho phim bộ + giải tên các đài lạ còn lại trên Wikidata
-  const tvWorks = Array.from(worksByImdb.values())
+  const orderedWorksForEnrich = [...prioritizedWikiWorks, ...remainingImdbWorks];
+  const tvWorks = orderedWorksForEnrich
     .filter((w) => w.kind === 'series' && w.imdbId)
     .slice(0, 5);
 
@@ -795,8 +1041,8 @@ export async function searchMovieCatalog(
       : Promise.resolve({} as Record<string, WikidataEntity>)
   ]);
 
-  for (const [imdbId, qidList] of pendingNetworkQidsByImdb.entries()) {
-    const work = worksByImdb.get(imdbId);
+  for (const [workKey, qidList] of pendingNetworkQidsByWorkKey.entries()) {
+    const work = worksByImdb.get(workKey) ?? wikiStandaloneById.get(workKey);
     if (!work || work.rawNetwork) continue;
     for (const qid of qidList) {
       const label = extraNetEntities[qid]?.labels?.vi?.value || extraNetEntities[qid]?.labels?.en?.value;
@@ -819,7 +1065,7 @@ export async function searchMovieCatalog(
     if (item.info.isAnime) work.kind = 'anime';
   }
 
-  const combinedWorks: EnrichedWork[] = [...worksByImdb.values()];
+  const combinedWorks: EnrichedWork[] = [...prioritizedWikiWorks, ...remainingImdbWorks];
 
   // Ghép thêm Anime từ AniList nếu chưa trùng tên
   const seenTitles = new Set(combinedWorks.map((w) => (w.originalTitle || w.title).toLowerCase()));

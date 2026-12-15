@@ -322,6 +322,27 @@ export function CalendarPage() {
   const [draft, setDraft] = useState<EventDialogDraft | null>(null);
   const [quickEventText, setQuickEventText] = useState('');
 
+  useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      setDraft({
+        title: '',
+        notes: '',
+        dateVn: selectedDate,
+        startTime: '09:00',
+        endTime: '10:00',
+        allDay: false,
+        color: 'cobalt',
+        category: 'general',
+        locationMode: 'indoor',
+        formality: 'casual'
+      });
+      setDialogOpen(true);
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
+    return () => window.removeEventListener('nhip:mobile-fab', onMobileFab);
+  }, [selectedDate]);
+
   const handleQuickEventSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = quickEventText.trim();
@@ -719,8 +740,8 @@ export function CalendarPage() {
       onDragEnd={handleDragEnd}
     >
       <div className="space-y-4 sm:space-y-5">
-        {/* Calendar Toolbar */}
-        <section className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        {/* Floating Glass Calendar Control Deck */}
+        <section className="glass-panel rounded-[var(--radius-xl)] p-3.5 sm:p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 min-w-0">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

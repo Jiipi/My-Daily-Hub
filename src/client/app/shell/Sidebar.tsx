@@ -7,15 +7,13 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Sun
 } from 'lucide-react';
 import { NAV_GROUPS, NAV_ITEMS, type NavGroupId, type NavItemConfig } from '@/app/nav-config';
 import { useAuth } from '@/app/providers/AuthProvider';
-import { useTheme } from '@/app/providers/ThemeProvider';
+import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
-import { getCmdShortcutLabel } from '@/lib/platform';
 import { useTodayVn } from '@/lib/use-today-vn';
 import type { PlannerTask, TodayBriefingResponse } from '../../../shared/types';
 
@@ -31,16 +29,14 @@ interface SidebarProps {
 export function Sidebar({
   collapsed,
   translucent = false,
-  onToggleCollapse,
-  onOpenCommand
+  onToggleCollapse
 }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const todayVn = useTodayVn();
-  const { resolvedTheme, toggleTheme } = useTheme();
+  const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
   const { authenticated, logout } = useAuth();
-  const cmdShortcut = getCmdShortcutLabel();
 
   const [vaultCollapsed, setVaultCollapsed] = useState<boolean>(() => {
     try {
@@ -96,18 +92,70 @@ export function Sidebar({
     });
   };
 
-  const renderItem = (item: NavItemConfig, iconOnly: boolean) => {
+  const coreItems = NAV_ITEMS.filter((i) => i.group === 'core' && !i.hiddenInNav);
+  const secondaryGroups = NAV_GROUPS.filter((g) => g.id !== 'core');
+
+  const getDotClass = (tone?: 'success' | 'warning' | 'danger') =>
+    tone === 'success'
+      ? 'bg-status-success'
+      : tone === 'danger'
+        ? 'bg-status-danger'
+        : 'bg-status-warning';
+
+  const renderBentoCoreTile = (item: NavItemConfig) => {
     const Icon = item.icon;
     const isActive =
       item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path);
     const badge = badges[item.id];
 
-    const dotClass =
-      badge?.dotTone === 'success'
-        ? 'bg-status-success'
-        : badge?.dotTone === 'danger'
-          ? 'bg-status-danger'
-          : 'bg-status-warning';
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleNav(item.path)}
+        aria-current={isActive ? 'page' : undefined}
+        title={item.shortcut ? `${item.label} (Phím ${item.shortcut})` : item.label}
+        className={cn(
+          'group relative flex flex-col justify-between gap-1.5 rounded-2xl border p-2 text-left transition-all duration-150 cursor-pointer min-h-[58px]',
+          isActive
+            ? 'border-accent/45 bg-gradient-to-br from-accent-soft via-accent-soft/70 to-surface/90 text-accent-soft-fg shadow-[0_6px_18px_-8px_var(--accent),inset_0_1px_0_oklch(1_0_0/0.6)] dark:shadow-[0_6px_18px_-8px_var(--accent),inset_0_1px_0_oklch(1_0_0/0.12)]'
+            : 'border-border/75 bg-surface/65 dark:bg-surface-2/45 text-ink-secondary hover:bg-surface hover:border-border-strong hover:text-ink'
+        )}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span
+            className={cn(
+              'size-7 rounded-xl inline-flex items-center justify-center transition-colors',
+              isActive
+                ? 'bg-accent text-accent-fg shadow-[0_4px_10px_-3px_var(--accent)]'
+                : 'bg-surface-2/90 text-ink-muted group-hover:text-ink'
+            )}
+          >
+            <Icon className="size-3.5" aria-hidden="true" />
+          </span>
+          {badge?.count ? (
+            <span className="font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded-full bg-status-danger-soft text-status-danger-fg font-semibold leading-none">
+              {badge.count}
+            </span>
+          ) : item.shortcut ? (
+            <kbd className="font-mono text-[10px] text-ink-muted/80 leading-none select-none">
+              {item.shortcut}
+            </kbd>
+          ) : null}
+        </div>
+        <span className={cn('text-xs truncate', isActive ? 'font-semibold text-ink' : 'font-medium')}>
+          {item.shortLabel}
+        </span>
+      </button>
+    );
+  };
+
+  const renderRowItem = (item: NavItemConfig, iconOnly: boolean) => {
+    const Icon = item.icon;
+    const isActive =
+      item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path);
+    const badge = badges[item.id];
+    const dotClass = getDotClass(badge?.dotTone);
 
     const btn = (
       <button
@@ -118,25 +166,28 @@ export function Sidebar({
         aria-label={iconOnly ? item.label : undefined}
         title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
         className={cn(
-          'group relative w-full flex items-center gap-2.5 rounded-lg px-2.5 h-8 text-sm font-medium transition-colors duration-120 cursor-pointer',
-          iconOnly && 'justify-center px-0',
+          'group relative w-full flex items-center gap-2.5 rounded-xl px-2.5 h-8 text-[13px] font-medium transition-all duration-150 cursor-pointer',
+          iconOnly && 'justify-center px-0 h-9',
           isActive
-            ? 'bg-accent-soft text-accent-soft-fg font-semibold'
-            : 'text-ink-secondary hover:bg-surface-2 hover:text-ink'
+            ? 'bg-accent-soft/95 text-accent-soft-fg font-semibold shadow-[inset_0_1px_0_oklch(1_0_0/0.45)] ring-1 ring-accent/25 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.08)]'
+            : 'text-ink-secondary hover:bg-surface-2/85 hover:text-ink'
         )}
       >
-        {isActive && !iconOnly && (
-          <span
-            aria-hidden="true"
-            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-accent"
-          />
-        )}
         <span className="relative inline-flex shrink-0">
-          <Icon className={cn('size-4', isActive ? 'text-accent' : 'text-ink-muted group-hover:text-ink-secondary')} />
+          <span
+            className={cn(
+              'size-6 rounded-lg inline-flex items-center justify-center transition-colors',
+              isActive
+                ? 'bg-accent text-accent-fg'
+                : 'text-ink-muted group-hover:text-ink'
+            )}
+          >
+            <Icon className="size-3.5" aria-hidden="true" />
+          </span>
           {iconOnly && badge && (
             <span
               aria-hidden="true"
-              className={cn('absolute -top-0.5 -right-0.5 size-1.5 rounded-full', dotClass)}
+              className={cn('absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-surface', dotClass)}
             />
           )}
         </span>
@@ -148,14 +199,7 @@ export function Sidebar({
                 {badge.count}
               </span>
             ) : badge?.dotTone ? (
-              <span aria-hidden="true" className={cn('size-1.5 rounded-full shrink-0', dotClass)} />
-            ) : item.shortcut ? (
-              <kbd
-                aria-hidden="true"
-                className="font-mono text-[10px] text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-120 leading-none select-none"
-              >
-                {item.shortcut}
-              </kbd>
+              <span aria-hidden="true" className={cn('size-2 rounded-full shrink-0', dotClass)} />
             ) : null}
           </>
         )}
@@ -181,32 +225,37 @@ export function Sidebar({
     <aside
       aria-label="Điều hướng chính"
       className={cn(
-        'hidden md:flex flex-col shrink-0 relative z-10 border-r border-border h-dvh sticky top-0 transition-[width] duration-260 ease-[var(--ease-out-quart)]',
-        translucent ? 'bg-surface/90 backdrop-blur-xs' : 'bg-surface',
-        'md:w-[68px]',
-        collapsed ? 'lg:w-[68px]' : 'lg:w-[240px]'
+        'hidden md:flex flex-col shrink-0 relative z-20 m-3 mr-0 rounded-[24px] h-[calc(100dvh-1.5rem)] sticky top-3 glass-panel transition-[width] duration-260 ease-[var(--ease-out-quart)] overflow-hidden',
+        translucent && 'bg-surface/75',
+        'md:w-[72px]',
+        collapsed ? 'lg:w-[72px]' : 'lg:w-[254px]'
       )}
     >
-      {/* Top brand row */}
-      <div className="h-14 px-3 flex items-center justify-between gap-2 border-b border-border shrink-0">
+      {/* Top brand header */}
+      <div className="h-14 px-3 flex items-center justify-between gap-2 border-b border-border/75 shrink-0">
         <button
           type="button"
           onClick={() => handleNav('/')}
           className={cn(
-            'flex items-center gap-2.5 min-w-0 cursor-pointer rounded-md py-1 px-1 hover:bg-surface-2 transition-colors',
+            'flex items-center gap-2.5 min-w-0 cursor-pointer rounded-xl py-1 px-1 hover:bg-surface-2/80 transition-colors',
             collapsed && 'lg:mx-auto'
           )}
           aria-label="Về trang Hôm nay"
         >
-          <span className="size-2.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
           <span
-            className={cn(
-              'font-display text-xl font-semibold tracking-tight text-ink truncate hidden',
-              !collapsed && 'lg:inline'
-            )}
+            aria-hidden="true"
+            className="size-8 rounded-xl bg-gradient-to-br from-accent to-accent-hover text-accent-fg shadow-[0_6px_14px_-4px_var(--accent)] inline-flex items-center justify-center font-display text-sm font-bold shrink-0"
           >
-            Nhịp
+            N
           </span>
+          <div className={cn('min-w-0 text-left hidden', !collapsed && 'lg:block')}>
+            <span className="block font-display text-lg font-semibold tracking-tight text-ink leading-none">
+              Nhịp
+            </span>
+            <span className="block text-[10px] font-medium text-ink-muted mt-0.5">
+              Trạm cá nhân
+            </span>
+          </div>
         </button>
 
         <Tooltip>
@@ -216,7 +265,7 @@ export function Sidebar({
                 type="button"
                 onClick={onToggleCollapse}
                 aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-                className="hidden lg:inline-flex size-8 items-center justify-center rounded-md text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                className="hidden lg:inline-flex size-8 items-center justify-center rounded-xl text-ink-muted hover:text-ink hover:bg-surface-2/90 transition-colors cursor-pointer"
               >
                 {collapsed ? (
                   <PanelLeftOpen className="size-4" />
@@ -232,45 +281,30 @@ export function Sidebar({
         </Tooltip>
       </div>
 
-      {/* Quick Command trigger */}
-      <div className="p-2.5 shrink-0">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                onClick={onOpenCommand}
-                aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
-                className={cn(
-                  'w-full h-9 rounded-lg border border-border bg-bg hover:bg-surface-2 text-ink-muted hover:text-ink flex items-center gap-2 px-2.5 text-xs transition-colors cursor-pointer',
-                  'justify-center',
-                  !collapsed && 'lg:justify-between'
-                )}
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <Search className="size-3.5 shrink-0" />
-                  <span className={cn('truncate hidden', !collapsed && 'lg:inline')}>
-                    Tìm nhanh…
-                  </span>
-                </span>
-                <kbd
-                  className={cn(
-                    'font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-2 border border-border text-ink-muted hidden',
-                    !collapsed && 'lg:inline'
-                  )}
-                >
-                  {cmdShortcut}
-                </kbd>
-              </button>
-            }
-          />
-          <TooltipContent side="right">Tìm nhanh ({cmdShortcut})</TooltipContent>
-        </Tooltip>
-      </div>
+      {/* Scrollable Navigation */}
+      <nav
+        aria-label="Danh mục trang"
+        className="flex-1 overflow-y-auto scrollbar-none px-2.5 py-2 space-y-2.5"
+      >
+        {/* Core 4 Bento Grid (Expanded Desktop) / Icon Stack (Compact) */}
+        <div className="space-y-1.5">
+          {!collapsed && (
+            <p className="hidden lg:block px-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              Hằng ngày
+            </p>
+          )}
+          <div className={cn('space-y-1', !collapsed && 'lg:hidden')}>
+            {coreItems.map((item) => renderRowItem(item, true))}
+          </div>
+          {!collapsed && (
+            <div className="hidden lg:grid grid-cols-2 gap-2">
+              {coreItems.map((item) => renderBentoCoreTile(item))}
+            </div>
+          )}
+        </div>
 
-      {/* Scrollable Navigation Groups */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-1 space-y-3">
-        {NAV_GROUPS.map((group) => {
+        {/* Secondary Groups */}
+        {secondaryGroups.map((group) => {
           const items = NAV_ITEMS.filter((i) => i.group === group.id && !i.hiddenInNav);
           if (items.length === 0) return null;
           const isCollapsible = group.id === ('vault' as NavGroupId);
@@ -278,14 +312,14 @@ export function Sidebar({
           const isHiddenDesktop = isCollapsible && vaultCollapsed && !groupHasActive;
 
           return (
-            <div key={group.id} className="space-y-0.5">
+            <div key={group.id} className="space-y-1">
               {isCollapsible ? (
                 <button
                   type="button"
                   onClick={toggleVaultGroup}
                   aria-expanded={!isHiddenDesktop}
                   className={cn(
-                    'w-full px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted hover:text-ink items-center justify-between cursor-pointer hidden',
+                    'w-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted hover:text-ink items-center justify-between cursor-pointer hidden',
                     !collapsed && 'lg:flex'
                   )}
                 >
@@ -293,7 +327,7 @@ export function Sidebar({
                   <ChevronDown
                     aria-hidden="true"
                     className={cn(
-                      'size-3 transition-transform duration-180',
+                      'size-3.5 transition-transform duration-180',
                       isHiddenDesktop && '-rotate-90'
                     )}
                   />
@@ -301,19 +335,20 @@ export function Sidebar({
               ) : (
                 <div
                   className={cn(
-                    'px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted hidden',
+                    'px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted hidden',
                     !collapsed && 'lg:block'
                   )}
                 >
                   {group.label}
                 </div>
               )}
+
               <div className="space-y-0.5 lg:hidden">
-                {items.map((item) => renderItem(item, true))}
+                {items.map((item) => renderRowItem(item, true))}
               </div>
               {!isHiddenDesktop && (
                 <div className="hidden lg:block space-y-0.5">
-                  {items.map((item) => renderItem(item, collapsed))}
+                  {items.map((item) => renderRowItem(item, collapsed))}
                 </div>
               )}
             </div>
@@ -321,11 +356,45 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Footer actions */}
-      <div className="border-t border-border p-2.5 shrink-0">
+      {/* Footer Utility Deck: Instant Accent Picker + Theme + Lock */}
+      <div className="border-t border-border/75 p-2.5 space-y-2 shrink-0 bg-surface-2/35 dark:bg-surface-2/25">
+        {!collapsed && (
+          <div
+            role="group"
+            aria-label="Đổi nhanh màu điểm nhấn"
+            className="hidden lg:flex items-center justify-between gap-1 rounded-xl bg-surface/75 dark:bg-surface-2/60 border border-border/70 px-2.5 py-1.5"
+          >
+            <span className="text-[10px] font-medium text-ink-muted">Màu</span>
+            <div className="flex items-center gap-1.5">
+              {ACCENT_PRESETS.map((preset) => {
+                const selected = accent === preset.key;
+                const swatchColor =
+                  resolvedTheme === 'dark' ? preset.swatchDark : preset.swatch;
+                return (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => setAccent(preset.key)}
+                    aria-label={`Đổi màu ${preset.label}`}
+                    aria-pressed={selected}
+                    title={preset.label}
+                    className={cn(
+                      'size-4 rounded-full transition-transform cursor-pointer',
+                      selected
+                        ? 'scale-115 ring-2 ring-offset-2 ring-offset-surface ring-ink/70'
+                        : 'opacity-80 hover:opacity-100 hover:scale-110'
+                    )}
+                    style={{ backgroundColor: swatchColor }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div
           className={cn(
-            'flex items-center gap-1',
+            'flex items-center gap-1.5',
             collapsed ? 'flex-col' : 'flex-col lg:flex-row lg:justify-between'
           )}
         >
@@ -334,17 +403,17 @@ export function Sidebar({
             onClick={toggleTheme}
             aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
             className={cn(
-              'h-9 rounded-lg px-2.5 flex items-center gap-2 text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer',
+              'h-9 rounded-xl px-2.5 flex items-center gap-2 text-xs font-medium text-ink-secondary hover:text-ink bg-surface/75 dark:bg-surface-2/60 hover:bg-surface border border-border/70 transition-all cursor-pointer',
               collapsed ? 'w-full justify-center' : 'w-full justify-center lg:w-auto lg:flex-1 lg:justify-start'
             )}
           >
             {resolvedTheme === 'dark' ? (
-              <Sun className="size-4 shrink-0" />
+              <Sun className="size-4 text-status-warning shrink-0" />
             ) : (
-              <Moon className="size-4 shrink-0" />
+              <Moon className="size-4 text-accent shrink-0" />
             )}
             <span className={cn('hidden truncate', !collapsed && 'lg:inline')}>
-              {resolvedTheme === 'dark' ? 'Sáng' : 'Tối'}
+              {resolvedTheme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối'}
             </span>
           </button>
 
@@ -356,7 +425,7 @@ export function Sidebar({
                     type="button"
                     onClick={() => void logout()}
                     aria-label="Khóa phiên (Đăng xuất)"
-                    className="size-9 rounded-lg flex items-center justify-center text-ink-muted hover:text-status-danger hover:bg-status-danger-soft transition-colors cursor-pointer shrink-0"
+                    className="size-9 rounded-xl flex items-center justify-center text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft border border-transparent hover:border-status-danger/25 transition-all cursor-pointer shrink-0"
                   >
                     <LogOut className="size-4" />
                   </button>

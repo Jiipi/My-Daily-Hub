@@ -67,10 +67,10 @@ const CHIP_ON = 'border-accent bg-accent-soft text-accent-soft-fg';
 const CHIP_OFF = 'border-border bg-surface text-ink-muted hover:text-ink';
 
 const QUICK_SEARCH_EXAMPLES = [
+  'Mùa hè năm ấy',
+  'Khó dỗ dành',
   'Nữ hoàng nước mắt',
-  'Khánh dư niên',
-  'Interstellar',
-  'Frieren'
+  'Interstellar'
 ] as const;
 
 const DURATION_PRESETS: Array<{ value: EntertainmentDurationBucket; label: string }> = [
@@ -146,6 +146,21 @@ export function MoviesPage() {
     }, 320);
     return () => window.clearTimeout(timer);
   }, [lookupInput]);
+
+  useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      const input = document.getElementById('movie-auto-lookup-input') as HTMLInputElement | null;
+      if (input) {
+        input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input.focus();
+      } else {
+        setDialogTarget({ mode: 'create', candidate: null });
+      }
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
+    return () => window.removeEventListener('nhip:mobile-fab', onMobileFab);
+  }, []);
 
   const catalogSearch = useMovieCatalogSearch(debouncedLookup);
   const searchResults = catalogSearch.data?.results ?? [];
@@ -397,22 +412,31 @@ export function MoviesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Đầu trang */}
-      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+      {/* Hero Bento Cinema Banner */}
+      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-2">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-surface/80 dark:bg-surface-2/70 border border-border/80 px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+            <Clapperboard className="size-3.5 text-accent" aria-hidden="true" />
+            <span>Tủ phim &amp; Chọn nhanh tối nay</span>
+          </div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl leading-none">
             Tủ Phim
           </h1>
           {movies.length > 0 && (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-ink-secondary font-mono tabular-nums">
-              <span className="whitespace-nowrap">{movies.length} phim</span>
-              <span aria-hidden="true">·</span>
-              <span className="whitespace-nowrap">{stats.watching} đang xem</span>
-              <span aria-hidden="true">·</span>
-              <span className="whitespace-nowrap">{stats.want} muốn xem</span>
-              <span aria-hidden="true">·</span>
-              <span className="whitespace-nowrap">{stats.watched} đã xem</span>
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums pt-0.5">
+              <span className="rounded-full bg-surface/85 dark:bg-surface-2/70 border border-border/80 px-2.5 py-0.5 text-ink font-medium">
+                {movies.length} phim
+              </span>
+              <span className="rounded-full bg-accent-soft/90 text-accent-soft-fg border border-accent/25 px-2.5 py-0.5 font-medium">
+                {stats.watching} đang xem
+              </span>
+              <span className="rounded-full bg-surface/80 dark:bg-surface-2/60 border border-border/70 px-2.5 py-0.5 text-ink-secondary">
+                {stats.want} muốn xem
+              </span>
+              <span className="rounded-full bg-status-success-soft/80 text-status-success-fg border border-status-success/25 px-2.5 py-0.5">
+                {stats.watched} đã xem
+              </span>
+            </div>
           )}
         </div>
 
@@ -432,7 +456,7 @@ export function MoviesPage() {
       {movies.length > 0 && (
         <section
           aria-label="Tối nay xem gì"
-          className="rounded-xl border border-border bg-surface p-3 sm:p-3.5 space-y-3"
+          className="bento-card rounded-[var(--radius-lg)] border border-border/90 p-3.5 sm:p-4 space-y-3"
         >
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -652,12 +676,17 @@ export function MoviesPage() {
       {/* Tìm & Thêm phim */}
       <section
         aria-label="Tìm và thêm phim"
-        className="space-y-2.5 rounded-xl border border-border bg-surface p-3 sm:p-3.5"
+        className="bento-card space-y-2.5 rounded-[var(--radius-lg)] border border-border/90 p-3.5 sm:p-4"
       >
         <div className="space-y-1.5">
-          <Label htmlFor="movie-auto-lookup-input" className="text-xs font-medium text-ink">
-            Thêm phim
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="movie-auto-lookup-input" className="text-xs font-semibold text-ink">
+              Thêm phim
+            </Label>
+            <span className="text-[11px] text-ink-muted hidden sm:inline">
+              Hỗ trợ cả phim VTV, Hàn, Trung, Âu Mỹ &amp; Anime
+            </span>
+          </div>
           <div className="relative">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-muted"

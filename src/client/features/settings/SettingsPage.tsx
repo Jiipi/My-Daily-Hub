@@ -681,7 +681,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-5">
+      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Cài đặt

@@ -344,4 +344,107 @@ describe('Tủ Phim (/api/movies) — tự lấy poster, phân loại Quốc gia
     expect(listAfterRestore.movies).toHaveLength(1);
     expect(listAfterRestore.movies[0].title).toBe('Nữ hoàng nước mắt');
   });
+
+  it('tìm phim truyền hình VTV chưa có mã IMDb ("Mùa hè năm ấy") và giữ đúng thứ tự liên quan tiếng Việt', async () => {
+    installFetchMock((url) => {
+      if (url.startsWith('https://v3.sg.media-imdb.com/suggestion/x/')) {
+        return jsonResponse({ d: [] });
+      }
+      if (url.startsWith('https://vi.wikipedia.org/w/api.php')) {
+        const u = new URL(url);
+        if (u.searchParams.get('generator') === 'prefixsearch') {
+          return jsonResponse({
+            query: {
+              pages: {
+                '20034573': {
+                  index: 1,
+                  title: 'Mùa hè năm ấy',
+                  extract:
+                    'Mùa hè năm ấy (tên cũ: Bạn đời hoàn hảo) là một bộ phim truyền hình Việt Nam do VFC sản xuất, phát sóng trên VTV3 năm 2026.',
+                  pageprops: { wikibase_item: 'Q141443510' }
+                }
+              }
+            }
+          });
+        }
+        return jsonResponse({
+          query: {
+            pages: {
+              '20034573': {
+                index: 1,
+                title: 'Mùa hè năm ấy',
+                extract:
+                  'Mùa hè năm ấy là một bộ phim truyền hình Việt Nam phát sóng trên VTV3 năm 2026.',
+                pageprops: { wikibase_item: 'Q141443510' }
+              },
+              '19961244': {
+                index: 2,
+                title: 'Danh sách phim VTV phát sóng năm 2026',
+                extract: 'Danh sách các bộ phim phát sóng trên VTV.',
+                pageprops: { wikibase_item: 'Q136994951' }
+              },
+              '12311615': {
+                index: 3,
+                title: 'Vĩnh biệt mùa hè',
+                extract: 'Vĩnh biệt mùa hè là bộ phim điện ảnh Việt Nam năm 1992.',
+                pageprops: { wikibase_item: 'Q39073157' }
+              }
+            }
+          }
+        });
+      }
+      if (url.startsWith('https://www.wikidata.org/w/api.php')) {
+        const u = new URL(url);
+        if (u.searchParams.get('list') === 'search') {
+          return jsonResponse({ query: { search: [] } });
+        }
+        return jsonResponse({
+          entities: {
+            Q141443510: {
+              id: 'Q141443510',
+              labels: { vi: { value: 'Mùa hè năm ấy' }, en: { value: 'That Summer' } },
+              descriptions: { vi: { value: 'phim truyền hình Việt Nam năm 2026' } },
+              claims: {}
+            },
+            Q136994951: {
+              id: 'Q136994951',
+              labels: { vi: { value: 'Danh sách phim VTV phát sóng năm 2026' } },
+              claims: {}
+            },
+            Q39073157: {
+              id: 'Q39073157',
+              labels: { vi: { value: 'Vĩnh biệt mùa hè' }, en: { value: 'Farewell Summer' } },
+              claims: {
+                P345: [{ mainsnak: { datavalue: { value: 'tt11188104' } } }],
+                P495: [{ mainsnak: { datavalue: { value: { id: 'Q881' } } } }]
+              }
+            }
+          }
+        });
+      }
+      if (url.startsWith('https://v3.sg.media-imdb.com/suggestion/t/tt11188104')) {
+        return jsonResponse({
+          d: [{ id: 'tt11188104', l: 'Farewell Summer', qid: 'movie', y: 1992 }]
+        });
+      }
+      if (url === 'https://graphql.anilist.co') {
+        return jsonResponse({ data: { Page: { media: [] } } });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const res = await call('/api/movies/search?q=' + encodeURIComponent('mùa hè năm ấy'));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { results: MovieSearchCandidate[] };
+    expect(body.results.length).toBeGreaterThanOrEqual(2);
+    // Phim "Mùa hè năm ấy" phải lên vị trí #1 (không bị lọc vì thiếu IMDb và không bị đảo ngược sau Vĩnh biệt mùa hè)
+    expect(body.results[0].title).toBe('Mùa hè năm ấy');
+    expect(body.results[0].externalSource).toBe('wikipedia');
+    expect(body.results[0].kind).toBe('series');
+    expect(body.results[0].region).toBe('viet_nam');
+    expect(body.results[0].network).toBe('VTV');
+    expect(body.results[0].year).toBe(2026);
+    // Bài "Danh sách phim VTV..." phải bị loại
+    expect(body.results.some((r) => r.title.startsWith('Danh sách'))).toBe(false);
+  });
 });

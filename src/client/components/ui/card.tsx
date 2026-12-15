@@ -4,14 +4,24 @@ import { cn } from "@/lib/cn"
 function Card({
   className,
   size = "default",
+  variant = "default",
   ...props
-}: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
+}: React.ComponentProps<"div"> & {
+  size?: "default" | "sm"
+  variant?: "default" | "hero" | "glass"
+}) {
   return (
     <div
       data-slot="card"
       data-size={size}
+      data-variant={variant}
       className={cn(
-        "group/card flex min-w-0 flex-col gap-(--card-spacing) overflow-hidden rounded-[var(--radius-lg)] border border-border bg-surface py-(--card-spacing) text-sm text-ink shadow-[var(--shadow-card),var(--card-inset-highlight)] transition-colors duration-120 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-[var(--radius-lg)] *:[img:last-child]:rounded-b-[var(--radius-lg)]",
+        "group/card flex min-w-0 flex-col gap-(--card-spacing) overflow-hidden rounded-[var(--radius-lg)] border border-border/90 py-(--card-spacing) text-sm text-ink transition-[border-color,box-shadow,background-color] duration-180 [--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3.5)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-[var(--radius-lg)] *:[img:last-child]:rounded-b-[var(--radius-lg)]",
+        variant === "hero"
+          ? "bento-hero-surface rounded-[var(--radius-xl)] border-accent/25 dark:border-accent/30"
+          : variant === "glass"
+            ? "glass-panel rounded-[var(--radius-xl)]"
+            : "bento-card hover:border-border-strong/85",
         className
       )}
       {...props}

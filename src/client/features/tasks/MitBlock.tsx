@@ -154,10 +154,14 @@ export function MitBlock({
     Boolean(yesterdayNextStep && yesterdayNextStep.trim().length >= 2);
 
   return (
-    <Card className="min-w-0">
+    <Card className="min-w-0 relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-accent via-accent/65 to-transparent"
+      />
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 flex-wrap min-w-0">
-          <span>Việc trọng tâm (MIT)</span>
+        <CardTitle className="flex items-center gap-2.5 flex-wrap min-w-0">
+          <span className="font-display text-lg font-semibold tracking-tight">Việc trọng tâm (MIT)</span>
           {!isToday && dateVn && (
             <Badge variant="outline" className="font-mono text-[10px]">
               {formatDdMmVn(dateVn)}

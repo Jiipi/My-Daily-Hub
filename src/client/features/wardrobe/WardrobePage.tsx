@@ -205,6 +205,15 @@ export function WardrobePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+
+  useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      setAddSheetOpen(true);
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
+    return () => window.removeEventListener('nhip:mobile-fab', onMobileFab);
+  }, []);
   const [pendingDelete, setPendingDelete] = useState<WardrobeItem | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<WardrobeItem | null>(null);
@@ -398,22 +407,20 @@ export function WardrobePage() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
-        <div className="min-w-0 space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
+      {/* Hero Bento Header */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-2">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
             Tủ đồ
           </h1>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
-            <span className="font-mono tabular-nums text-status-success-fg font-medium">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums">
+            <span className="rounded-full bg-status-success-soft/85 text-status-success-fg border border-status-success/25 px-2.5 py-0.5 font-medium">
               {stats.clean} sạch
             </span>
-            <span className="text-ink-muted">/</span>
-            <span className="font-mono tabular-nums text-status-warning-fg font-medium">
+            <span className="rounded-full bg-status-warning-soft/85 text-status-warning-fg border border-status-warning/25 px-2.5 py-0.5 font-medium">
               {stats.washing} đang giặt
             </span>
-            <span className="text-ink-muted">/</span>
-            <span className="font-mono tabular-nums text-ink font-medium">
+            <span className="rounded-full bg-surface/85 dark:bg-surface-2/70 border border-border/80 px-2.5 py-0.5 text-ink font-medium">
               {stats.total} tổng
             </span>
           </div>
@@ -897,12 +904,12 @@ export function WardrobePage() {
             </section>
           )}
 
-          {/* Sticky Bottom Outfit Builder Bar */}
+          {/* Sticky Glass Outfit Builder Bar */}
           {pickMode && (
             <div
               role="region"
               aria-label="Thanh xác nhận set mặc hôm nay"
-              className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4 z-30 rounded-[var(--radius-xl)] border border-accent/45 bg-surface/95 backdrop-blur-xs p-3 shadow-[var(--shadow-md)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-4 z-30 glass-panel rounded-[var(--radius-xl)] border-accent/45 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {selectedItems.length > 0 ? (

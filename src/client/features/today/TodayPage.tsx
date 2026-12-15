@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BellRing,
+  Briefcase,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -18,11 +19,15 @@ import {
   Minus,
   Moon,
   PiggyBank,
+  Play,
   Plus,
+  Sparkles,
   Target,
+  Timer,
   Wrench
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { api } from '@/lib/api';
 import type { QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
 import { useCalendarRange } from '@/features/calendar/queries';
@@ -106,6 +111,7 @@ export function TodayPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const outlet = useOutletContext<{ openQuickCapture?: (tab?: QuickCaptureTab) => void } | null>();
+  const { session: focusSession, startFocus } = useFocusTimer();
 
   const todayVn = useTodayVn();
   const [clockTick, setClockTick] = useState(() => Math.floor(Date.now() / 60_000));
@@ -951,152 +957,201 @@ export function TodayPage() {
         </Card>
       )}
 
-      {/* Date Masthead */}
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-ink-muted">
-            {isToday && (
-              <>
-                <span className="font-sans font-medium text-ink-secondary">{greetingLabel}</span>
-                <span>·</span>
-              </>
-            )}
-            <span>
-              {inCurrentPlan
-                ? `Ngày ${planIdx}/${ROADMAP_DAYS} · Tuần ${selectedPlanWeek}`
-                : afterCurrentPlan
-                  ? 'Lộ trình 90 ngày đã hoàn tất'
-                  : vnNow.isoWeekVn}
-            </span>
-            <span>·</span>
-            <span className="inline-flex items-center gap-1 text-accent font-semibold">
-              <Flame className="size-3.5" />
-              <NumberFlow value={streakCount} /> ngày liên tiếp
-            </span>
-          </div>
+      {/* Hero Bento Command Card */}
+      <Card variant="hero" className="relative overflow-hidden">
+        <CardContent className="p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            {/* Left: Greeting, Roadmap Pill, Big Display Date & Date Switcher */}
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {isToday && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-surface/85 dark:bg-surface-2/75 border border-border/80 px-2.5 py-0.5 font-medium text-ink shadow-2xs">
+                    <Sparkles className="size-3 text-accent" aria-hidden="true" />
+                    <span>{greetingLabel}</span>
+                  </span>
+                )}
+                <span className="inline-flex items-center rounded-full bg-surface/75 dark:bg-surface-2/60 border border-border/70 px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                  {inCurrentPlan
+                    ? `Ngày ${planIdx}/${ROADMAP_DAYS} · Tuần ${selectedPlanWeek}`
+                    : afterCurrentPlan
+                      ? 'Lộ trình 90 ngày đã hoàn tất'
+                      : vnNow.isoWeekVn}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft/90 text-accent-soft-fg border border-accent/25 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+                  <Flame className="size-3" aria-hidden="true" />
+                  <NumberFlow value={streakCount} /> ngày liên tiếp
+                </span>
+              </div>
 
-          <div className="flex items-center justify-between sm:justify-start gap-2">
-            <h1 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight text-ink leading-tight min-w-0">
-              {WD_FULL[dow]}, {selectedDate.slice(8, 10)} tháng {Number(selectedDate.slice(5, 7))}
-            </h1>
-            <div className="inline-flex items-center gap-1 shrink-0 sm:ml-1">
-              {!isToday && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setDate(todayVn)}
-                  className="min-h-10 sm:min-h-7 px-2.5 bg-surface"
-                >
-                  Hôm nay
-                </Button>
-              )}
-              <div className="inline-flex items-center rounded-md border border-border bg-surface p-0.5">
+              <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5">
+                <h1 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight text-ink leading-tight min-w-0">
+                  {WD_FULL[dow]}, {selectedDate.slice(8, 10)} tháng {Number(selectedDate.slice(5, 7))}
+                </h1>
+                <div className="inline-flex items-center gap-1.5 shrink-0">
+                  {!isToday && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => setDate(todayVn)}
+                      className="min-h-9 sm:min-h-8 px-2.5"
+                    >
+                      Hôm nay
+                    </Button>
+                  )}
+                  <div className="inline-flex items-center rounded-xl border border-border/85 bg-surface/85 dark:bg-surface-2/70 backdrop-blur-sm p-0.5 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setDate(addDaysVn(selectedDate, -1))}
+                      aria-label="Ngày trước"
+                      className="min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="size-4 sm:size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDate(addDaysVn(selectedDate, 1))}
+                      aria-label="Ngày sau"
+                      className="min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="size-4 sm:size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Bento Pulse Ring + Day-Type Glass Switch */}
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
+              <div className="inline-flex items-center gap-2.5 rounded-2xl border border-border/85 bg-surface/85 dark:bg-surface-2/70 backdrop-blur-sm px-3 py-2 shadow-[var(--shadow-sm)]">
+                <RingProgress
+                  value={dailyPulsePct}
+                  size={34}
+                  strokeWidth={3.5}
+                  tone={dailyPulsePct >= 100 ? 'success' : 'accent'}
+                  ariaLabel={`Nhịp hôm nay ${dailyPulsePct}%`}
+                />
+                <div className="leading-tight">
+                  <span className="block font-mono text-sm font-semibold tabular-nums text-ink">
+                    {dailyPulseDone}/{dailyPulseTotal}
+                  </span>
+                  <span className="block text-[10px] font-medium text-ink-muted">Nhịp ngày</span>
+                </div>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Loại ngày"
+                className="inline-flex rounded-2xl border border-border/85 bg-surface-2/85 dark:bg-surface-2/75 backdrop-blur-sm p-1 shrink-0"
+              >
                 <button
                   type="button"
-                  onClick={() => setDate(addDaysVn(selectedDate, -1))}
-                  aria-label="Ngày trước"
-                  className="min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                  onClick={() => handleToggleDayType('grab')}
+                  aria-pressed={g}
+                  className={cn(
+                    'px-3.5 min-h-9 sm:min-h-8 rounded-xl text-xs font-medium transition-all cursor-pointer',
+                    g
+                      ? 'bg-accent text-accent-fg font-semibold shadow-xs'
+                      : 'text-ink-secondary hover:text-ink'
+                  )}
                 >
-                  <ChevronLeft className="size-4 sm:size-3.5" />
+                  Chạy Grab
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDate(addDaysVn(selectedDate, 1))}
-                  aria-label="Ngày sau"
-                  className="min-h-10 min-w-10 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                  onClick={() => handleToggleDayType('free')}
+                  aria-pressed={!g}
+                  className={cn(
+                    'px-3.5 min-h-9 sm:min-h-8 rounded-xl text-xs font-medium transition-all cursor-pointer',
+                    !g
+                      ? 'bg-accent text-accent-fg font-semibold shadow-xs'
+                      : 'text-ink-secondary hover:text-ink'
+                  )}
                 >
-                  <ChevronRight className="size-4 sm:size-3.5" />
+                  Ngày tự do
                 </button>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Daily Progress Pulse + Grab / Free segmented switch */}
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
-          <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 shadow-[var(--shadow-sm)]">
-            <RingProgress
-              value={dailyPulsePct}
-              size={30}
-              strokeWidth={3.5}
-              tone={dailyPulsePct >= 100 ? 'success' : 'accent'}
-              ariaLabel={`Nhịp hôm nay ${dailyPulsePct}%`}
-            />
-            <div className="leading-tight">
-              <span className="block font-mono text-xs font-semibold tabular-nums text-ink">
-                {dailyPulseDone}/{dailyPulseTotal}
-              </span>
-              <span className="block text-[10px] text-ink-muted">Nhịp ngày</span>
-            </div>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Loại ngày"
-            className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5 shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => handleToggleDayType('grab')}
-              aria-pressed={g}
-              className={cn(
-                'px-3 min-h-9 sm:min-h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
-                g ? 'bg-accent text-accent-fg font-semibold' : 'text-ink-muted hover:text-ink'
-              )}
-            >
-              Chạy Grab
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleDayType('free')}
-              aria-pressed={!g}
-              className={cn(
-                'px-3 min-h-9 sm:min-h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer',
-                !g ? 'bg-accent text-accent-fg font-semibold' : 'text-ink-muted hover:text-ink'
-              )}
-            >
-              Ngày tự do
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Evening Wind-Down Bar (Adaptive Evening Rhythm after 19:00 VN) */}
-      {isEvening && !hasWrittenReview && (
-        <div className="rounded-[var(--radius-lg)] border border-accent/30 bg-accent-soft/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm text-ink">
-            <Moon className="size-4 text-accent shrink-0" aria-hidden="true" />
-            <span className="font-medium truncate">
-              Chốt ngày nhẹ nhàng trong 60 giây hoặc chọn 1 phim thư giãn tối nay.
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* 1-Tap Hero Quick Action Dock */}
+          <div className="pt-3 border-t border-border/65 flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              size="xs"
+              size="sm"
+              variant={focusSession.active ? 'outline' : 'default'}
+              onClick={() => {
+                const nextMit = mits.find((m) => m.status !== 'done');
+                startFocus({
+                  label: nextMit ? nextMit.title : 'Tập trung sâu 25 phút',
+                  minutes: 25,
+                  targetId: nextMit?.id ?? null
+                });
+              }}
+              className="min-h-9"
+            >
+              {focusSession.active ? (
+                <Timer className="size-3.5 text-accent" aria-hidden="true" />
+              ) : (
+                <Play className="size-3.5" aria-hidden="true" />
+              )}
+              <span>{focusSession.active ? 'Đang chạy Focus' : 'Tập trung 25p'}</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
               variant="outline"
-              className="bg-surface min-h-9 sm:min-h-7"
+              onClick={() => outlet?.openQuickCapture?.('task')}
+              className="min-h-9"
+            >
+              <Plus className="size-3.5 text-accent" aria-hidden="true" />
+              <span>Thêm việc</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
               onClick={() => {
                 setTickOpen(true);
-                setReviewOpen(true);
+                setQcvOpen(true);
               }}
+              className="min-h-9"
             >
-              Mở chốt ngày
+              <Briefcase className="size-3.5 text-ink-secondary" aria-hidden="true" />
+              <span>Ghi CV{cvCount > 0 ? ` (${cvCount})` : ''}</span>
             </Button>
+
             <Button
               type="button"
-              size="xs"
-              variant="ghost"
-              className="min-h-9 sm:min-h-7 text-accent"
+              size="sm"
+              variant="outline"
               onClick={() => startTransition(() => navigate('/movies'))}
+              className="min-h-9"
             >
-              <Clapperboard className="size-3.5" aria-hidden="true" />
-              <span>Xem phim?</span>
+              <Clapperboard className="size-3.5 text-ink-secondary" aria-hidden="true" />
+              <span>Tối nay xem gì?</span>
             </Button>
+
+            {isEvening && !hasWrittenReview && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setTickOpen(true);
+                  setReviewOpen(true);
+                }}
+                className="min-h-9 border-accent/40 bg-accent-soft/65 text-accent-soft-fg ml-auto"
+              >
+                <Moon className="size-3.5" aria-hidden="true" />
+                <span>Chốt ngày 60s</span>
+              </Button>
+            )}
           </div>
-        </div>
-      )}
+        </CardContent>
+      </Card>
 
       {/* Calm Celebration Banner */}
       {allTodayFocusDone && (

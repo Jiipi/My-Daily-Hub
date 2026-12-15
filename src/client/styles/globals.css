@@ -4,99 +4,105 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ============================================================================
-   NHỊP — Design Tokens (Calm · Paper & Ink · Cobalt)
-   Ref: DESIGN.md — OKLCH surfaces, 5 accent presets, 6 event colors,
-   self-hosted Fraunces Variable + Geist Variable + Geist Mono Variable.
+   NHỊP — Design Tokens (Modern Bento & Glass · Dynamic OKLCH)
+   Elevated frosted glass surfaces, ambient accent mesh, 5 accent presets,
+   6 event colors, self-hosted Fraunces + Geist + Geist Mono.
    ============================================================================ */
 
 :root {
   color-scheme: light;
 
-  /* Paper & Ink Surfaces */
-  --bg: oklch(0.985 0.004 85);
-  --surface: oklch(0.996 0.002 85);
-  --surface-elevated: oklch(1 0.001 85);
-  --surface-2: oklch(0.958 0.006 85);
-  --surface-3: oklch(0.925 0.008 85);
+  /* Modern Bento & Glass Surfaces (Light Studio) */
+  --bg: oklch(0.946 0.011 255);
+  --surface: oklch(0.996 0.002 250);
+  --surface-elevated: oklch(1 0.001 250);
+  --surface-2: oklch(0.932 0.011 255);
+  --surface-3: oklch(0.892 0.013 255);
+  --glass-surface: oklch(0.996 0.002 250 / 0.78);
+  --glass-card: oklch(0.997 0.002 250 / 0.86);
+  --glass-border: oklch(1 0 0 / 0.85);
+  --glass-ring: oklch(0.22 0.025 260 / 0.08);
 
-  /* Editorial Climate Ambient Surfaces (Paper & Ink 2.0) */
-  --climate-rain-bg: oklch(0.962 0.018 250);
-  --climate-rain-border: oklch(0.84 0.045 250);
-  --climate-heat-bg: oklch(0.972 0.020 74);
-  --climate-heat-border: oklch(0.86 0.055 72);
-  --climate-cool-bg: oklch(0.965 0.014 195);
-  --climate-cool-border: oklch(0.85 0.036 195);
-  --climate-dry-bg: oklch(0.976 0.014 95);
-  --climate-dry-border: oklch(0.87 0.030 92);
+  /* Atmospheric Climate Surfaces (Modern Bento & Glass) */
+  --climate-rain-bg: oklch(0.928 0.042 248);
+  --climate-rain-border: oklch(0.76 0.085 248);
+  --climate-heat-bg: oklch(0.946 0.048 74);
+  --climate-heat-border: oklch(0.80 0.095 72);
+  --climate-cool-bg: oklch(0.936 0.036 190);
+  --climate-cool-border: oklch(0.77 0.075 190);
+  --climate-dry-bg: oklch(0.955 0.032 95);
+  --climate-dry-border: oklch(0.82 0.068 92);
 
-  /* Ink Hierarchy */
-  --ink: oklch(0.20 0.012 260);
-  --ink-secondary: oklch(0.38 0.012 260);
-  --ink-muted: oklch(0.50 0.010 260);
+  /* Ink Hierarchy (WCAG AA+ over glass) */
+  --ink: oklch(0.18 0.016 262);
+  --ink-secondary: oklch(0.35 0.016 262);
+  --ink-muted: oklch(0.46 0.014 260);
 
   /* Hairlines */
-  --border: oklch(0.89 0.008 85);
-  --border-strong: oklch(0.79 0.011 85);
+  --border: oklch(0.862 0.013 255);
+  --border-strong: oklch(0.755 0.016 255);
 
   /* Primary Accent — Cobalt (default) */
-  --accent: oklch(0.52 0.17 262);
-  --accent-hover: oklch(0.46 0.18 262);
+  --accent: oklch(0.51 0.19 262);
+  --accent-hover: oklch(0.45 0.20 262);
   --accent-fg: oklch(0.99 0.003 85);
-  --accent-soft: oklch(0.94 0.032 262);
-  --accent-soft-fg: oklch(0.36 0.14 262);
+  --accent-soft: oklch(0.925 0.044 262);
+  --accent-soft-fg: oklch(0.33 0.15 262);
 
   /* Semantic Status */
-  --status-success: oklch(0.49 0.13 155);
-  --status-success-soft: oklch(0.94 0.032 155);
-  --status-success-fg: oklch(0.32 0.10 155);
+  --status-success: oklch(0.49 0.14 155);
+  --status-success-soft: oklch(0.93 0.042 155);
+  --status-success-fg: oklch(0.30 0.11 155);
 
-  --status-warning: oklch(0.58 0.14 75);
-  --status-warning-soft: oklch(0.95 0.040 80);
-  --status-warning-fg: oklch(0.38 0.10 70);
+  --status-warning: oklch(0.56 0.15 72);
+  --status-warning-soft: oklch(0.94 0.050 78);
+  --status-warning-fg: oklch(0.36 0.11 68);
 
-  --status-danger: oklch(0.52 0.18 25);
-  --status-danger-soft: oklch(0.95 0.032 25);
-  --status-danger-fg: oklch(0.38 0.14 25);
+  --status-danger: oklch(0.52 0.19 25);
+  --status-danger-soft: oklch(0.94 0.042 25);
+  --status-danger-fg: oklch(0.36 0.15 25);
 
   /* 6 Calendar Event Colors (WCAG AA bg/fg/border) */
-  --ev-cobalt-bg: oklch(0.94 0.035 262);
-  --ev-cobalt-fg: oklch(0.32 0.13 262);
-  --ev-cobalt-border: oklch(0.76 0.10 262);
+  --ev-cobalt-bg: oklch(0.93 0.042 262);
+  --ev-cobalt-fg: oklch(0.30 0.14 262);
+  --ev-cobalt-border: oklch(0.73 0.11 262);
 
-  --ev-sage-bg: oklch(0.94 0.032 155);
-  --ev-sage-fg: oklch(0.30 0.09 155);
-  --ev-sage-border: oklch(0.75 0.09 155);
+  --ev-sage-bg: oklch(0.93 0.038 155);
+  --ev-sage-fg: oklch(0.28 0.10 155);
+  --ev-sage-border: oklch(0.72 0.10 155);
 
-  --ev-amber-bg: oklch(0.95 0.045 80);
-  --ev-amber-fg: oklch(0.36 0.10 68);
-  --ev-amber-border: oklch(0.78 0.11 76);
+  --ev-amber-bg: oklch(0.94 0.052 80);
+  --ev-amber-fg: oklch(0.34 0.11 68);
+  --ev-amber-border: oklch(0.75 0.12 76);
 
-  --ev-terracotta-bg: oklch(0.94 0.038 30);
-  --ev-terracotta-fg: oklch(0.36 0.13 28);
-  --ev-terracotta-border: oklch(0.76 0.11 30);
+  --ev-terracotta-bg: oklch(0.93 0.045 30);
+  --ev-terracotta-fg: oklch(0.34 0.14 28);
+  --ev-terracotta-border: oklch(0.73 0.12 30);
 
-  --ev-plum-bg: oklch(0.94 0.032 308);
-  --ev-plum-fg: oklch(0.34 0.11 305);
-  --ev-plum-border: oklch(0.77 0.09 308);
+  --ev-plum-bg: oklch(0.93 0.040 308);
+  --ev-plum-fg: oklch(0.32 0.12 305);
+  --ev-plum-border: oklch(0.74 0.10 308);
 
-  --ev-slate-bg: oklch(0.94 0.008 255);
-  --ev-slate-fg: oklch(0.34 0.015 255);
-  --ev-slate-border: oklch(0.79 0.014 255);
+  --ev-slate-bg: oklch(0.93 0.010 255);
+  --ev-slate-fg: oklch(0.32 0.016 255);
+  --ev-slate-border: oklch(0.76 0.016 255);
 
-  /* Radius & Elevation */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  --shadow-sm: 0 1px 2px oklch(0.20 0.01 260 / 0.05), 0 1px 3px oklch(0.20 0.01 260 / 0.03);
-  --shadow-md: 0 8px 24px -6px oklch(0.20 0.01 260 / 0.10), 0 2px 6px -2px oklch(0.20 0.01 260 / 0.06);
-  --shadow-card: 0 1px 2px oklch(0.20 0.01 260 / 0.04), 0 4px 14px -4px oklch(0.20 0.01 260 / 0.04);
-  --card-inset-highlight: inset 0 1px 0 oklch(1 0 0 / 0.75);
+  /* Bento Radius & Glass Elevation */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --shadow-sm: 0 1px 2px oklch(0.20 0.02 262 / 0.06), 0 2px 6px -2px oklch(0.20 0.02 262 / 0.05);
+  --shadow-md: 0 12px 32px -8px oklch(0.20 0.03 262 / 0.16), 0 3px 10px -3px oklch(0.20 0.02 262 / 0.08);
+  --shadow-card: 0 1px 2px oklch(0.20 0.025 262 / 0.06), 0 10px 28px -10px oklch(0.22 0.035 262 / 0.13);
+  --shadow-card-hover: 0 2px 6px oklch(0.20 0.025 262 / 0.08), 0 18px 40px -12px oklch(0.22 0.045 262 / 0.18);
+  --shadow-glass: 0 2px 6px oklch(0.20 0.025 262 / 0.06), 0 16px 38px -10px oklch(0.20 0.035 262 / 0.15);
+  --card-inset-highlight: inset 0 1px 0 oklch(1 0 0 / 0.92);
 
   /* Motion */
   --motion-fast: 120ms;
   --motion-base: 180ms;
-  --motion-slow: 260ms;
+  --motion-slow: 280ms;
   --ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Shadcn semantic bridge */
@@ -118,81 +124,87 @@
   --destructive-foreground: oklch(0.99 0.003 85);
   --input: var(--border);
   --ring: var(--accent);
-  --radius: 0.625rem;
+  --radius: 0.75rem;
 }
 
 .dark {
   color-scheme: dark;
 
-  --bg: oklch(0.155 0.008 260);
-  --surface: oklch(0.195 0.009 260);
-  --surface-elevated: oklch(0.220 0.010 260);
-  --surface-2: oklch(0.24 0.010 260);
-  --surface-3: oklch(0.285 0.011 260);
+  --bg: oklch(0.118 0.015 264);
+  --surface: oklch(0.178 0.015 264);
+  --surface-elevated: oklch(0.215 0.016 264);
+  --surface-2: oklch(0.228 0.016 264);
+  --surface-3: oklch(0.282 0.018 264);
+  --glass-surface: oklch(0.170 0.016 264 / 0.76);
+  --glass-card: oklch(0.182 0.016 264 / 0.80);
+  --glass-border: oklch(1 0 0 / 0.11);
+  --glass-ring: oklch(1 0 0 / 0.06);
 
-  /* Editorial Climate Ambient Surfaces (Dark) */
-  --climate-rain-bg: oklch(0.205 0.022 252);
-  --climate-rain-border: oklch(0.35 0.050 252);
-  --climate-heat-bg: oklch(0.215 0.024 72);
-  --climate-heat-border: oklch(0.36 0.055 72);
-  --climate-cool-bg: oklch(0.205 0.018 195);
-  --climate-cool-border: oklch(0.34 0.040 195);
-  --climate-dry-bg: oklch(0.205 0.014 140);
-  --climate-dry-border: oklch(0.34 0.032 140);
+  /* Atmospheric Climate Surfaces (Dark Bento) */
+  --climate-rain-bg: oklch(0.215 0.048 252);
+  --climate-rain-border: oklch(0.42 0.095 252);
+  --climate-heat-bg: oklch(0.225 0.048 68);
+  --climate-heat-border: oklch(0.43 0.095 68);
+  --climate-cool-bg: oklch(0.215 0.040 195);
+  --climate-cool-border: oklch(0.40 0.080 195);
+  --climate-dry-bg: oklch(0.215 0.032 130);
+  --climate-dry-border: oklch(0.39 0.068 130);
 
-  --ink: oklch(0.95 0.005 85);
-  --ink-secondary: oklch(0.80 0.007 85);
-  --ink-muted: oklch(0.67 0.009 260);
+  --ink: oklch(0.96 0.006 250);
+  --ink-secondary: oklch(0.82 0.008 255);
+  --ink-muted: oklch(0.69 0.011 260);
 
-  --border: oklch(0.29 0.011 260);
-  --border-strong: oklch(0.39 0.014 260);
+  --border: oklch(0.285 0.016 264);
+  --border-strong: oklch(0.39 0.020 264);
 
-  --accent: oklch(0.72 0.13 262);
-  --accent-hover: oklch(0.77 0.12 262);
-  --accent-fg: oklch(0.15 0.012 262);
-  --accent-soft: oklch(0.25 0.045 262);
-  --accent-soft-fg: oklch(0.87 0.08 262);
+  --accent: oklch(0.72 0.15 262);
+  --accent-hover: oklch(0.77 0.14 262);
+  --accent-fg: oklch(0.14 0.014 262);
+  --accent-soft: oklch(0.25 0.055 262);
+  --accent-soft-fg: oklch(0.89 0.08 262);
 
-  --status-success: oklch(0.73 0.12 155);
-  --status-success-soft: oklch(0.24 0.045 155);
-  --status-success-fg: oklch(0.88 0.08 155);
+  --status-success: oklch(0.74 0.13 155);
+  --status-success-soft: oklch(0.24 0.052 155);
+  --status-success-fg: oklch(0.89 0.08 155);
 
-  --status-warning: oklch(0.78 0.13 80);
-  --status-warning-soft: oklch(0.26 0.048 75);
-  --status-warning-fg: oklch(0.90 0.09 82);
+  --status-warning: oklch(0.79 0.14 80);
+  --status-warning-soft: oklch(0.26 0.055 75);
+  --status-warning-fg: oklch(0.91 0.09 82);
 
-  --status-danger: oklch(0.72 0.15 25);
-  --status-danger-soft: oklch(0.26 0.055 25);
-  --status-danger-fg: oklch(0.90 0.08 25);
+  --status-danger: oklch(0.73 0.16 25);
+  --status-danger-soft: oklch(0.26 0.060 25);
+  --status-danger-fg: oklch(0.91 0.08 25);
 
-  --ev-cobalt-bg: oklch(0.25 0.050 262);
-  --ev-cobalt-fg: oklch(0.88 0.075 262);
-  --ev-cobalt-border: oklch(0.45 0.10 262);
+  --ev-cobalt-bg: oklch(0.25 0.055 262);
+  --ev-cobalt-fg: oklch(0.89 0.075 262);
+  --ev-cobalt-border: oklch(0.46 0.11 262);
 
-  --ev-sage-bg: oklch(0.24 0.045 155);
-  --ev-sage-fg: oklch(0.88 0.070 155);
-  --ev-sage-border: oklch(0.44 0.09 155);
+  --ev-sage-bg: oklch(0.24 0.050 155);
+  --ev-sage-fg: oklch(0.89 0.070 155);
+  --ev-sage-border: oklch(0.45 0.10 155);
 
-  --ev-amber-bg: oklch(0.26 0.050 75);
-  --ev-amber-fg: oklch(0.90 0.080 82);
-  --ev-amber-border: oklch(0.48 0.10 76);
+  --ev-amber-bg: oklch(0.26 0.055 75);
+  --ev-amber-fg: oklch(0.91 0.080 82);
+  --ev-amber-border: oklch(0.49 0.11 76);
 
-  --ev-terracotta-bg: oklch(0.26 0.055 28);
-  --ev-terracotta-fg: oklch(0.90 0.075 30);
-  --ev-terracotta-border: oklch(0.48 0.10 30);
+  --ev-terracotta-bg: oklch(0.26 0.060 28);
+  --ev-terracotta-fg: oklch(0.91 0.075 30);
+  --ev-terracotta-border: oklch(0.49 0.11 30);
 
-  --ev-plum-bg: oklch(0.25 0.048 308);
-  --ev-plum-fg: oklch(0.89 0.075 308);
-  --ev-plum-border: oklch(0.46 0.09 308);
+  --ev-plum-bg: oklch(0.25 0.052 308);
+  --ev-plum-fg: oklch(0.90 0.075 308);
+  --ev-plum-border: oklch(0.47 0.10 308);
 
-  --ev-slate-bg: oklch(0.25 0.012 255);
-  --ev-slate-fg: oklch(0.86 0.012 255);
-  --ev-slate-border: oklch(0.41 0.016 255);
+  --ev-slate-bg: oklch(0.25 0.014 255);
+  --ev-slate-fg: oklch(0.87 0.012 255);
+  --ev-slate-border: oklch(0.42 0.018 255);
 
-  --shadow-sm: 0 1px 2px oklch(0 0 0 / 0.25);
-  --shadow-md: 0 10px 28px -6px oklch(0 0 0 / 0.45), 0 2px 6px -2px oklch(0 0 0 / 0.30);
-  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.22), 0 8px 20px -10px oklch(0 0 0 / 0.35);
-  --card-inset-highlight: inset 0 1px 0 oklch(1 0 0 / 0.055);
+  --shadow-sm: 0 1px 3px oklch(0 0 0 / 0.35);
+  --shadow-md: 0 14px 36px -6px oklch(0 0 0 / 0.58), 0 3px 8px -2px oklch(0 0 0 / 0.38);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.45), 0 14px 34px -12px oklch(0 0 0 / 0.62);
+  --shadow-card-hover: 0 2px 6px oklch(0 0 0 / 0.55), 0 22px 46px -12px oklch(0 0 0 / 0.74);
+  --shadow-glass: 0 2px 6px oklch(0 0 0 / 0.50), 0 18px 44px -10px oklch(0 0 0 / 0.72);
+  --card-inset-highlight: inset 0 1px 0 oklch(1 0 0 / 0.11);
 }
 
 /* ============================================================================
@@ -451,7 +463,89 @@
   color: var(--accent-soft-fg);
 }
 
-/* Editorial Tactile Paper & Ink 2.0 Utilities */
+/* Modern Bento & Glass Surfaces & Atmospheric Mesh */
+.bento-ambient-mesh {
+  background-image:
+    radial-gradient(62% 46% at 8% -4%, color-mix(in oklch, var(--accent) 18%, transparent), transparent 68%),
+    radial-gradient(50% 42% at 94% 2%, color-mix(in oklch, var(--status-warning) 14%, transparent), transparent 70%),
+    radial-gradient(48% 44% at 84% 96%, color-mix(in oklch, var(--status-success) 12%, transparent), transparent 72%);
+}
+
+.dark .bento-ambient-mesh {
+  background-image:
+    radial-gradient(62% 48% at 10% -6%, color-mix(in oklch, var(--accent) 26%, transparent), transparent 66%),
+    radial-gradient(48% 42% at 92% 4%, oklch(0.50 0.16 305 / 0.18), transparent 70%),
+    radial-gradient(50% 44% at 80% 96%, color-mix(in oklch, var(--status-success) 15%, transparent), transparent 72%);
+}
+
+.glass-panel {
+  background-color: var(--glass-surface);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-glass), var(--card-inset-highlight);
+}
+
+.bento-card {
+  background-color: var(--glass-card);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: var(--shadow-card), var(--card-inset-highlight);
+}
+
+.bento-card-interactive {
+  transition: transform var(--motion-fast) var(--ease-out-quart),
+    box-shadow var(--motion-base) var(--ease-out-quart),
+    border-color var(--motion-fast) ease;
+}
+
+.bento-card-interactive:hover {
+  box-shadow: var(--shadow-card-hover), var(--card-inset-highlight);
+}
+
+.bento-hero-surface {
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--accent) 13%, var(--surface)) 0%,
+      color-mix(in oklch, var(--surface) 92%, transparent) 55%,
+      color-mix(in oklch, var(--status-warning) 9%, var(--surface)) 100%
+    );
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  box-shadow: var(--shadow-glass), var(--card-inset-highlight);
+}
+
+.dark .bento-hero-surface {
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--accent) 22%, var(--surface)) 0%,
+      color-mix(in oklch, var(--surface) 88%, transparent) 56%,
+      color-mix(in oklch, var(--ev-plum-border) 18%, var(--surface)) 100%
+    );
+}
+
+.climate-glass-rain {
+  background: linear-gradient(145deg, var(--climate-rain-bg) 0%, color-mix(in oklch, var(--surface) 88%, var(--climate-rain-bg)) 100%);
+  border-color: var(--climate-rain-border);
+}
+
+.climate-glass-heat {
+  background: linear-gradient(145deg, var(--climate-heat-bg) 0%, color-mix(in oklch, var(--surface) 88%, var(--climate-heat-bg)) 100%);
+  border-color: var(--climate-heat-border);
+}
+
+.climate-glass-cool {
+  background: linear-gradient(145deg, var(--climate-cool-bg) 0%, color-mix(in oklch, var(--surface) 88%, var(--climate-cool-bg)) 100%);
+  border-color: var(--climate-cool-border);
+}
+
+.climate-glass-dry {
+  background: linear-gradient(145deg, var(--climate-dry-bg) 0%, color-mix(in oklch, var(--surface) 88%, var(--climate-dry-bg)) 100%);
+  border-color: var(--climate-dry-border);
+}
+
 .paper-grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
   background-repeat: repeat;

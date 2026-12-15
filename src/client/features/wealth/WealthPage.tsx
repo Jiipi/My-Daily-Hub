@@ -134,16 +134,27 @@ export function WealthPage() {
     }
   };
 
+  useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      if (activeTab === 'cooling') setCoolingFormOpen(true);
+      else if (activeTab === 'games') setGamesFormOpen(true);
+      else setMaintenanceFormOpen(true);
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
+    return () => window.removeEventListener('nhip:mobile-fab', onMobileFab);
+  }, [activeTab]);
+
   const isAddDisabled =
     (activeTab === 'games' && games.length >= 40 && !gamesFormOpen) ||
     (activeTab === 'maintenance' && maintenance.length >= 25 && !maintenanceFormOpen);
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
+      {/* Hero Bento Header */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
             Ví &amp; Deal
           </h1>
           <p className="text-sm text-ink-secondary">
@@ -159,7 +170,7 @@ export function WealthPage() {
             aria-label="Làm mới dữ liệu"
             title="Làm mới dữ liệu"
             onClick={handleRefreshAll}
-            className="min-h-10 min-w-10 sm:min-h-9 sm:min-w-9 shrink-0 bg-surface"
+            className="min-h-10 min-w-10 sm:min-h-9 sm:min-w-9 shrink-0"
           >
             <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden="true" />
           </Button>

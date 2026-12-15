@@ -49,10 +49,10 @@ interface WeatherOutfitCardProps {
 }
 
 const CLIMATE_SURFACE: Record<DaNangClimateMode, string> = {
-  heavy_rain: 'bg-climate-rain-bg border-climate-rain-border',
-  extreme_heat: 'bg-climate-heat-bg border-climate-heat-border',
-  cool_humid: 'bg-climate-cool-bg border-climate-cool-border',
-  dry_warm: 'bg-climate-dry-bg border-climate-dry-border'
+  heavy_rain: 'climate-glass-rain',
+  extreme_heat: 'climate-glass-heat',
+  cool_humid: 'climate-glass-cool',
+  dry_warm: 'climate-glass-dry'
 };
 
 export function WeatherOutfitCard({
@@ -119,7 +119,7 @@ export function WeatherOutfitCard({
         </div>
         {!isError && (
           <div className="text-right shrink-0">
-            <span className="font-display text-3xl font-semibold tabular-nums text-ink leading-none">
+            <span className="font-display text-4xl font-semibold tabular-nums text-ink leading-none tracking-tight">
               {briefing ? (
                 <NumberFlow value={Math.round(briefing.weather.tempCurrentC)} suffix="°" />
               ) : (
@@ -127,7 +127,7 @@ export function WeatherOutfitCard({
               )}
             </span>
             {briefing && (
-              <span className="block font-mono text-[10px] text-ink-muted mt-0.5 tabular-nums">
+              <span className="block font-mono text-[10px] text-ink-secondary mt-1 tabular-nums">
                 Cảm giác {Math.round(briefing.weather.apparentTempC)}°
               </span>
             )}
@@ -158,7 +158,7 @@ export function WeatherOutfitCard({
             {hourly.length > 0 && (
               <div
                 aria-label="Dự báo mưa và nhiệt độ theo giờ"
-                className="rounded-xl border border-border/80 bg-surface/85 px-2.5 py-2.5"
+                className="rounded-2xl border border-border/75 bg-surface/80 dark:bg-surface/65 backdrop-blur-md px-3 py-2.5 shadow-2xs"
               >
                 <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary">
@@ -242,7 +242,7 @@ export function WeatherOutfitCard({
                 const hasSeedSvg = pick.items.some((it) => it.imageFileId.includes('seed-'));
 
                 return (
-                  <div className="rounded-xl border border-border/90 bg-surface/95 p-3 space-y-2.5">
+                  <div className="rounded-2xl border border-border/80 bg-surface/88 dark:bg-surface/75 backdrop-blur-md p-3.5 space-y-3 shadow-2xs">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-xs font-semibold text-ink truncate">{pick.title}</span>

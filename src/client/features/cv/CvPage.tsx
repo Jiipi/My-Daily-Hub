@@ -582,8 +582,8 @@ export function CvPage() {
         onRetry={() => void tracker.refetch()}
       />
 
-      {/* Page Masthead */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
+      {/* Hero Bento Masthead */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
             Nhật ký ứng tuyển

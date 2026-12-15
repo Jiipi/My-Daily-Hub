@@ -306,6 +306,16 @@ export function HabitsPage() {
     setDialogOpen(true);
   };
 
+  useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      setEditingHabit(null);
+      setDialogOpen(true);
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
+    return () => window.removeEventListener('nhip:mobile-fab', onMobileFab);
+  }, []);
+
   const openEditDialog = (habit: Habit) => {
     setEditingHabit(habit);
     setDialogOpen(true);
@@ -328,8 +338,8 @@ export function HabitsPage() {
         onRetry={() => void tracker.refetch()}
       />
 
-      {/* Page Masthead */}
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-border pb-5">
+      {/* Hero Bento Masthead */}
+      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted">
             {planCompleted ? (
@@ -352,9 +362,9 @@ export function HabitsPage() {
         </div>
 
         {/* Live Streak Hero KPI (single clear focus in header) */}
-        <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-2.5 shrink-0 shadow-[var(--shadow-card),var(--card-inset-highlight)]">
-          <div className="size-9 rounded-lg bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
-            <Flame className="size-4" aria-hidden="true" />
+        <div className="bento-card flex items-center gap-3 rounded-[var(--radius-lg)] border border-accent/30 px-4 py-3 shrink-0">
+          <div className="size-10 rounded-xl bg-gradient-to-br from-accent to-accent-hover text-accent-fg shadow-[0_6px_14px_-4px_var(--accent)] flex items-center justify-center shrink-0">
+            <Flame className="size-4.5" aria-hidden="true" />
           </div>
           <div className="leading-tight">
             <div className="flex items-baseline gap-1.5">

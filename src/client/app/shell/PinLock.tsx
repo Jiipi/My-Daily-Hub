@@ -64,30 +64,38 @@ export function PinLock({ localDevHintPin, onUnlocked }: PinLockProps) {
     <div className="min-h-dvh bg-bg text-ink flex flex-col relative isolate overflow-hidden">
       <div
         aria-hidden="true"
-        className="paper-grain fixed inset-0 z-0 pointer-events-none opacity-[0.022] dark:opacity-[0.032]"
+        className="bento-ambient-mesh fixed inset-0 z-0 pointer-events-none select-none"
       />
       <div
         aria-hidden="true"
-        className="fixed inset-x-0 -top-40 h-80 z-0 pointer-events-none opacity-65 dark:opacity-35"
+        className="paper-grain fixed inset-0 z-0 pointer-events-none opacity-[0.02] dark:opacity-[0.03]"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed left-1/2 -translate-x-1/2 -top-36 w-[36rem] h-80 rounded-full blur-3xl z-0 pointer-events-none opacity-45 dark:opacity-35"
         style={{
-          background:
-            'radial-gradient(60% 100% at 50% 0%, var(--accent-soft) 0%, transparent 75%)'
+          background: 'radial-gradient(circle, var(--accent) 0%, transparent 72%)'
         }}
       />
 
-      <header className="relative z-10 h-14 border-b border-border/80 bg-bg/80 backdrop-blur-xs px-4 sm:px-6 flex items-center justify-between">
+      <header className="relative z-10 mx-3 sm:mx-6 mt-3 h-14 rounded-[20px] glass-panel px-4 sm:px-5 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <span className="size-2.5 rounded-full bg-accent" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className="size-7 rounded-xl bg-gradient-to-br from-accent to-accent-hover text-accent-fg shadow-[0_4px_12px_-3px_var(--accent)] inline-flex items-center justify-center font-display text-sm font-bold"
+          >
+            N
+          </span>
           <span className="font-display text-lg font-semibold tracking-tight">Nhịp</span>
           <span className="hidden sm:inline text-xs text-ink-muted">· Không gian điều phối cá nhân</span>
         </div>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="icon"
           onClick={toggleTheme}
           aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-          className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8"
+          className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 rounded-xl"
         >
           {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </Button>
@@ -116,7 +124,7 @@ export function PinLock({ localDevHintPin, onUnlocked }: PinLockProps) {
             animate={shakeTick > 0 ? { x: [0, -6, 6, -4, 4, 0] } : undefined}
             transition={{ duration: 0.28 }}
           >
-            <Card className="w-full rounded-[var(--radius-xl)] shadow-[var(--shadow-md),var(--card-inset-highlight)]">
+            <Card variant="glass" className="w-full">
               <CardContent className="p-6 space-y-5">
                 <div className="flex items-center gap-3">
                   <div className="size-10 rounded-xl bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">

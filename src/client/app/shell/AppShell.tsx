@@ -186,10 +186,16 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh flex bg-bg text-ink relative isolate">
-      {/* Subtle Paper Grain Surface (Editorial Paper & Ink 2.0) */}
+      {/* Atmospheric Bento Mesh Glow (adapts live to active Accent & Theme) */}
       <div
         aria-hidden="true"
-        className="paper-grain fixed inset-0 z-0 pointer-events-none select-none opacity-[0.018] dark:opacity-[0.028]"
+        className="bento-ambient-mesh fixed inset-0 z-0 pointer-events-none select-none"
+      />
+
+      {/* Subtle tactile grain */}
+      <div
+        aria-hidden="true"
+        className="paper-grain fixed inset-0 z-0 pointer-events-none select-none opacity-[0.016] dark:opacity-[0.025]"
       />
 
       {showWallpaper && (
@@ -229,7 +235,7 @@ export function AppShell() {
 
         <main
           id="main-content"
-          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-24 md:pb-10"
+          className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-28 md:pb-10"
         >
           <ViewTransitionBoundary>
             <Suspense fallback={<RouteLoadingFallback />}>
@@ -239,15 +245,22 @@ export function AppShell() {
         </main>
       </div>
 
-      {/* Mobile Thumb-Zone Contextual Quick Capture FAB */}
+      {/* Mobile Thumb-Zone Contextual Glass FAB */}
       {authenticated && (
         <button
           type="button"
-          onClick={() => openQuickCapture()}
+          onClick={() => {
+            const ev = new CustomEvent('nhip:mobile-fab', {
+              cancelable: true,
+              detail: { pathname: location.pathname }
+            });
+            const handled = !window.dispatchEvent(ev);
+            if (!handled) openQuickCapture();
+          }}
           aria-label="Thêm nhanh"
-          className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 size-12 rounded-full bg-accent text-accent-fg shadow-[var(--shadow-md)] border border-accent-hover/30 inline-flex items-center justify-center active:scale-95 transition-transform duration-120 cursor-pointer"
+          className="md:hidden fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 size-12 rounded-2xl bg-gradient-to-b from-accent to-[color-mix(in_oklch,var(--accent),black_12%)] text-accent-fg shadow-[0_6px_22px_-4px_var(--accent),0_4px_12px_oklch(0_0_0/0.22),inset_0_1px_0_oklch(1_0_0/0.3)] inline-flex items-center justify-center active:scale-95 transition-transform duration-150 cursor-pointer"
         >
-          <Plus className="size-5" aria-hidden="true" />
+          <Plus className="size-5 stroke-[2.25]" aria-hidden="true" />
         </button>
       )}
 
