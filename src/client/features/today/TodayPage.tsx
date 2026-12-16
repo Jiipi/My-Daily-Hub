@@ -18,18 +18,18 @@ import {
   Gamepad2,
   Minus,
   Moon,
+  Pause,
   PiggyBank,
   Play,
   Plus,
   Sparkles,
   Target,
-  Timer,
   Wrench
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useFocusTimer } from '@/app/providers/FocusTimerProvider';
+import { formatFocusClock, useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { api } from '@/lib/api';
-import type { QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
+import type { QuickCapturePrefill, QuickCaptureTab } from '@/app/shell/QuickCaptureSheet';
 import { useCalendarRange } from '@/features/calendar/queries';
 import { TodayTimelineCard } from '@/features/calendar/TodayTimelineCard';
 import { useHabitLogs, useHabits, useUpsertHabitLog } from '@/features/habits/queries';
@@ -60,6 +60,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RingProgress } from '@/components/ui/ring-progress';
 import { Textarea } from '@/components/ui/textarea';
+import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/cn';
 import { useDirtyFormGuard, useTodayVn } from '@/lib/use-today-vn';
 import { getCityConfig, resolveEffectiveLocation } from '../../../shared/city';
@@ -110,8 +111,10 @@ export function TodayPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const outlet = useOutletContext<{ openQuickCapture?: (tab?: QuickCaptureTab) => void } | null>();
-  const { session: focusSession, startFocus } = useFocusTimer();
+  const outlet = useOutletContext<{
+    openQuickCapture?: (tab?: QuickCaptureTab, prefill?: QuickCapturePrefill) => void;
+  } | null>();
+  const { session: focusSession, startFocus, togglePause } = useFocusTimer();
 
   const todayVn = useTodayVn();
   const [clockTick, setClockTick] = useState(() => Math.floor(Date.now() / 60_000));
@@ -447,7 +450,7 @@ export function TodayPage() {
       api.wearOutfit(itemIds, source),
     onSuccess: (res) => {
       const washLabel = formatDdMmVn(res.washUntilDateVn);
-      toast.success(`Đã mặc set này · Khoá giặt đến ${washLabel}`, {
+      toast.success(`Đã mặc bộ này · Khoá giặt đến ${washLabel}`, {
         duration: 6000,
         action: res.wearLogId
           ? {
@@ -853,6 +856,23 @@ export function TodayPage() {
   const hasWrittenReview = Boolean(r1.trim() || r2.trim() || r3.trim());
   const roadmapDoneCount = roadmapWeekItems.filter((i) => i.done).length;
   const isEvening = isToday && vnNow.hour >= 19;
+  // Lối tắt "Tối nay xem gì?" chỉ hợp ngữ cảnh từ chiều tối — buổi sáng nhường chỗ cho việc chính.
+  const showMovieShortcut = !isToday || vnNow.hour >= 17;
+
+  // Mở một khung đang nằm sâu bên dưới rồi cuộn tới đó (đợi React render xong khung vừa mở).
+  const revealSection = (sectionId: string, focusId?: string) => {
+    window.setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      if (!el) return;
+      const reduceMotion =
+        document.documentElement.getAttribute('data-reduced-motion') === 'true' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+      if (focusId) {
+        document.getElementById(focusId)?.focus({ preventScroll: true });
+      }
+    }, 80);
+  };
   const greetingLabel =
     vnNow.hour < 11
       ? 'Chào buổi sáng'
@@ -965,7 +985,7 @@ export function TodayPage() {
             <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {isToday && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-surface/85 dark:bg-surface-2/75 border border-border/80 px-2.5 py-0.5 font-medium text-ink shadow-2xs">
+                  <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-surface/85 dark:bg-surface-2/75 border border-border/80 px-2.5 py-0.5 font-medium text-ink shadow-2xs">
                     <Sparkles className="size-3 text-accent" aria-hidden="true" />
                     <span>{greetingLabel}</span>
                   </span>
@@ -994,7 +1014,7 @@ export function TodayPage() {
                       variant="outline"
                       size="xs"
                       onClick={() => setDate(todayVn)}
-                      className="min-h-9 sm:min-h-8 px-2.5"
+                      className="min-h-11 sm:min-h-8 px-2.5"
                     >
                       Hôm nay
                     </Button>
@@ -1004,7 +1024,7 @@ export function TodayPage() {
                       type="button"
                       onClick={() => setDate(addDaysVn(selectedDate, -1))}
                       aria-label="Ngày trước"
-                      className="min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                      className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
                     >
                       <ChevronLeft className="size-4 sm:size-3.5" />
                     </button>
@@ -1012,7 +1032,7 @@ export function TodayPage() {
                       type="button"
                       onClick={() => setDate(addDaysVn(selectedDate, 1))}
                       aria-label="Ngày sau"
-                      className="min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
+                      className="min-h-11 min-w-11 sm:min-h-7 sm:min-w-7 inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
                     >
                       <ChevronRight className="size-4 sm:size-3.5" />
                     </button>
@@ -1023,19 +1043,25 @@ export function TodayPage() {
 
             {/* Right: Bento Pulse Ring + Day-Type Glass Switch */}
             <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
-              <div className="inline-flex items-center gap-2.5 rounded-2xl border border-border/85 bg-surface/85 dark:bg-surface-2/70 backdrop-blur-sm px-3 py-2 shadow-[var(--shadow-sm)]">
+              <div
+                className="inline-flex items-center gap-2.5 rounded-2xl border border-border/85 bg-surface/85 dark:bg-surface-2/70 backdrop-blur-sm px-3 py-2 shadow-[var(--shadow-sm)]"
+                title={`Nhịp ngày = việc trọng tâm đã xong (${mitDoneCount}/${mits.length || 3}) + thói quen đã tick (${doneHabitIdsOnDate.size}/${customHabits.length})`}
+              >
                 <RingProgress
                   value={dailyPulsePct}
                   size={34}
                   strokeWidth={3.5}
                   tone={dailyPulsePct >= 100 ? 'success' : 'accent'}
-                  ariaLabel={`Nhịp hôm nay ${dailyPulsePct}%`}
+                  ariaLabel={`Nhịp hôm nay ${dailyPulsePct}%: ${mitDoneCount} việc trọng tâm và ${doneHabitIdsOnDate.size} thói quen đã xong`}
                 />
                 <div className="leading-tight">
                   <span className="block font-mono text-sm font-semibold tabular-nums text-ink">
                     {dailyPulseDone}/{dailyPulseTotal}
                   </span>
-                  <span className="block text-[10px] font-medium text-ink-muted">Nhịp ngày</span>
+                  <span className="block text-[10px] font-medium text-ink-muted">
+                    Nhịp ngày
+                    <span className="hidden sm:inline"> · trọng tâm + thói quen</span>
+                  </span>
                 </div>
               </div>
 
@@ -1049,7 +1075,7 @@ export function TodayPage() {
                   onClick={() => handleToggleDayType('grab')}
                   aria-pressed={g}
                   className={cn(
-                    'px-3.5 min-h-9 sm:min-h-8 rounded-xl text-xs font-medium transition-all cursor-pointer',
+                    'px-3.5 min-h-11 sm:min-h-8 rounded-xl text-xs font-medium transition-all cursor-pointer',
                     g
                       ? 'bg-accent text-accent-fg font-semibold shadow-xs'
                       : 'text-ink-secondary hover:text-ink'
@@ -1062,7 +1088,7 @@ export function TodayPage() {
                   onClick={() => handleToggleDayType('free')}
                   aria-pressed={!g}
                   className={cn(
-                    'px-3.5 min-h-9 sm:min-h-8 rounded-xl text-xs font-medium transition-all cursor-pointer',
+                    'px-3.5 min-h-11 sm:min-h-8 rounded-xl text-xs font-medium transition-all cursor-pointer',
                     !g
                       ? 'bg-accent text-accent-fg font-semibold shadow-xs'
                       : 'text-ink-secondary hover:text-ink'
@@ -1081,6 +1107,11 @@ export function TodayPage() {
               size="sm"
               variant={focusSession.active ? 'outline' : 'default'}
               onClick={() => {
+                // Đang có phiên tập trung: chỉ tạm dừng / tiếp tục, tuyệt đối không ghi đè đồng hồ đang chạy.
+                if (focusSession.active) {
+                  togglePause();
+                  return;
+                }
                 const nextMit = mits.find((m) => m.status !== 'done');
                 startFocus({
                   label: nextMit ? nextMit.title : 'Tập trung sâu 25 phút',
@@ -1088,22 +1119,40 @@ export function TodayPage() {
                   targetId: nextMit?.id ?? null
                 });
               }}
-              className="min-h-9"
+              aria-label={
+                focusSession.active
+                  ? `${focusSession.running ? 'Tạm dừng' : 'Tiếp tục'} phiên tập trung, còn ${formatFocusClock(focusSession.remainingSec)}`
+                  : 'Bắt đầu tập trung 25 phút'
+              }
+              className="min-h-11 sm:min-h-9"
             >
               {focusSession.active ? (
-                <Timer className="size-3.5 text-accent" aria-hidden="true" />
+                focusSession.running ? (
+                  <Pause className="size-3.5 text-accent" aria-hidden="true" />
+                ) : (
+                  <Play className="size-3.5 text-accent" aria-hidden="true" />
+                )
               ) : (
                 <Play className="size-3.5" aria-hidden="true" />
               )}
-              <span>{focusSession.active ? 'Đang chạy Focus' : 'Tập trung 25p'}</span>
+              {focusSession.active ? (
+                <span>
+                  {focusSession.running ? 'Đang tập trung' : 'Đang tạm dừng'} ·{' '}
+                  <span className="font-mono tabular-nums">
+                    {formatFocusClock(focusSession.remainingSec)}
+                  </span>
+                </span>
+              ) : (
+                <span>Tập trung 25p</span>
+              )}
             </Button>
 
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => outlet?.openQuickCapture?.('task')}
-              className="min-h-9"
+              onClick={() => outlet?.openQuickCapture?.('task', { taskDueVn: selectedDate })}
+              className="min-h-11 sm:min-h-9"
             >
               <Plus className="size-3.5 text-accent" aria-hidden="true" />
               <span>Thêm việc</span>
@@ -1116,23 +1165,26 @@ export function TodayPage() {
               onClick={() => {
                 setTickOpen(true);
                 setQcvOpen(true);
+                revealSection('today-quick-cv', 'today-qcv-company');
               }}
-              className="min-h-9"
+              className="min-h-11 sm:min-h-9"
             >
               <Briefcase className="size-3.5 text-ink-secondary" aria-hidden="true" />
               <span>Ghi CV{cvCount > 0 ? ` (${cvCount})` : ''}</span>
             </Button>
 
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => startTransition(() => navigate('/movies'))}
-              className="min-h-9"
-            >
-              <Clapperboard className="size-3.5 text-ink-secondary" aria-hidden="true" />
-              <span>Tối nay xem gì?</span>
-            </Button>
+            {showMovieShortcut && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => startTransition(() => navigate('/movies'))}
+                className="min-h-11 sm:min-h-9"
+              >
+                <Clapperboard className="size-3.5 text-ink-secondary" aria-hidden="true" />
+                <span>Tối nay xem gì?</span>
+              </Button>
+            )}
 
             {isEvening && !hasWrittenReview && (
               <Button
@@ -1140,10 +1192,11 @@ export function TodayPage() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setTickOpen(true);
+                  // Chỉ mở khung Chốt ngày (không bung Tick trong ngày để không đẩy khung xuống xa hơn)
                   setReviewOpen(true);
+                  revealSection('today-review-panel', 'today-r1');
                 }}
-                className="min-h-9 border-accent/40 bg-accent-soft/65 text-accent-soft-fg ml-auto"
+                className="min-h-11 sm:min-h-9 border-accent/40 bg-accent-soft/65 text-accent-soft-fg ml-auto"
               >
                 <Moon className="size-3.5" aria-hidden="true" />
                 <span>Chốt ngày 60s</span>
@@ -1219,7 +1272,7 @@ export function TodayPage() {
                       size="xs"
                       variant="outline"
                       onClick={() => void handleAlertAction(card)}
-                      className="bg-surface min-h-9"
+                      className="bg-surface min-h-11 sm:min-h-8"
                     >
                       {card.actionLabel}
                     </Button>
@@ -1308,7 +1361,8 @@ export function TodayPage() {
             />
           </div>
 
-          <Card className="order-4 lg:order-none min-w-0">
+          {/* Mobile: Việc trong ngày đứng ngay sau MIT & Dòng thời gian, trước thẻ Thời tiết/Phối đồ */}
+          <Card className="order-3 lg:order-none min-w-0">
             <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 flex-wrap">
                 <span>
@@ -1328,7 +1382,7 @@ export function TodayPage() {
                     variant="outline"
                     disabled={movingAllOverdue}
                     onClick={() => void handleMoveAllOverdueToToday()}
-                    className="min-h-9 sm:min-h-7"
+                    className="min-h-11 sm:min-h-7"
                   >
                     {movingAllOverdue ? 'Đang dời…' : 'Dời tất cả sang hôm nay'}
                   </Button>
@@ -1337,6 +1391,7 @@ export function TodayPage() {
                   size="xs"
                   variant="ghost"
                   onClick={() => startTransition(() => navigate('/tasks'))}
+                  className="min-h-11 sm:min-h-7 px-2"
                 >
                   Tất cả →
                 </Button>
@@ -1346,18 +1401,19 @@ export function TodayPage() {
               {/* Ô thêm việc 1 dòng trực tiếp trên trang Hôm nay (gõ + Enter là xong) */}
               <form onSubmit={handleQuickAddTodayTask} className="flex items-center gap-1.5">
                 <Input
-                  aria-label="Thêm nhanh việc hôm nay"
+                  aria-label="Thêm việc nhanh cho ngày đang xem"
                   value={inlineTaskText}
                   onChange={(e) => setInlineTaskText(e.target.value)}
-                  placeholder='Thêm nhanh việc… (VD: "15h gửi báo cáo", "mua đồ")'
-                  className="h-9 bg-bg text-xs sm:text-sm"
+                  placeholder='Thêm việc nhanh… (VD: "15h gửi báo cáo", "mua đồ")'
+                  className="h-11 sm:h-9 bg-bg text-xs sm:text-sm"
                 />
                 <Button
                   type="submit"
                   size="sm"
-                  aria-label="Thêm việc nhanh"
+                  variant="secondary"
+                  aria-label="Thêm việc này"
                   disabled={createTask.isPending || !inlineTaskText.trim()}
-                  className="h-9 shrink-0 px-3"
+                  className="h-11 sm:h-9 shrink-0 px-3 text-accent-soft-fg"
                 >
                   <Plus className="size-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Thêm</span>
@@ -1366,7 +1422,7 @@ export function TodayPage() {
 
               {visibleTodayTasks.length === 0 ? (
                 <p className="text-xs text-ink-muted py-1">
-                  Chưa có việc lẻ nào cho ngày này. Gõ nhanh ở ô trên rồi nhấn Enter để thêm.
+                  Chưa có việc lẻ nào cho ngày này. Gõ vào ô trên rồi nhấn Enter hoặc bấm nút Thêm.
                 </p>
               ) : (
                 <div className="space-y-1.5">
@@ -1426,7 +1482,7 @@ export function TodayPage() {
                                 variant="outline"
                                 disabled={updateTask.isPending}
                                 onClick={() => handleMoveTaskToToday(t)}
-                                className="bg-surface min-h-9 sm:min-h-7 text-[11px]"
+                                className="bg-surface min-h-11 sm:min-h-7 text-[11px]"
                               >
                                 Dời sang hôm nay
                               </Button>
@@ -1436,7 +1492,7 @@ export function TodayPage() {
                                 variant="ghost"
                                 disabled={updateTask.isPending}
                                 onClick={() => handleDropOverdueTask(t)}
-                                className="text-ink-muted hover:text-status-danger-fg min-h-9 sm:min-h-7 text-[11px]"
+                                className="text-ink-muted hover:text-status-danger-fg min-h-11 sm:min-h-7 text-[11px]"
                               >
                                 Bỏ việc
                               </Button>
@@ -1455,10 +1511,11 @@ export function TodayPage() {
                                   variant="ghost"
                                   disabled={!canPromoteRoadToMit}
                                   onClick={() => handlePromoteTaskToMit(t)}
-                                  className="text-ink-muted hover:text-accent min-h-8 sm:min-h-7 text-[11px] px-2"
+                                  className="text-ink-muted hover:text-accent min-h-11 sm:min-h-7 text-[11px] px-2"
                                   title="Đưa lên việc trọng tâm (MIT)"
+                                  aria-label={`Đưa "${t.title}" lên việc trọng tâm`}
                                 >
-                                  → MIT
+                                  → Trọng tâm
                                 </Button>
                               )}
                               {!done && (
@@ -1468,10 +1525,10 @@ export function TodayPage() {
                                   variant="ghost"
                                   disabled={updateTask.isPending}
                                   onClick={() => handleDeferTaskToTomorrow(t)}
-                                  className="text-ink-muted hover:text-ink min-h-8 sm:min-h-7 text-[11px] px-2"
+                                  className="text-ink-muted hover:text-ink min-h-11 sm:min-h-7 text-[11px] px-2"
                                   title="Dời sang ngày mai"
                                 >
-                                  Mai
+                                  Dời mai
                                 </Button>
                               )}
                             </>
@@ -1530,7 +1587,7 @@ export function TodayPage() {
                 </div>
                 <p className="text-xs font-mono tabular-nums text-ink-muted truncate">
                   {!g
-                    ? `IT ${formatNumberVi(dayDoc.deep)}/3g · ND ${formatNumberVi(contentHrs)}/2g`
+                    ? `IT ${formatNumberVi(dayDoc.deep)}/3 giờ · Nội dung ${formatNumberVi(contentHrs)}/2 giờ`
                     : `Ngôn ngữ ${dayDoc.lang ? '✓' : '—'} · CV ${cvCount}`}
                   {customHabits.length > 0 && ` · Thói quen ${doneHabitIdsOnDate.size}/${customHabits.length}`}
                   {dayDoc.money > 0 && ` · +${formatMoneyShort(dayDoc.money)}`}
@@ -1625,43 +1682,56 @@ export function TodayPage() {
                     <span className="text-ink">
                       CV đã gửi: <strong className="font-mono">{cvCount}</strong>
                     </span>
-                    <Button size="xs" variant="outline" onClick={() => setQcvOpen((o) => !o)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setQcvOpen((o) => !o)}
+                      className="min-h-11 sm:min-h-8"
+                    >
                       + Ghi CV
                     </Button>
                   </div>
 
                   {qcvOpen && (
                     <form
+                      id="today-quick-cv"
                       onSubmit={handleSaveQuickCv}
-                      className="rounded-lg border border-border bg-bg p-2.5 space-y-2"
+                      className="rounded-lg border border-border bg-bg p-2.5 space-y-2 scroll-mt-24"
                     >
                       <div className="grid grid-cols-2 gap-2">
                         <Input
+                          id="today-qcv-company"
                           aria-label="Tên công ty"
                           placeholder="Tên công ty"
                           value={qcvCompany}
                           onChange={(e) => setQcvCompany(e.target.value)}
+                          className="h-11 sm:h-9"
                         />
-                        <select
+                        <Select
                           aria-label="Hướng ứng tuyển"
                           value={qcvTrack}
                           onChange={(e) =>
                             setQcvTrack(e.target.value as 'web' | 'devops' | 'data' | 'ai')
                           }
-                          className="h-9 rounded-md border border-input bg-surface px-2 text-xs text-ink"
                         >
                           {Object.entries(TRACKER_TRACKS).map(([k, lbl]) => (
                             <option key={k} value={k}>
                               {lbl}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                       <div className="flex justify-end gap-1.5">
-                        <Button type="button" size="xs" variant="ghost" onClick={() => setQcvOpen(false)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setQcvOpen(false)}
+                          className="min-h-11 sm:min-h-8"
+                        >
                           Huỷ
                         </Button>
-                        <Button type="submit" size="xs">
+                        <Button type="submit" size="sm" className="min-h-11 sm:min-h-8">
                           Lưu CV
                         </Button>
                       </div>
@@ -1998,8 +2068,9 @@ export function TodayPage() {
                           disabled={!canPromoteRoadToMit}
                           onClick={() => handlePromoteRoadItemToMit(item.tag, item.text)}
                           className="shrink-0 text-accent hover:bg-accent-soft min-h-11 sm:min-h-7 px-2.5 text-xs sm:text-[11px]"
+                          title="Đưa lên việc trọng tâm (MIT)"
                         >
-                          → MIT
+                          → Trọng tâm
                         </Button>
                       )}
                     </div>

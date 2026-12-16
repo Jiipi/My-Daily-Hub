@@ -21,6 +21,7 @@ import { cn } from '@/lib/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatDdMmVn, getVnDateParts } from '../../../shared/date-vn';
 import { SAVED_LINK_PLATFORM_LABEL, savedLinkHostLabel } from '../../../shared/link-parse';
+import { sanitizeHttpUrl } from '../../../shared/url-safety';
 import type { SavedLink, SavedLinkList, SavedLinkPlatform } from '../../../shared/types';
 import { CategoryPicker } from './CategoryPicker';
 
@@ -104,6 +105,7 @@ export function SavedLinkCard({
 
   const platformLabel = SAVED_LINK_PLATFORM_LABEL[link.platform];
   const hostLabel = savedLinkHostLabel(link.url);
+  const safeHref = sanitizeHttpUrl(link.url) ?? '#';
   const savedDate = formatDdMmVn(getVnDateParts(new Date(link.createdAt)).dateVn);
   const showImage = Boolean(link.thumbnailUrl) && !imageBroken;
   const isUnread = !link.lastOpenedAt;
@@ -245,7 +247,7 @@ export function SavedLinkCard({
         <div className="flex-1 space-y-1 px-2.5 pt-2.5 sm:px-3 sm:pt-3">
           <h3 className="line-clamp-2 text-sm font-medium leading-snug text-ink group-hover:text-accent">
             <a
-              href={link.url}
+              href={safeHref}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => onOpened(link.id)}

@@ -21,6 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSuppressMobileFab } from '@/app/shell/mobile-fab';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { compressCoverImage } from '@/lib/image-pipeline';
@@ -202,6 +203,8 @@ export function WardrobePage() {
 
   // Manual Outfit Builder ("Phối bộ hôm nay")
   const [pickMode, setPickMode] = useState(false);
+  // Khi đang chọn set, thanh xác nhận nằm đúng chỗ nút "+" nổi → tạm ẩn FAB.
+  useSuppressMobileFab(pickMode);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
@@ -516,7 +519,7 @@ export function WardrobePage() {
                       <TabsTrigger
                         key={tab.value}
                         value={tab.value}
-                        className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 sm:min-h-8 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
+                        className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-8 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
                       >
                         {tab.label}
                       </TabsTrigger>
@@ -909,7 +912,7 @@ export function WardrobePage() {
             <div
               role="region"
               aria-label="Thanh xác nhận set mặc hôm nay"
-              className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-4 z-30 glass-panel rounded-[var(--radius-xl)] border-accent/45 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-4 z-40 glass-panel rounded-[var(--radius-xl)] border-accent/45 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {selectedItems.length > 0 ? (
@@ -978,7 +981,7 @@ export function WardrobePage() {
                   ) : (
                     <Check className="size-4" aria-hidden="true" />
                   )}
-                  <span>Mặc set này</span>
+                  <span>Mặc bộ này</span>
                 </Button>
               </div>
             </div>

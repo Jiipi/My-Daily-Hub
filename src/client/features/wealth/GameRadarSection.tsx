@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Gamepad2,
   Loader2,
+  Pencil,
   PiggyBank,
   Plus,
   RefreshCw,
@@ -14,6 +15,13 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,7 +35,8 @@ import {
   useAddGameWatch,
   useCheckGameDeals,
   useCreateCoolingItem,
-  useDeleteGameWatch
+  useDeleteGameWatch,
+  useUpdateGameWatch
 } from './queries';
 
 interface GameRadarSectionProps {
@@ -67,6 +76,7 @@ export function GameRadarSection({
   onJumpToCooling
 }: GameRadarSectionProps) {
   const addMutation = useAddGameWatch();
+  const updateMutation = useUpdateGameWatch();
   const checkDealsMutation = useCheckGameDeals();
   const deleteMutation = useDeleteGameWatch();
   const createCoolingMutation = useCreateCoolingItem();
@@ -85,6 +95,58 @@ export function GameRadarSection({
   const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [pushingGameId, setPushingGameId] = useState<string | null>(null);
+
+  const [editingGame, setEditingGame] = useState<GameWatchItem | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    title: string;
+    steamAppId: string;
+    targetDiscountPct: number;
+  }>({ title: '', steamAppId: '', targetDiscountPct: 50 });
+
+  const openEditGame = (g: GameWatchItem) => {
+    setEditingGame(g);
+    setEditDraft({
+      title: g.title,
+      steamAppId: g.steamAppId ?? '',
+      targetDiscountPct: g.targetDiscountPct
+    });
+  };
+
+  const handleEditGameSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGame) return;
+    const trimmed = editDraft.title.trim();
+    const rawId = editDraft.steamAppId.trim();
+    const extracted = extractSteamAppId(rawId);
+    if (!trimmed) {
+      toast.error('Nhập tên game.');
+      return;
+    }
+    if (rawId && !extracted) {
+      toast.error('Dán link Steam (store.steampowered.com/app/…) hoặc App ID dạng số.');
+      return;
+    }
+    updateMutation.mutate(
+      {
+        id: editingGame.id,
+        payload: {
+          title: trimmed,
+          steamAppId: extracted || null,
+          targetDiscountPct: editDraft.targetDiscountPct
+        }
+      },
+      {
+        onSuccess: () => {
+          setBrokenImages((prev) => {
+            const next = new Set(prev);
+            next.delete(editingGame.id);
+            return next;
+          });
+          setEditingGame(null);
+        }
+      }
+    );
+  };
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -481,25 +543,37 @@ export function GameRadarSection({
                           )}
                         </div>
 
-                        <Button
-                          type="button"
-                          variant={isConfirmingDelete ? 'destructive' : 'ghost'}
-                          size={isConfirmingDelete ? 'xs' : 'icon-sm'}
-                          aria-label={
-                            isConfirmingDelete ? `Xác nhận xoá ${g.title}` : `Xoá ${g.title}`
-                          }
-                          disabled={deleteMutation.isPending}
-                          onClick={() => handleTwoStepDelete(g.id)}
-                          className={cn(
-                            'min-h-10 sm:min-h-8 shrink-0',
-                            isConfirmingDelete
-                              ? 'px-2.5 bg-status-danger-soft text-status-danger-fg border border-status-danger/40'
-                              : 'min-w-10 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
-                          )}
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                          {isConfirmingDelete && <span>Xoá thật?</span>}
-                        </Button>
+                        <div className="flex items-center gap-1 shrink-0 ml-auto">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Sửa ${g.title}`}
+                            onClick={() => openEditGame(g)}
+                            className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-ink hover:bg-surface-2"
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={isConfirmingDelete ? 'destructive' : 'ghost'}
+                            size={isConfirmingDelete ? 'xs' : 'icon-sm'}
+                            aria-label={
+                              isConfirmingDelete ? `Xác nhận xoá ${g.title}` : `Xoá ${g.title}`
+                            }
+                            disabled={deleteMutation.isPending}
+                            onClick={() => handleTwoStepDelete(g.id)}
+                            className={cn(
+                              'min-h-10 sm:min-h-8 shrink-0',
+                              isConfirmingDelete
+                                ? 'px-2.5 bg-status-danger-soft text-status-danger-fg border border-status-danger/40'
+                                : 'min-w-10 sm:min-w-8 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
+                            )}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            {isConfirmingDelete && <span>Xoá thật?</span>}
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   </article>
@@ -509,6 +583,87 @@ export function GameRadarSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Edit Game Watch Dialog */}
+      <Dialog
+        open={editingGame !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingGame(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl">Sửa game theo dõi</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEditGameSubmit} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-game-title">Tên game</Label>
+              <Input
+                id="edit-game-title"
+                value={editDraft.title}
+                maxLength={140}
+                onChange={(e) => setEditDraft((prev) => ({ ...prev, title: e.target.value }))}
+                autoFocus
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-game-appid">Link Steam hoặc App ID</Label>
+              <Input
+                id="edit-game-appid"
+                value={editDraft.steamAppId}
+                placeholder="Dán link store.steampowered.com/app/… hoặc 1245620"
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const extracted = extractSteamAppId(raw);
+                  if (extracted && raw.includes('http')) {
+                    setEditDraft((prev) => ({ ...prev, steamAppId: extracted }));
+                    toast.info(`Đã tách Steam App ID: ${extracted}`);
+                  } else {
+                    setEditDraft((prev) => ({ ...prev, steamAppId: raw }));
+                  }
+                }}
+                className="font-mono text-xs sm:text-sm"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="edit-game-discount" className="text-xs text-ink-secondary">
+                  Báo khi giảm từ
+                </Label>
+                <span className="font-mono text-xs font-semibold tabular-nums text-accent">
+                  -{editDraft.targetDiscountPct}%
+                </span>
+              </div>
+              <input
+                id="edit-game-discount"
+                type="range"
+                min={10}
+                max={95}
+                step={5}
+                value={editDraft.targetDiscountPct}
+                onChange={(e) =>
+                  setEditDraft((prev) => ({
+                    ...prev,
+                    targetDiscountPct: Number(e.target.value)
+                  }))
+                }
+                className="w-full accent-[var(--accent)] cursor-pointer"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setEditingGame(null)}>
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={updateMutation.isPending || !editDraft.title.trim()}>
+                {updateMutation.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

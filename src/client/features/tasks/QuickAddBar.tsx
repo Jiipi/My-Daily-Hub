@@ -94,14 +94,14 @@ export function QuickAddBar({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={placeholder}
-          className="h-9 flex-1 min-w-0 rounded-md border border-input bg-surface px-2.5 text-xs text-ink placeholder:text-ink-muted outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="h-11 sm:h-9 flex-1 min-w-0 rounded-md border border-input bg-surface px-2.5 text-base sm:text-xs text-ink placeholder:text-ink-muted outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         />
         <Button
           type="submit"
           size="sm"
           variant="secondary"
           disabled={createTask.isPending || !text.trim()}
-          className="h-9 px-2.5 shrink-0 border border-border"
+          className="h-11 sm:h-9 px-2.5 shrink-0 border border-border"
         >
           <Plus className="size-3.5" aria-hidden="true" />
           <span>Thêm</span>
@@ -112,7 +112,7 @@ export function QuickAddBar({
 
   const pillCls = (active: boolean, danger?: boolean) =>
     cn(
-      'min-h-8 sm:min-h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors duration-120 cursor-pointer inline-flex items-center gap-1.5',
+      "relative min-h-8 sm:min-h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors duration-120 cursor-pointer inline-flex items-center gap-1.5 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden",
       active
         ? danger
           ? 'border-status-danger/45 bg-status-danger-soft text-status-danger-fg'
@@ -130,13 +130,13 @@ export function QuickAddBar({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={placeholder}
-            className="h-9 flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-muted outline-none"
+            className="h-11 sm:h-9 flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-muted outline-none"
           />
           <Button
             type="submit"
             size="sm"
             disabled={createTask.isPending || !text.trim()}
-            className="min-h-9 px-3.5 shrink-0"
+            className="min-h-11 sm:min-h-9 px-3.5 shrink-0"
           >
             <Plus className="size-4" aria-hidden="true" />
             <span>Thêm</span>
@@ -149,7 +149,7 @@ export function QuickAddBar({
           role="group"
           aria-label="Chọn nhanh ngày và ưu tiên"
         >
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2.5 sm:gap-y-1.5">
             <button
               type="button"
               aria-pressed={isTodayActive}

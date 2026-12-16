@@ -247,7 +247,7 @@ export function SocialCampaignDialog({
           <label className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-surface-2/55 px-3.5 py-2.5 cursor-pointer">
             <span className="flex items-center gap-2 text-xs text-ink">
               <CalendarPlus className="size-4 text-accent shrink-0" aria-hidden="true" />
-              <span>Tự tạo khung giờ đăng bài trên trang Lịch (`/calendar`)</span>
+              <span>Tự tạo khung giờ đăng bài trên trang Lịch</span>
             </span>
             <Switch checked={pushToCalendar} onCheckedChange={setPushToCalendar} />
           </label>

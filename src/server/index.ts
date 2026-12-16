@@ -21,6 +21,9 @@ import {
   ProfileDnaSchema,
   ResolveCoolingItemSchema,
   ToggleMitSchema,
+  UpdateCoolingItemSchema,
+  UpdateGameWatchSchema,
+  UpdateMaintenanceAssetSchema,
   UpdateProjectStatusSchema,
   UpdateWardrobeItemSchema,
   UpdateWeatherLocationSchema,
@@ -59,7 +62,9 @@ import {
   loadMaintenanceAssets,
   markAssetServicedToday,
   resolveCoolingItem,
-  seedStarterProtectionPack
+  seedStarterProtectionPack,
+  updateCoolingItem,
+  updateMaintenanceAsset
 } from './domain/cooling-maintenance';
 import {
   analyzeAndSaveYoutubeVideo,
@@ -1337,6 +1342,27 @@ app.post('/api/cooling/:id/credit-fund', async (c) => {
   return c.json(res);
 });
 
+app.patch('/api/cooling/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpdateCoolingItemSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'INVALID_COOLING_ITEM',
+        message: 'Vui lòng kiểm tra lại tên món đồ, giá tiền (>= 1.000₫) và đường dẫn http/https.'
+      },
+      400
+    );
+  }
+  const dna = await loadProfileDna(c.env.DB);
+  const res = await updateCoolingItem(c.env.DB, dna, id, parsed.output);
+  if (!res.ok) {
+    return c.json({ error: res.code, message: res.message }, res.status);
+  }
+  return c.json(res);
+});
+
 app.delete('/api/cooling/:id', async (c) => {
   await c.env.DB.prepare(`DELETE FROM cooling_vault_items WHERE id = ?`)
     .bind(c.req.param('id'))
@@ -1373,6 +1399,20 @@ app.post('/api/maintenance', async (c) => {
 app.post('/api/maintenance/:id/serviced', async (c) => {
   const { dateVn } = getVnDateParts();
   const updated = await markAssetServicedToday(c.env.DB, c.req.param('id'), dateVn);
+  if (!updated) {
+    return c.notFound();
+  }
+  return c.json({ ok: true, ...updated });
+});
+
+app.patch('/api/maintenance/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpdateMaintenanceAssetSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_ASSET', message: 'Chu kỳ bảo dưỡng cần từ 7 đến 1095 ngày.' }, 400);
+  }
+  const updated = await updateMaintenanceAsset(c.env.DB, id, parsed.output);
   if (!updated) {
     return c.notFound();
   }
@@ -1557,6 +1597,53 @@ app.post('/api/games/check-deals', async (c) => {
   const simulateFlashSale = Boolean((body as { simulateFlashSale?: boolean })?.simulateFlashSale);
   const stats = await refreshGameDealsVnd(c.env, { simulateFlashSale });
   return c.json({ ok: true, ...stats });
+});
+
+app.patch('/api/games/:id', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(UpdateGameWatchSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_GAME', message: 'Tên game hoặc Steam AppID không hợp lệ.' }, 400);
+  }
+  const existing = await c.env.DB.prepare(
+    `SELECT id, title, steam_appid, target_discount_pct, store_url, itad_uuid
+     FROM game_watchlist WHERE id = ?`
+  )
+    .bind(id)
+    .first<{
+      id: string;
+      title: string;
+      steam_appid: string | null;
+      target_discount_pct: number;
+      store_url: string | null;
+      itad_uuid: string | null;
+    }>();
+  if (!existing) {
+    return c.notFound();
+  }
+
+  const nextTitle = parsed.output.title ?? existing.title;
+  const nextAppId =
+    parsed.output.steamAppId !== undefined ? (parsed.output.steamAppId || null) : existing.steam_appid;
+  const nextTarget = parsed.output.targetDiscountPct ?? existing.target_discount_pct;
+  const appIdChanged = nextAppId !== existing.steam_appid;
+  const nextStoreUrl = appIdChanged
+    ? nextAppId
+      ? `https://store.steampowered.com/app/${nextAppId}`
+      : null
+    : existing.store_url;
+  const nextItadUuid = appIdChanged ? null : existing.itad_uuid;
+
+  await c.env.DB.prepare(
+    `UPDATE game_watchlist
+     SET title = ?, steam_appid = ?, target_discount_pct = ?, store_url = ?, itad_uuid = ?
+     WHERE id = ?`
+  )
+    .bind(nextTitle, nextAppId, nextTarget, nextStoreUrl, nextItadUuid, id)
+    .run();
+
+  return c.json({ ok: true });
 });
 
 app.delete('/api/games/:id', async (c) => {

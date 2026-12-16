@@ -785,7 +785,7 @@ export function TimeGrid({
                           )}
                         >
                           {blk.l}
-                          {blk.hard ? (hasHardConflict ? ' · trùng lịch' : ' · cứng') : ''}
+                          {blk.hard ? (hasHardConflict ? ' · trùng lịch' : ' · cố định') : ''}
                         </span>
                       </div>
                     );

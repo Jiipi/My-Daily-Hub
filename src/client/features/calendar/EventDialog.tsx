@@ -265,7 +265,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
             {isEdit ? 'Chỉnh sửa sự kiện' : 'Tạo sự kiện mới'}
           </DialogTitle>
           <DialogDescription>
-            Sự kiện lịch tự đồng bộ với Bản tin Sáng &amp; gợi ý phối đồ theo thời tiết (tiêu đề không gửi cho AI).
+            Sự kiện lịch tự đồng bộ với trang Hôm nay &amp; gợi ý phối đồ theo thời tiết (tiêu đề không gửi cho AI).
           </DialogDescription>
         </DialogHeader>
 

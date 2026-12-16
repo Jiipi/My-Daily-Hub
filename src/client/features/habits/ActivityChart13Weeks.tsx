@@ -298,7 +298,7 @@ export function ActivityChart13Weeks({
                     aria-pressed={isSelected}
                     aria-label={`Chọn tuần ${pt.week}: ${pt.planCounted} trên ${pt.planTotal} ngày`}
                     className={cn(
-                      'flex items-center justify-center rounded-md px-0 py-1.5 min-w-8 sm:min-w-0 font-mono text-[11px] tabular-nums transition-colors duration-120 cursor-pointer min-h-9 sm:min-h-8',
+                      'flex items-center justify-center rounded-md px-0 py-1.5 min-w-8 sm:min-w-0 font-mono text-[11px] tabular-nums transition-colors duration-120 cursor-pointer min-h-11 sm:min-h-8',
                       isSelected
                         ? 'bg-accent text-accent-fg font-semibold'
                         : pt.isCurrent

@@ -228,6 +228,15 @@ export const CreateCoolingItemSchema = v.object({
   notes: v.optional(v.pipe(v.string(), v.maxLength(300)), '')
 });
 
+export const UpdateCoolingItemSchema = v.object({
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160))),
+  category: v.optional(v.picklist(['clothing', 'figure_hobby', 'tech', 'game'])),
+  priceVnd: v.optional(v.pipe(v.number(), v.minValue(1_000), v.maxValue(1_000_000_000))),
+  sourceUrl: SafeOptionalHttpUrlSchema,
+  isPlannedNeed: v.optional(v.boolean()),
+  notes: v.optional(v.pipe(v.string(), v.maxLength(300)))
+});
+
 export const ResolveCoolingItemSchema = v.object({
   action: v.picklist(['drop_save_money', 'mark_purchased'])
 });
@@ -241,10 +250,25 @@ export const CreateMaintenanceAssetSchema = v.object({
   notes: v.optional(v.pipe(v.string(), v.maxLength(300)), '')
 });
 
+export const UpdateMaintenanceAssetSchema = v.object({
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
+  category: v.optional(v.picklist(['hvac_air', 'motorbike_car', 'tech', 'home'])),
+  intervalDays: v.optional(v.pipe(v.number(), v.integer(), v.minValue(7), v.maxValue(1095))),
+  lastServicedDateVn: v.optional(IsoDateSchema),
+  warrantyUntilDateVn: v.optional(v.nullable(IsoDateSchema)),
+  notes: v.optional(v.pipe(v.string(), v.maxLength(300)))
+});
+
 export const AddGameWatchSchema = v.object({
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(140)),
   steamAppId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.regex(/^\d{1,10}$/)))),
   targetDiscountPct: v.optional(v.pipe(v.number(), v.integer(), v.minValue(10), v.maxValue(95)), 50)
+});
+
+export const UpdateGameWatchSchema = v.object({
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(140))),
+  steamAppId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.regex(/^\d{1,10}$/)))),
+  targetDiscountPct: v.optional(v.pipe(v.number(), v.integer(), v.minValue(10), v.maxValue(95)))
 });
 
 export const AddYoutubeChannelSchema = v.object({
@@ -962,6 +986,7 @@ export const CreateSocialCampaignSchema = v.object({
 });
 
 export const UpdateSocialPostSchema = v.object({
+  platform: v.optional(SocialPlatformIdSchema),
   accountId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
   title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180))),
   format: v.optional(SocialPostFormatSchema),

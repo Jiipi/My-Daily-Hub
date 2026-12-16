@@ -15,7 +15,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           ref={ref}
           data-slot="select"
           className={cn(
-            'w-full appearance-none rounded-xl border border-input bg-surface/85 backdrop-blur-sm text-ink shadow-[0_1px_2px_oklch(0_0_0/0.03)] transition-all duration-120 outline-none cursor-pointer',
+            'w-full appearance-none rounded-xl border border-input bg-surface/90 text-ink shadow-[0_1px_2px_oklch(0_0_0/0.03)] transition-all duration-120 outline-none cursor-pointer',
             'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40',
             'disabled:pointer-events-none disabled:opacity-50',
             'dark:bg-surface-2/65 dark:border-white/12',

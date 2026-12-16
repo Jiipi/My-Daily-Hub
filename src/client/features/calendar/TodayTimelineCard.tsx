@@ -294,7 +294,7 @@ export function TodayTimelineCard({
                       <button
                         type="button"
                         onClick={() => setShowAllTemplate((prev) => !prev)}
-                        className="normal-case tracking-normal font-sans text-xs font-medium text-accent hover:underline cursor-pointer"
+                        className="normal-case tracking-normal font-sans text-xs font-medium text-accent hover:underline cursor-pointer inline-flex items-center min-h-11 sm:min-h-0 px-1 -my-2 sm:my-0"
                       >
                         {showAllTemplate ? 'Thu gọn' : `Cả ngày (${templateBlocks.length})`}
                       </button>
@@ -345,8 +345,12 @@ export function TodayTimelineCard({
                               {b.l}
                             </span>
                             {b.hard && (
-                              <Badge variant="outline" className="text-[10px] h-4 px-1.5">
-                                cứng
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-4 px-1.5"
+                                title="Khung giờ cố định, không nên dời"
+                              >
+                                cố định
                               </Badge>
                             )}
                             {hasConflict && (

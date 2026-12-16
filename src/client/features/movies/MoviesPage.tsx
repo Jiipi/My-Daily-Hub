@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   Check,
   Clapperboard,
@@ -91,6 +92,7 @@ const WATCH_STATUS_RANK: Record<MovieWatchStatus, number> = {
 };
 
 export function MoviesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { movies, isLoading, isError, error, refetch } = useSavedMovies();
   const createMovie = useCreateSavedMovie();
   const updateMovie = useUpdateSavedMovie();
@@ -171,6 +173,21 @@ export function MoviesPage() {
       document.getElementById(`movie-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 90);
   };
+
+  useEffect(() => {
+    const id = searchParams.get('highlight');
+    if (!id || isLoading) return;
+    setRegionFilter('all');
+    setNetworkFilter(null);
+    setKindFilter('all');
+    setWatchFilter('all');
+    setFavoriteOnly(false);
+    setVaultQuery('');
+    focusMovieCard(id);
+    const next = new URLSearchParams(searchParams);
+    next.delete('highlight');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, isLoading]);
 
   const savedByCanonicalKey = useMemo(() => {
     const map = new Map<string, SavedMovie>();

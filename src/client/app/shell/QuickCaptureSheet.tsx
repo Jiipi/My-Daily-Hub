@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -37,6 +38,8 @@ export interface QuickCapturePrefill {
   locationMode?: LocationMode;
   formality?: FormalityLevel;
   eventDateVn?: string;
+  /** Ngày mặc định cho Việc khi mở từ một trang đang xem ngày cụ thể (VD: Hôm nay). */
+  taskDueVn?: string;
   shareTitle?: string;
 }
 
@@ -64,6 +67,8 @@ export function QuickCaptureSheet({
   // Task fields — mặc định không gán hạn (vào Hộp thư)
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDue, setTaskDue] = useState('');
+  // Hạn mặc định theo ngữ cảnh trang (VD: mở từ Hôm nay) — câu gõ "mai…" vẫn ưu tiên hơn.
+  const [fallbackDue, setFallbackDue] = useState('');
   const [forceInbox, setForceInbox] = useState(false);
   const [taskNotes, setTaskNotes] = useState('');
   const [showTaskNotes, setShowTaskNotes] = useState(false);
@@ -71,7 +76,9 @@ export function QuickCaptureSheet({
     () => (taskTitle.trim() ? parseVietnameseQuickAdd(taskTitle, todayVn) : null),
     [taskTitle, todayVn]
   );
-  const effectiveTaskDue = forceInbox ? '' : taskDue || parsedTaskPreview?.dueDateVn || '';
+  const effectiveTaskDue = forceInbox
+    ? ''
+    : taskDue || parsedTaskPreview?.dueDateVn || fallbackDue || '';
 
   // Event fields (prefill metadata preserved silently for interview events)
   const [evTitle, setEvTitle] = useState('');
@@ -94,6 +101,7 @@ export function QuickCaptureSheet({
       setTab(defaultTab);
       setTaskTitle(defaultTab === 'task' ? (sharePrefill?.title ?? '') : '');
       setTaskDue('');
+      setFallbackDue(defaultTab === 'task' ? (sharePrefill?.taskDueVn ?? '') : '');
       setForceInbox(false);
       setTaskNotes('');
       setShowTaskNotes(false);
@@ -120,7 +128,9 @@ export function QuickCaptureSheet({
     setSaving(true);
     try {
       const parsed = parseVietnameseQuickAdd(taskTitle, todayVn);
-      const effectiveDue = forceInbox ? null : taskDue || parsed.dueDateVn || null;
+      const effectiveDue = forceInbox
+        ? null
+        : taskDue || parsed.dueDateVn || fallbackDue || null;
       const anchored = forceInbox
         ? { scheduledStart: null, scheduledEnd: null }
         : taskDue && parsed.scheduledStart
@@ -316,7 +326,7 @@ export function QuickCaptureSheet({
                             setForceInbox(val === '');
                           }}
                           aria-pressed={active}
-                          className={`rounded-md border px-2.5 h-8 text-xs font-medium cursor-pointer transition-colors ${
+                          className={`rounded-md border px-2.5 h-11 sm:h-8 text-xs font-medium cursor-pointer transition-colors ${
                             active
                               ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
                               : 'border-border bg-bg text-ink-secondary hover:bg-surface-2'
@@ -355,7 +365,7 @@ export function QuickCaptureSheet({
                   <button
                     type="button"
                     onClick={() => setShowTaskNotes(true)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+                    className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
                   >
                     <Plus className="size-3.5" />
                     <span>Ghi chú</span>
@@ -470,17 +480,16 @@ export function QuickCaptureSheet({
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="qc-cool-cat">Nhóm</Label>
-                    <select
+                    <Select
                       id="qc-cool-cat"
                       value={coolCategory}
                       onChange={(e) => setCoolCategory(e.target.value as CoolingCategory)}
-                      className="h-9 w-full rounded-lg border border-input bg-surface px-2.5 text-sm text-ink"
                     >
                       <option value="tech">Công nghệ</option>
                       <option value="clothing">Quần áo</option>
                       <option value="game">Game</option>
                       <option value="figure_hobby">Sở thích</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
                 <div className="space-y-1.5">

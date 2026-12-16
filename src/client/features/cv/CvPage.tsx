@@ -1219,8 +1219,12 @@ export function CvPage() {
                 maxLength={300}
                 autoComplete="off"
                 placeholder="https://… hoặc tên HR, mức lương dự kiến"
+                aria-describedby="cv-note-local-hint"
                 className="bg-bg border-border text-ink min-h-10"
               />
+              <p id="cv-note-local-hint" className="text-[11px] text-ink-muted">
+                Chỉ lưu cục bộ trên trình duyệt của thiết bị này.
+              </p>
             </div>
 
             <DialogFooter className="gap-2">

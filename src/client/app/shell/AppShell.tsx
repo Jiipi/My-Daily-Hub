@@ -14,7 +14,23 @@ import {
   type QuickCaptureTab
 } from './QuickCaptureSheet';
 import { Sidebar } from './Sidebar';
+import { useMobileFabSuppressed } from './mobile-fab';
 import { ViewTransitionBoundary } from './ViewTransitionBoundary';
+
+// Trang không có hành động tạo mới theo ngữ cảnh → ẩn FAB để không che thanh lưu / nút tải.
+const FAB_HIDDEN_PATHS = ['/settings', '/stream', '/styleguide'];
+
+// Nhãn đọc màn hình đúng với hành động mà FAB thực sự mở trên từng trang.
+function mobileFabLabelForPath(pathname: string): string {
+  if (pathname.startsWith('/calendar')) return 'Tạo sự kiện mới';
+  if (pathname.startsWith('/habits')) return 'Tạo thói quen mới';
+  if (pathname.startsWith('/movies')) return 'Thêm phim';
+  if (pathname.startsWith('/wardrobe')) return 'Thêm món đồ';
+  if (pathname.startsWith('/wealth')) return 'Thêm món chờ mua';
+  if (pathname.startsWith('/socials')) return 'Thêm tài khoản mạng xã hội';
+  if (pathname.startsWith('/saved')) return 'Lưu link mới';
+  return 'Thêm nhanh: việc, lịch, chờ mua, link';
+}
 
 function defaultQuickCaptureTabForPath(pathname: string): QuickCaptureTab {
   if (pathname.startsWith('/calendar')) return 'event';
@@ -66,6 +82,11 @@ export function AppShell() {
   const { authenticated } = useAuth();
   const { preferences } = usePreferences({ enabled: authenticated });
   const showWallpaper = Boolean(preferences.wallpaperEnabled && preferences.wallpaperUrl);
+  const fabSuppressed = useMobileFabSuppressed();
+  const showMobileFab =
+    authenticated &&
+    !fabSuppressed &&
+    !FAB_HIDDEN_PATHS.some((p) => location.pathname.startsWith(p));
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -210,6 +231,8 @@ export function AppShell() {
             className="size-full object-cover object-center"
             style={{ opacity: preferences.wallpaperOpacity }}
           />
+          {/* Lớp phủ dịu theo theme để chữ trên ảnh nền sáng / nhiều chi tiết vẫn dễ đọc */}
+          <div className="absolute inset-0 bg-bg/35" />
         </div>
       )}
 
@@ -246,7 +269,7 @@ export function AppShell() {
       </div>
 
       {/* Mobile Thumb-Zone Contextual Glass FAB */}
-      {authenticated && (
+      {showMobileFab && (
         <button
           type="button"
           onClick={() => {
@@ -257,7 +280,7 @@ export function AppShell() {
             const handled = !window.dispatchEvent(ev);
             if (!handled) openQuickCapture();
           }}
-          aria-label="Thêm nhanh"
+          aria-label={mobileFabLabelForPath(location.pathname)}
           className="md:hidden fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 size-12 rounded-2xl bg-gradient-to-b from-accent to-[color-mix(in_oklch,var(--accent),black_12%)] text-accent-fg shadow-[0_6px_22px_-4px_var(--accent),0_4px_12px_oklch(0_0_0/0.22),inset_0_1px_0_oklch(1_0_0/0.3)] inline-flex items-center justify-center active:scale-95 transition-transform duration-150 cursor-pointer"
         >
           <Plus className="size-5 stroke-[2.25]" aria-hidden="true" />

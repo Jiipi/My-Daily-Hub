@@ -123,7 +123,7 @@ export function LocationPickerPopover({
             aria-label={`Đổi vị trí thời tiết (hiện tại: ${currentName})`}
             className={cn(
               'inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-2 px-2 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg',
-              compact ? 'min-h-8 py-0.5' : 'min-h-9 py-1 sm:min-h-8'
+              compact ? 'min-h-11 sm:min-h-8 py-0.5' : 'min-h-11 sm:min-h-8 py-1'
             )}
           >
             <MapPin className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
@@ -191,7 +191,7 @@ export function LocationPickerPopover({
                     type="button"
                     disabled={busy}
                     onClick={() => handleSelectOption(opt, 'search')}
-                    className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-1.5 text-left text-xs text-ink hover:border-border hover:bg-surface-2"
+                    className="flex min-h-11 sm:min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-1.5 text-left text-xs text-ink hover:border-border hover:bg-surface-2"
                   >
                     <span className="truncate font-medium">{opt.name}</span>
                     <span className="shrink-0 font-mono text-[10px] text-ink-muted">
@@ -213,7 +213,7 @@ export function LocationPickerPopover({
                     aria-pressed={active}
                     onClick={() => handleSelectOption(opt, 'preset')}
                     className={cn(
-                      'min-h-8 cursor-pointer rounded-md border px-2 text-xs font-medium transition-colors',
+                      'min-h-11 sm:min-h-8 cursor-pointer rounded-md border px-2 text-xs font-medium transition-colors',
                       active
                         ? 'border-accent bg-accent-soft text-accent-soft-fg'
                         : 'border-border bg-surface text-ink-secondary hover:border-accent hover:text-ink'

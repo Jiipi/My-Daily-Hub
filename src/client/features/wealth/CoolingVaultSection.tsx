@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Info,
   Loader2,
+  Pencil,
   PiggyBank,
   Plus,
   ShieldAlert,
@@ -21,6 +22,13 @@ import { TRACKER_DOCS_KEY } from '@/features/tracker/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -39,7 +47,8 @@ import {
   PROTECTION_KEYS,
   useCreateCoolingItem,
   useDeleteCoolingItem,
-  useResolveCoolingItem
+  useResolveCoolingItem,
+  useUpdateCoolingItem
 } from './queries';
 
 interface CoolingVaultSectionProps {
@@ -134,6 +143,7 @@ export function CoolingVaultSection({
   });
 
   const createMutation = useCreateCoolingItem();
+  const updateMutation = useUpdateCoolingItem();
   const resolveMutation = useResolveCoolingItem();
   const deleteMutation = useDeleteCoolingItem();
 
@@ -168,6 +178,65 @@ export function CoolingVaultSection({
   const [sourceUrl, setSourceUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [isPlannedNeed, setIsPlannedNeed] = useState(false);
+
+  const [editingItem, setEditingItem] = useState<CoolingVaultItem | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    title: string;
+    category: CoolingCategory;
+    priceStr: string;
+    sourceUrl: string;
+    notes: string;
+    isPlannedNeed: boolean;
+  }>({
+    title: '',
+    category: 'tech',
+    priceStr: '',
+    sourceUrl: '',
+    notes: '',
+    isPlannedNeed: false
+  });
+
+  const openEditDialog = (item: CoolingVaultItem) => {
+    setEditingItem(item);
+    setEditDraft({
+      title: item.title,
+      category: item.category,
+      priceStr: String(item.priceVnd),
+      sourceUrl: item.sourceUrl ?? '',
+      notes: item.notes,
+      isPlannedNeed: item.isPlannedNeed
+    });
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    const numericPrice = Number(editDraft.priceStr.replace(/[^\d]/g, ''));
+    if (!editDraft.title.trim()) {
+      toast.error('Nhập tên món muốn mua.');
+      return;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice < 1000) {
+      toast.error('Nhập giá từ 1.000₫.');
+      return;
+    }
+    updateMutation.mutate(
+      {
+        id: editingItem.id,
+        payload: {
+          title: editDraft.title.trim(),
+          category: editDraft.category,
+          priceVnd: numericPrice,
+          sourceUrl: editDraft.sourceUrl.trim() || null,
+          isPlannedNeed: editDraft.isPlannedNeed,
+          notes: editDraft.notes.trim()
+        }
+      },
+      {
+        onSuccess: () => setEditingItem(null)
+      }
+    );
+  };
 
   const numericPricePreview = Number(priceStr.replace(/[^\d]/g, '')) || 0;
 
@@ -631,6 +700,16 @@ export function CoolingVaultSection({
                             )}
                             <Button
                               type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Sửa ${item.title}`}
+                              onClick={() => openEditDialog(item)}
+                              className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-ink hover:bg-surface-2"
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
                               variant={isConfirmingDelete ? 'destructive' : 'ghost'}
                               size={isConfirmingDelete ? 'sm' : 'icon-sm'}
                               aria-label={isConfirmingDelete ? `Xác nhận xoá ${item.title}` : `Xoá ${item.title}`}
@@ -737,6 +816,112 @@ export function CoolingVaultSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Edit Cooling Item Dialog */}
+      <Dialog
+        open={editingItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingItem(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl">Sửa món chờ mua</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEditSubmit} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-cooling-title">Tên món</Label>
+              <Input
+                id="edit-cooling-title"
+                value={editDraft.title}
+                maxLength={160}
+                onChange={(e) => setEditDraft((prev) => ({ ...prev, title: e.target.value }))}
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-cooling-cat">Nhóm</Label>
+                <Select
+                  id="edit-cooling-cat"
+                  value={editDraft.category}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({
+                      ...prev,
+                      category: e.target.value as CoolingCategory
+                    }))
+                  }
+                >
+                  <option value="tech">Công nghệ</option>
+                  <option value="clothing">Quần áo</option>
+                  <option value="game">Game</option>
+                  <option value="figure_hobby">Sở thích</option>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-cooling-price">Giá (VND)</Label>
+                <Input
+                  id="edit-cooling-price"
+                  inputMode="numeric"
+                  value={editDraft.priceStr}
+                  disabled={Boolean(editingItem?.creditedToFundAt)}
+                  onChange={(e) => setEditDraft((prev) => ({ ...prev, priceStr: e.target.value }))}
+                  className="font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-cooling-url">Link sản phẩm</Label>
+              <Input
+                id="edit-cooling-url"
+                type="url"
+                value={editDraft.sourceUrl}
+                placeholder="https://..."
+                onChange={(e) => setEditDraft((prev) => ({ ...prev, sourceUrl: e.target.value }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-cooling-notes">Ghi chú</Label>
+              <Input
+                id="edit-cooling-notes"
+                value={editDraft.notes}
+                maxLength={300}
+                placeholder="Lý do mua…"
+                onChange={(e) => setEditDraft((prev) => ({ ...prev, notes: e.target.value }))}
+              />
+            </div>
+
+            <label
+              htmlFor="edit-cooling-planned"
+              className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface-2/40 px-3 py-2.5 cursor-pointer min-h-10"
+            >
+              <span className="text-xs sm:text-sm text-ink-secondary">
+                Đã lên kế hoạch trước (không cần chờ)
+              </span>
+              <Switch
+                id="edit-cooling-planned"
+                checked={editDraft.isPlannedNeed}
+                onCheckedChange={(v) =>
+                  setEditDraft((prev) => ({ ...prev, isPlannedNeed: Boolean(v) }))
+                }
+              />
+            </label>
+
+            <DialogFooter className="gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setEditingItem(null)}>
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={updateMutation.isPending || !editDraft.title.trim()}>
+                {updateMutation.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

@@ -928,12 +928,13 @@ socialRoutes.patch('/socials/posts/:id', async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE social_posts
-     SET account_id = ?, title = ?, format = ?, status = ?, scheduled_date_vn = ?, scheduled_time = ?,
+     SET platform = ?, account_id = ?, title = ?, format = ?, status = ?, scheduled_date_vn = ?, scheduled_time = ?,
          published_at = ?, post_url = ?, thumbnail_url = ?, caption_draft = ?, tags_json = ?,
          views = ?, likes = ?, comments = ?, shares = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
+      d.platform ?? existing.platform,
       d.accountId !== undefined ? d.accountId : existing.account_id,
       d.title ?? existing.title,
       d.format ?? existing.format,

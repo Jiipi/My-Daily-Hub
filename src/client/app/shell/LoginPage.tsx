@@ -87,6 +87,8 @@ export function LoginPage({
   const [email, setEmail] = useState(localDevDemoAccount?.email ?? '');
   const [password, setPassword] = useState(localDevDemoAccount?.password ?? '');
   const [showPassword, setShowPassword] = useState(false);
+  // Khi có Google OAuth, form mật khẩu dự phòng được thu gọn để nút Google là lựa chọn chính.
+  const [passwordFormOpen, setPasswordFormOpen] = useState(false);
 
   // First-time setup state (only when !googleEnabled && needsInitialSetup)
   const [displayName, setDisplayName] = useState('');
@@ -170,6 +172,23 @@ export function LoginPage({
   const hhmm = `${String(nowParts.hour).padStart(2, '0')}:${String(nowParts.minute).padStart(2, '0')}`;
   const dateText = `${WD_FULL[dow]}, ${Number(nowParts.dateVn.slice(8, 10))} tháng ${Number(nowParts.dateVn.slice(5, 7))}`;
   const greeting = getVnGreeting(nowParts.hour);
+
+  // Form mật khẩu: luôn hiện khi không có Google; có Google thì chỉ hiện khi máy chủ bật mật khẩu dự phòng
+  // (hoặc có tài khoản demo DEV) và người dùng chủ động mở ra.
+  const passwordLoginAvailable = !googleEnabled || passwordEnabled || Boolean(localDevDemoAccount);
+  const showPasswordForm =
+    !googleEnabled || (passwordLoginAvailable && (passwordFormOpen || Boolean(localDevDemoAccount)));
+  const loginHint = !email.trim()
+    ? 'Nhập email để tiếp tục.'
+    : password.length > 0 && password.length < 6
+      ? 'Mật khẩu cần ít nhất 6 ký tự.'
+      : null;
+  const setupHint =
+    password.length > 0 && password.length < 8
+      ? 'Mật khẩu cần ít nhất 8 ký tự.'
+      : confirmPassword.length > 0 && confirmPassword !== password
+        ? 'Hai mật khẩu chưa khớp nhau.'
+        : null;
 
   return (
     <div className="min-h-dvh bg-bg text-ink flex flex-col relative isolate overflow-hidden">
@@ -308,19 +327,33 @@ export function LoginPage({
 
                     <div className="space-y-1.5">
                       <Label htmlFor="nhip-setup-password">Mật khẩu (tối thiểu 8 ký tự)</Label>
-                      <Input
-                        id="nhip-setup-password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          if (error) setError(null);
-                        }}
-                        placeholder="••••••••"
-                        className="h-11 bg-bg"
-                        required
-                      />
+                      <div className="relative">
+                        <Input
+                          id="nhip-setup-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            if (error) setError(null);
+                          }}
+                          placeholder="••••••••"
+                          className="h-11 pr-12 bg-bg"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          className="absolute right-1 top-1/2 -translate-y-1/2 size-10 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="size-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="size-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
@@ -339,6 +372,12 @@ export function LoginPage({
                         required
                       />
                     </div>
+
+                    {setupHint && (
+                      <p className="text-xs text-status-warning-fg" role="status">
+                        {setupHint}
+                      </p>
+                    )}
 
                     <Button
                       type="submit"
@@ -362,23 +401,42 @@ export function LoginPage({
                       <>
                         <a
                           href="/api/auth/google/start"
-                          className="w-full min-h-11 px-4 rounded-xl border border-border-strong bg-surface hover:bg-surface-2 text-ink shadow-xs transition-all flex items-center justify-center gap-2.5 text-sm font-semibold"
+                          className="w-full min-h-12 px-4 rounded-xl border border-accent/45 bg-surface hover:bg-accent-soft/60 text-ink shadow-[var(--shadow-md)] ring-1 ring-accent/15 transition-all flex items-center justify-center gap-2.5 text-sm font-semibold"
                         >
                           <GoogleMark />
                           <span>Tiếp tục với Google</span>
                         </a>
 
-                        <div className="relative flex items-center py-0.5">
-                          <div className="flex-1 border-t border-border/80" />
-                          <span className="px-3 text-[11px] font-medium text-ink-muted">
-                            hoặc đăng nhập mật khẩu dự phòng
-                          </span>
-                          <div className="flex-1 border-t border-border/80" />
-                        </div>
+                        {passwordLoginAvailable && !showPasswordForm && (
+                          <button
+                            type="button"
+                            onClick={() => setPasswordFormOpen(true)}
+                            className="w-full min-h-11 rounded-xl text-xs font-medium text-ink-secondary hover:text-ink hover:bg-surface-2/70 transition-colors cursor-pointer"
+                          >
+                            Đăng nhập bằng mật khẩu dự phòng
+                          </button>
+                        )}
+
+                        {!passwordLoginAvailable && (
+                          <p className="text-[11px] text-ink-muted leading-relaxed text-center">
+                            Sau khi vào bằng Google, bạn có thể đặt thêm mật khẩu dự phòng trong Cài đặt
+                            để đăng nhập tiện ở tiệm net / máy lạ.
+                          </p>
+                        )}
+
+                        {showPasswordForm && (
+                          <div className="relative flex items-center py-0.5">
+                            <div className="flex-1 border-t border-border/80" />
+                            <span className="px-3 text-[11px] font-medium text-ink-muted">
+                              hoặc dùng mật khẩu dự phòng
+                            </span>
+                            <div className="flex-1 border-t border-border/80" />
+                          </div>
+                        )}
                       </>
                     )}
 
-                    {localDevDemoAccount && (
+                    {showPasswordForm && localDevDemoAccount && (
                       <div className="rounded-xl border border-border bg-surface-2/80 px-3 py-2 flex items-center justify-between gap-2 text-xs text-ink-secondary">
                         <span className="truncate">
                           Dev:{' '}
@@ -403,6 +461,7 @@ export function LoginPage({
                       </div>
                     )}
 
+                    {showPasswordForm && (
                     <form onSubmit={handleLoginSubmit} className="space-y-3.5">
                       <div className="space-y-1.5">
                         <Label htmlFor="nhip-login-email">Email</Label>
@@ -442,13 +501,13 @@ export function LoginPage({
                             }}
                             placeholder="Nhập mật khẩu tài khoản"
                             aria-invalid={Boolean(error)}
-                            className="h-11 pr-10 bg-bg"
+                            className="h-11 pr-12 bg-bg"
                           />
                           <button
                             type="button"
                             onClick={() => setShowPassword((prev) => !prev)}
                             aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 size-8 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                            className="absolute right-1 top-1/2 -translate-y-1/2 size-10 rounded-lg inline-flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                           >
                             {showPassword ? (
                               <EyeOff className="size-4" aria-hidden="true" />
@@ -459,23 +518,22 @@ export function LoginPage({
                         </div>
                       </div>
 
+                      {loginHint && password.length > 0 && (
+                        <p className="text-xs text-status-warning-fg" role="status">
+                          {loginHint}
+                        </p>
+                      )}
+
                       <Button
                         type="submit"
-                        variant={googleEnabled ? 'outline' : 'default'}
                         disabled={loading || !email.trim() || password.length < 6}
                         className="w-full h-11 text-sm font-semibold"
                       >
                         <span>{loading ? 'Đang đăng nhập…' : 'Đăng nhập'}</span>
                         <ArrowRight className="size-4" />
                       </Button>
-
-                      {googleEnabled && !passwordEnabled && (
-                        <p className="text-[11px] text-ink-muted leading-relaxed text-center">
-                          Sau khi vào bằng Google, bạn có thể đặt thêm mật khẩu dự phòng trong Cài
-                          đặt để đăng nhập tiện ở tiệm net / máy lạ.
-                        </p>
-                      )}
                     </form>
+                    )}
                   </div>
                 )}
 
@@ -484,7 +542,7 @@ export function LoginPage({
                     className="size-3.5 text-status-success shrink-0"
                     aria-hidden="true"
                   />
-                  <span>Phiên bảo mật HttpOnly · Chỉ dành cho chủ sở hữu</span>
+                  <span>Đăng nhập riêng tư · Chỉ dành cho chủ tài khoản</span>
                 </div>
               </CardContent>
             </Card>

@@ -1,12 +1,12 @@
-# DESIGN.md — Nhịp (Calm · Paper & Ink · Cobalt)
+# DESIGN.md — Nhịp (Modern Bento & Glass · Dynamic OKLCH)
 
 Hệ thống thiết kế chính thức cho **Nhịp** — ứng dụng quản lý thời gian, việc làm, thói quen, lộ trình 90 ngày và đời sống cá nhân (hợp nhất *My Daily Hub* & *Lộ trình 90 ngày*).
 
 ## 1. Tinh thần thẩm mỹ (Aesthetic Direction)
 
-- **Giọng thiết kế**: *Calm · Paper & Ink* — ấm áp, tinh tĩnh như một cuốn sổ giấy tốt in bằng mực sâu, tối ưu cho việc đọc nhanh 5 phút mỗi sáng và dùng một tay trên điện thoại.
-- **Không gian & Nhịp thở**: Nền giấy ấm (`--bg`), thẻ nổi nhẹ trên nền giấy sáng hơn (`--surface`) có viền mảnh (`1px solid var(--border)`), không dùng hiệu ứng glassmorphism lòe loẹt, không dùng gradient cầu vồng hay bóng đổ nặng nề.
-- **Điểm nhấn duy nhất**: Xanh **Cobalt** sâu, điềm tĩnh, chỉ dùng cho hành động chính, trạng thái đang chọn, vạch giờ hiện tại và đường focus bàn phím.
+- **Giọng thiết kế**: *Modern Bento & Glass* — bề mặt kính mờ tiết chế đặt trên nền xám xanh tĩnh (`--bg`), thẻ Bento phân cấp rõ ràng, tối ưu cho việc đọc nhanh 5 phút mỗi sáng và dùng một tay trên điện thoại.
+- **Không gian & Nhịp thở**: Nền studio mát dịu (`--bg`), thẻ Bento nổi tinh tế (`--surface`, `--glass-card`) kèm viền mảnh (`1px solid var(--border)`), lớp phủ dịu đọc chữ khi bật ảnh nền cá nhân (`bg-bg/35`) và màn phủ hộp thoại rõ (`bg-black/30 dark:bg-black/55`). Không dùng gradient tím/neon cố định — ánh nền môi trường luôn đi theo màu điểm nhấn người dùng chọn.
+- **Điểm nhấn chủ đạo**: Xanh **Cobalt** sâu, điềm tĩnh (cùng 4 preset tuỳ chọn), chỉ dùng cho hành động chính duy nhất trên mỗi khung nhìn, trạng thái đang chọn, vạch giờ hiện tại và đường focus bàn phím.
 
 ## 2. Hệ thống Màu (Color Tokens — OKLCH)
 
@@ -14,17 +14,17 @@ Tất cả màu sắc được định nghĩa bằng `oklch(...)` trong `src/cli
 
 ### 2.1. Bề mặt & Chữ (Surfaces & Ink)
 
-| Token | Light Mode (Paper & Ink) | Dark Mode (Warm Charcoal) | Vai trò |
+| Token | Light Mode (Studio Glass) | Dark Mode (Deep Slate Glass) | Vai trò |
 | :--- | :--- | :--- | :--- |
-| `--bg` | `oklch(0.985 0.004 85)` | `oklch(0.155 0.008 260)` | Nền giấy chính toàn trang |
-| `--surface` | `oklch(0.996 0.002 85)` | `oklch(0.195 0.009 260)` | Nền card, sheet, popover |
-| `--surface-2` | `oklch(0.958 0.006 85)` | `oklch(0.24 0.01 260)` | Nền ô nhập, hover tinh tế, pill |
-| `--surface-3` | `oklch(0.925 0.008 85)` | `oklch(0.285 0.011 260)` | Trạng thái active, skeleton base |
-| `--ink` | `oklch(0.20 0.012 260)` | `oklch(0.95 0.005 85)` | Chữ chính (độ tương phản ≥ 12:1) |
-| `--ink-secondary` | `oklch(0.38 0.012 260)` | `oklch(0.80 0.007 85)` | Chữ phụ, mô tả (≥ 7:1) |
-| `--ink-muted` | `oklch(0.50 0.010 260)` | `oklch(0.67 0.009 260)` | Nhãn metadata, giờ giấc (≥ 4.6:1) |
-| `--border` | `oklch(0.89 0.008 85)` | `oklch(0.29 0.011 260)` | Viền 1px mặc định |
-| `--border-strong` | `oklch(0.79 0.011 85)` | `oklch(0.39 0.014 260)` | Viền khi hover / phân tách rõ |
+| `--bg` | `oklch(0.946 0.011 255)` | `oklch(0.118 0.015 264)` | Nền chính toàn trang (`theme-color`: `#e9edf3` / `#0a0c12`) |
+| `--surface` | `oklch(0.996 0.002 250)` | `oklch(0.178 0.015 264)` | Nền card, dialog, sheet, popover |
+| `--surface-2` | `oklch(0.932 0.011 255)` | `oklch(0.228 0.016 264)` | Nền pill, tab strip, hover tinh tế |
+| `--surface-3` | `oklch(0.892 0.013 255)` | `oklch(0.282 0.018 264)` | Trạng thái active, skeleton base |
+| `--ink` | `oklch(0.18 0.016 262)` | `oklch(0.96 0.006 250)` | Chữ chính (độ tương phản ≥ 12:1) |
+| `--ink-secondary` | `oklch(0.35 0.016 262)` | `oklch(0.82 0.008 255)` | Chữ phụ, mô tả (≥ 7:1) |
+| `--ink-muted` | `oklch(0.46 0.014 260)` | `oklch(0.69 0.011 260)` | Nhãn metadata, giờ giấc (≥ 4.6:1) |
+| `--border` | `oklch(0.862 0.013 255)` | `oklch(0.285 0.016 264)` | Viền 1px mặc định |
+| `--border-strong` | `oklch(0.755 0.016 255)` | `oklch(0.39 0.020 264)` | Viền khi hover / phân tách rõ |
 
 ### 2.2. Màu Điểm nhấn (5 Accent Presets)
 
@@ -77,15 +77,15 @@ Tất cả font được tự host qua `@fontsource-variable/*`, không gọi Go
 ## 4. Không gian, Bo góc & Độ sâu (Spacing, Radius & Elevation)
 
 - **Bố cục**:
-  - Desktop (`≥ 1024px`): Sidebar trái cố định `240px` (thu gọn còn `68px`), Header dính trên `56px`, nội dung chính `max-w-6xl` căn gọn, padding `24px–32px`.
-  - Tablet (`768px–1023px`): Sidebar tự thu về thanh icon `68px` có tooltip.
-  - Mobile (`< 768px`): Thanh tab dưới `64px + env(safe-area-inset-bottom)` gồm 5 mục (`Hôm nay`, `Lịch`, `Việc`, `Thói quen`, `Thêm`), kèm nút FAB `Thêm nhanh` nằm nổi gọn phía trên góc phải.
+  - Desktop (`≥ 1024px`): Sidebar trái cố định `240px` (thu gọn còn `68px`, ghim `Cài đặt` ở thanh chân để không bị cuộn khuất, mặc định thu gọn nhóm `Kho & Tiện ích`), Header dính trên `56px`, nội dung chính `max-w-6xl` căn gọn, padding `24px–32px`.
+  - Tablet (`768px–1023px`): Sidebar tự thu về thanh icon `68px` có vạch chia nhóm và tooltip.
+  - Mobile (`< 768px`): Thanh dock dưới nổi gồm 5 mục (`Hôm nay`, `Lịch`, `Việc`, `Thói quen`, `Khác`), kèm nút FAB `+` ngữ cảnh tự ẩn khi trang có thanh hành động dính đáy.
 - **Bo góc**:
-  - `--radius-sm`: `6px` (kbd, badge nhỏ, event bar)
-  - `--radius-md`: `10px` (button, input, nav item)
-  - `--radius-lg`: `14px` (card, bento tile, popover)
-  - `--radius-xl`: `20px` (dialog, sheet, PIN card)
-- **Độ sâu**: Ưu tiên viền `1px solid var(--border)` kết hợp phân tầng bề mặt `--bg` → `--surface` → `--surface-2`. Shadow cực nhẹ (`--shadow-sm`, `--shadow-md`) chỉ dùng cho Popover, Dialog, Command Palette và FAB.
+  - `--radius-sm`: `8px` (kbd, badge nhỏ, event bar)
+  - `--radius-md`: `12px` (button, input, textarea, select, nav item)
+  - `--radius-lg`: `20px` (card, bento tile, popover)
+  - `--radius-xl`: `26px` (hero card, dialog, sheet, PIN card)
+- **Độ sâu**: Phân tầng bề mặt `--bg` → `--surface` → `--surface-2` kết hợp viền `1px solid var(--border)` và bóng đổ nhẹ có hướng (`--shadow-card`, `--shadow-glass`). Không đặt `backdrop-blur` trực tiếp lên `<input>` hoặc `<select>` để tránh tạo stacking context che mất icon lề trái.
 
 ## 5. Chuyển động tiết chế (Restrained Motion)
 

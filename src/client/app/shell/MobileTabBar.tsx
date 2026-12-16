@@ -1,6 +1,5 @@
-import { startTransition, useMemo, useState } from 'react';
+import { startTransition, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { LogOut, Menu, Moon, Sun } from 'lucide-react';
 import { MOBILE_PRIMARY_NAV_IDS, NAV_GROUPS, NAV_ITEMS } from '@/app/nav-config';
 import { useAuth } from '@/app/providers/AuthProvider';
@@ -8,12 +7,11 @@ import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
-import type { PlannerTask, TodayBriefingResponse } from '../../../shared/types';
+import { usePassiveNavBadges } from './use-passive-nav-badges';
 
 export function MobileTabBar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const todayVn = useTodayVn();
   const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
   const { authenticated, user, logout } = useAuth();
@@ -35,33 +33,8 @@ export function MobileTabBar() {
     location.pathname.startsWith(item.path)
   );
 
-  // Passive live badges from cached TanStack queries
-  const badges = useMemo(() => {
-    const out: Record<string, { count?: number; dotTone?: 'success' | 'warning' | 'danger' }> = {};
-    const taskCache = queryClient.getQueriesData<{ tasks: PlannerTask[] }>({ queryKey: ['tasks'] });
-    const allTasks = taskCache.find(([, d]) => Array.isArray(d?.tasks))?.[1]?.tasks ?? [];
-    const overdueCount = allTasks.filter(
-      (t) =>
-        t.status === 'todo' &&
-        ((t.dueDateVn && t.dueDateVn < todayVn) ||
-          (t.scheduledStart && t.scheduledStart.slice(0, 10) < todayVn))
-    ).length;
-    if (overdueCount > 0) out.tasks = { count: overdueCount, dotTone: 'danger' };
-
-    const briefing = queryClient.getQueryData<TodayBriefingResponse>(['briefing', 'today', todayVn]);
-    if (briefing?.conditionalCards?.length) {
-      if (briefing.conditionalCards.some((c) => c.type === 'game_deal')) {
-        out.wealth = { dotTone: 'success' };
-      } else if (
-        briefing.conditionalCards.some(
-          (c) => c.type === 'cooling_expired' || c.type === 'maintenance_due'
-        )
-      ) {
-        out.wealth = { dotTone: 'warning' };
-      }
-    }
-    return out;
-  }, [queryClient, todayVn, location.pathname]);
+  // Passive live badges subscribed reactively to cached TanStack queries
+  const badges = usePassiveNavBadges(todayVn);
 
   const hasSecondaryAlert = Boolean(badges.wealth);
 
@@ -106,7 +79,7 @@ export function MobileTabBar() {
                   {badge?.count && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1 -right-2 min-w-3.5 h-3.5 px-1 rounded-full bg-status-danger text-white font-mono text-[9px] font-bold inline-flex items-center justify-center leading-none"
+                      className="absolute -top-1 -right-2 min-w-3.5 h-3.5 px-1 rounded-full bg-status-danger-soft text-status-danger-fg ring-1 ring-status-danger/45 font-mono text-[9px] font-bold inline-flex items-center justify-center leading-none"
                     >
                       {badge.count > 9 ? '9+' : badge.count}
                     </span>
@@ -133,7 +106,14 @@ export function MobileTabBar() {
               {hasSecondaryAlert && (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-0.5 -right-1 size-2 rounded-full bg-status-success ring-2 ring-surface"
+                  className={cn(
+                    'absolute -top-0.5 -right-1 size-2 rounded-full ring-2 ring-surface',
+                    badges.wealth?.dotTone === 'warning'
+                      ? 'bg-status-warning'
+                      : badges.wealth?.dotTone === 'danger'
+                        ? 'bg-status-danger'
+                        : 'bg-status-success'
+                  )}
                 />
               )}
             </span>

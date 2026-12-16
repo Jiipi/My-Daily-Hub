@@ -48,11 +48,11 @@ import {
   useUpdateSavedLink
 } from './queries';
 
-type PlatformFilter = 'all' | Exclude<SavedLinkPlatform, 'other'>;
+type PlatformFilter = 'all' | SavedLinkPlatform;
 
 const UNCATEGORIZED_FILTER = '__uncategorized__';
 
-const PLATFORM_FILTERS: Array<{ id: PlatformFilter; label: string }> = [
+const BASE_PLATFORM_FILTERS: Array<{ id: PlatformFilter; label: string }> = [
   { id: 'all', label: 'Tất cả' },
   { id: 'youtube', label: 'YouTube' },
   { id: 'facebook', label: 'Facebook' },
@@ -95,6 +95,17 @@ export function SavedLinksPage() {
 
   const favoriteCount = useMemo(() => links.filter((l) => l.isFavorite).length, [links]);
   const unreadCount = useMemo(() => links.filter((l) => !l.lastOpenedAt).length, [links]);
+  const hasOtherPlatform = useMemo(
+    () => links.some((l) => l.platform === 'other'),
+    [links]
+  );
+  const platformFilters = useMemo(
+    () =>
+      hasOtherPlatform || platform === 'other'
+        ? [...BASE_PLATFORM_FILTERS, { id: 'other' as const, label: 'Khác' }]
+        : BASE_PLATFORM_FILTERS,
+    [hasOtherPlatform, platform]
+  );
   const uncategorizedCount = useMemo(
     () => links.filter((l) => l.listIds.length === 0).length,
     [links]
@@ -374,7 +385,7 @@ export function SavedLinksPage() {
         <section className="space-y-3" aria-label="Bộ lọc">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc theo nền tảng">
-              {PLATFORM_FILTERS.map((f) => (
+              {platformFilters.map((f) => (
                 <button
                   key={f.id}
                   type="button"

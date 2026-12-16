@@ -723,7 +723,7 @@ export function CalendarPage() {
               type="button"
               onClick={() => handleQuickScheduleTask(t)}
               title={`Xếp vào ${formatDdMmVn(selectedDate)} 09:00–10:00`}
-              className="shrink-0 min-h-8 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-accent cursor-pointer"
+              className="shrink-0 min-h-11 sm:min-h-8 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary hover:border-accent hover:text-accent cursor-pointer"
             >
               + Xếp
             </button>
@@ -778,7 +778,7 @@ export function CalendarPage() {
                   setSelectedDate(todayVn);
                   setScrollToNowNonce((n) => n + 1);
                 }}
-                className="min-h-10 sm:min-h-7 px-2.5 text-xs"
+                className="min-h-11 sm:min-h-7 px-2.5 text-xs"
               >
                 Hôm nay
               </Button>
@@ -840,7 +840,7 @@ export function CalendarPage() {
                   onClick={() => changeView(mode)}
                   aria-pressed={view === mode}
                   className={cn(
-                    'px-2 sm:px-2.5 min-h-9 sm:h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
+                    'px-2 sm:px-2.5 min-h-11 sm:min-h-0 sm:h-8 rounded-[6px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
                     view === mode
                       ? 'bg-surface text-ink shadow-[var(--shadow-sm)] font-semibold'
                       : 'text-ink-muted hover:text-ink'
@@ -898,7 +898,7 @@ export function CalendarPage() {
                   formality: 'sporty'
                 })
               }
-              className="min-h-9 sm:min-h-7 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-ev-sage-border hover:bg-ev-sage-bg/50 hover:text-ev-sage-fg cursor-pointer transition-colors"
+              className="min-h-11 sm:min-h-7 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-ev-sage-border hover:bg-ev-sage-bg/50 hover:text-ev-sage-fg cursor-pointer transition-colors"
             >
               + Gym 1g
             </button>
@@ -915,7 +915,7 @@ export function CalendarPage() {
                   formality: 'casual'
                 })
               }
-              className="min-h-9 sm:min-h-7 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-ev-amber-border hover:bg-ev-amber-bg/50 hover:text-ev-amber-fg cursor-pointer transition-colors"
+              className="min-h-11 sm:min-h-7 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-ev-amber-border hover:bg-ev-amber-bg/50 hover:text-ev-amber-fg cursor-pointer transition-colors"
             >
               + Stream 2g
             </button>
@@ -932,7 +932,7 @@ export function CalendarPage() {
                   formality: 'casual'
                 })
               }
-              className="min-h-9 sm:min-h-7 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-ev-cobalt-border hover:bg-ev-cobalt-bg/50 hover:text-ev-cobalt-fg cursor-pointer transition-colors"
+              className="min-h-11 sm:min-h-7 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-ev-cobalt-border hover:bg-ev-cobalt-bg/50 hover:text-ev-cobalt-fg cursor-pointer transition-colors"
             >
               + Làm việc 1g30
             </button>
@@ -1190,7 +1190,7 @@ export function CalendarPage() {
                               size="xs"
                               variant="outline"
                               onClick={() => openNewEvent(selectedDate, 9 * 60)}
-                              className="min-h-8 shrink-0"
+                              className="min-h-11 sm:min-h-8 shrink-0"
                             >
                               <Plus className="size-3.5" aria-hidden="true" />
                               <span>Thêm</span>

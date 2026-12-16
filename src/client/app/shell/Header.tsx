@@ -92,7 +92,7 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
         >
           <span className="inline-flex items-center gap-2 min-w-0">
             <Search className="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
-            <span className="truncate">Tìm nhanh việc, phim, link, trang…</span>
+            <span className="truncate">Đi tới trang, tìm việc, phim, link…</span>
           </span>
           <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded-md bg-surface/90 border border-border/90 text-ink-secondary shrink-0">
             {cmdShortcut}
@@ -192,7 +192,7 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
               size="sm"
               onClick={() => startFocus({ label: 'Tập trung sâu 25 phút', minutes: 25 })}
               aria-label="Bắt đầu đồng hồ tập trung 25 phút"
-              title="Bắt đầu Pomodoro 25 phút"
+              title="Bắt đầu tập trung 25 phút"
               className="hidden lg:inline-flex h-9 px-2.5 text-xs text-ink-secondary hover:text-ink rounded-xl"
             >
               <Timer className="size-4 text-accent" aria-hidden="true" />

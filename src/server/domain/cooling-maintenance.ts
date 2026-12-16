@@ -286,6 +286,109 @@ export async function createCoolingItem(
   return { id, coolingDays, unlockAt };
 }
 
+export async function updateCoolingItem(
+  db: HubDatabase,
+  dna: ProfileDna,
+  id: string,
+  patch: {
+    title?: string;
+    category?: CoolingCategory;
+    priceVnd?: number;
+    sourceUrl?: string | null;
+    isPlannedNeed?: boolean;
+    notes?: string;
+  }
+): Promise<
+  | { ok: true; coolingDays: number; unlockAt: string }
+  | { ok: false; status: 404 | 409; code: string; message: string }
+> {
+  const existing = await db
+    .prepare(
+      `SELECT id, title, category, price_vnd, source_url, is_planned_need, cooling_days, unlock_at, status, notes, credited_to_fund_at, created_at
+       FROM cooling_vault_items WHERE id = ?`
+    )
+    .bind(id)
+    .first<{
+      id: string;
+      title: string;
+      category: CoolingCategory;
+      price_vnd: number;
+      source_url: string | null;
+      is_planned_need: number;
+      cooling_days: number;
+      unlock_at: string;
+      status: CoolingStatus;
+      notes: string | null;
+      credited_to_fund_at: string | null;
+      created_at: string;
+    }>();
+
+  if (!existing) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'Không tìm thấy món đồ trong Kho Làm Nguội.'
+    };
+  }
+
+  if (existing.credited_to_fund_at && patch.priceVnd !== undefined && Math.round(patch.priceVnd) !== existing.price_vnd) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ALREADY_CREDITED',
+      message: 'Khoản này đã cộng vào Quỹ nên không thể đổi mức giá.'
+    };
+  }
+
+  const nextTitle = patch.title ?? existing.title;
+  const nextCategory = patch.category ?? existing.category;
+  const nextPrice = patch.priceVnd !== undefined ? Math.round(patch.priceVnd) : existing.price_vnd;
+  const nextSourceUrl =
+    patch.sourceUrl !== undefined ? sanitizeHttpUrl(patch.sourceUrl) : existing.source_url;
+  const nextPlanned =
+    patch.isPlannedNeed !== undefined ? patch.isPlannedNeed : existing.is_planned_need === 1;
+  const nextNotes = patch.notes !== undefined ? patch.notes : (existing.notes ?? '');
+
+  let nextCoolingDays = existing.cooling_days;
+  let nextUnlockAt = existing.unlock_at;
+  let nextStatus = existing.status;
+
+  if (existing.status === 'cooling' || existing.status === 'ready_to_decide') {
+    nextCoolingDays = computeCoolingDays(nextPrice, nextPlanned, dna.boundaries.coolingTiersVnd);
+    const createdMs = Date.parse(existing.created_at);
+    const baseMs = Number.isFinite(createdMs) ? createdMs : Date.now();
+    nextUnlockAt = new Date(baseMs + nextCoolingDays * 86_400_000).toISOString();
+    nextStatus =
+      nextCoolingDays === 0 || Date.parse(nextUnlockAt) <= Date.now()
+        ? 'ready_to_decide'
+        : 'cooling';
+  }
+
+  await db
+    .prepare(
+      `UPDATE cooling_vault_items
+       SET title = ?, category = ?, price_vnd = ?, source_url = ?, is_planned_need = ?,
+           cooling_days = ?, unlock_at = ?, status = ?, notes = ?
+       WHERE id = ?`
+    )
+    .bind(
+      nextTitle,
+      nextCategory,
+      nextPrice,
+      nextSourceUrl,
+      nextPlanned ? 1 : 0,
+      nextCoolingDays,
+      nextUnlockAt,
+      nextStatus,
+      nextNotes,
+      id
+    )
+    .run();
+
+  return { ok: true, coolingDays: nextCoolingDays, unlockAt: nextUnlockAt };
+}
+
 export async function resolveCoolingItem(
   db: HubDatabase,
   id: string,
@@ -427,6 +530,69 @@ export async function createMaintenanceAsset(
     .run();
 
   return { id, nextDueDateVn: nextDue };
+}
+
+export async function updateMaintenanceAsset(
+  db: HubDatabase,
+  id: string,
+  patch: {
+    name?: string;
+    category?: MaintenanceCategory;
+    intervalDays?: number;
+    lastServicedDateVn?: string;
+    warrantyUntilDateVn?: string | null;
+    notes?: string;
+  }
+): Promise<{ nextDueDateVn: string } | null> {
+  const existing = await db
+    .prepare(
+      `SELECT id, name, category, interval_days, last_serviced_date_vn, warranty_until_date_vn, notes
+       FROM maintenance_assets WHERE id = ?`
+    )
+    .bind(id)
+    .first<{
+      id: string;
+      name: string;
+      category: MaintenanceCategory;
+      interval_days: number;
+      last_serviced_date_vn: string;
+      warranty_until_date_vn: string | null;
+      notes: string | null;
+    }>();
+
+  if (!existing) return null;
+
+  const nextName = patch.name ?? existing.name;
+  const nextCategory = patch.category ?? existing.category;
+  const nextInterval = patch.intervalDays ?? existing.interval_days;
+  const nextLastServiced = patch.lastServicedDateVn ?? existing.last_serviced_date_vn;
+  const nextDue = addDaysVn(nextLastServiced, nextInterval);
+  const nextWarranty =
+    patch.warrantyUntilDateVn !== undefined
+      ? patch.warrantyUntilDateVn || null
+      : existing.warranty_until_date_vn;
+  const nextNotes = patch.notes !== undefined ? patch.notes : (existing.notes ?? '');
+
+  await db
+    .prepare(
+      `UPDATE maintenance_assets
+       SET name = ?, category = ?, interval_days = ?, last_serviced_date_vn = ?,
+           next_due_date_vn = ?, warranty_until_date_vn = ?, notes = ?
+       WHERE id = ?`
+    )
+    .bind(
+      nextName,
+      nextCategory,
+      nextInterval,
+      nextLastServiced,
+      nextDue,
+      nextWarranty,
+      nextNotes,
+      id
+    )
+    .run();
+
+  return { nextDueDateVn: nextDue };
 }
 
 export async function markAssetServicedToday(

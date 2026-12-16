@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -160,7 +161,7 @@ function TaskRowInner({
           ref={handleRef}
           type="button"
           aria-label={`Kéo sắp xếp ${task.title}`}
-          className="text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none mt-1"
+          className="relative text-ink-muted hover:text-ink cursor-grab active:cursor-grabbing shrink-0 touch-none mt-1 before:absolute before:-inset-3 before:content-['']"
         >
           <GripVertical className="size-4" />
         </button>
@@ -249,7 +250,7 @@ function TaskRowInner({
             <button
               type="button"
               onClick={() => onQuickSetDueDate(task, todayVn, 'hôm nay')}
-              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg cursor-pointer transition-colors"
+              className="relative min-h-8 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg cursor-pointer transition-colors"
               title="Đưa vào danh sách Hôm nay"
             >
               Hôm nay
@@ -258,10 +259,10 @@ function TaskRowInner({
             <button
               type="button"
               onClick={() => onQuickSetDueDate(task, addDaysVn(todayVn, 1), 'ngày mai')}
-              className="min-h-8 sm:min-h-7 px-2 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer transition-colors"
+              className="relative min-h-8 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-muted before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden hover:text-ink hover:bg-surface-2 cursor-pointer transition-colors"
               title="Dời sang ngày mai"
             >
-              Mai
+              Dời mai
             </button>
           )}
         </div>
@@ -274,7 +275,7 @@ function TaskRowInner({
               type="button"
               aria-label={`Tuỳ chọn cho việc ${task.title}`}
               title="Tuỳ chọn"
-              className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-1 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
+              className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -mr-1.5 -my-1.5 sm:-my-1 rounded-md flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-2 cursor-pointer shrink-0"
             >
               <MoreHorizontal className="size-4" />
             </button>
@@ -491,6 +492,7 @@ function SortableTaskRow({ index, ...rest }: SortableTaskRowProps) {
 }
 
 export function TasksPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const todayVn = useTodayVn();
   const tomorrowVn = addDaysVn(todayVn, 1);
   const weekEndVn = addDaysVn(todayVn, 7);
@@ -499,6 +501,28 @@ export function TasksPage() {
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showCompleted, setShowCompleted] = useState(false);
+
+  useEffect(() => {
+    const qParam = searchParams.get('q');
+    const tabParam = searchParams.get('tab');
+    if (!qParam && !tabParam) return;
+    if (qParam !== null) {
+      setPriorityFilter('all');
+      setSearchQuery(qParam);
+    }
+    if (
+      tabParam === 'today' ||
+      tabParam === 'inbox' ||
+      tabParam === 'upcoming' ||
+      tabParam === 'projects'
+    ) {
+      setTab(tabParam);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('q');
+    next.delete('tab');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Delayed 5s delete with Undo + keepalive flush on tab close/unmount
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(new Set());
@@ -960,16 +984,17 @@ export function TasksPage() {
 
   return (
     <div className="space-y-5">
-      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-4 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1.5 min-w-0">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
             Việc &amp; Dự án
           </h1>
-          <p className="text-xs sm:text-sm text-ink-secondary">
-            Gõ tiếng Việt tự nhiên (VD: &ldquo;mai 9h họp dự án !2&rdquo;) · Đồng bộ hai chiều với MIT &amp; Lịch.
+          <p className="hidden sm:block text-sm text-ink-secondary">
+            Gõ tiếng Việt tự nhiên (VD: &ldquo;mai 9h họp dự án gấp&rdquo;) · Đồng bộ hai chiều với Việc trọng tâm &amp; Lịch.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs tabular-nums shrink-0">
+        {/* Số đếm đã có ngay trên từng tab bên dưới → ẩn trên mobile để không lặp lại */}
+        <div className="hidden sm:flex flex-wrap items-center gap-1.5 font-mono text-xs tabular-nums shrink-0">
           <span className="rounded-full bg-surface/85 dark:bg-surface-2/75 border border-border/80 px-2.5 py-1 text-ink font-medium">
             {tabCounts.today} hôm nay
           </span>
@@ -985,7 +1010,7 @@ export function TasksPage() {
       <Tabs value={tab} onValueChange={(v) => setTab(v as TasksTab)} className="space-y-4">
         {/* View Tabs FIRST right below header, with live pending counts */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="overflow-x-auto scrollbar-none -mx-1 px-1">
+          <div className="overflow-x-auto scrollbar-none scroll-fade-x -mx-1 px-1">
             <TabsList className="w-max sm:w-fit">
               <TabsTrigger value="today" className="gap-1.5 px-2.5 sm:px-3">
                 <span>Hôm nay</span>
@@ -1031,7 +1056,7 @@ export function TasksPage() {
             />
 
             {/* Single compact Search + Priority Select row */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="flex flex-row items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
@@ -1041,15 +1066,15 @@ export function TasksPage() {
                   aria-label="Tìm công việc"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm nhanh theo tên hoặc ghi chú…"
-                  className="pl-8 pr-8 min-h-10 sm:h-8 bg-surface text-base sm:text-xs"
+                  placeholder="Tìm việc theo tên, ghi chú…"
+                  className="pl-8 pr-10 sm:pr-8 h-11 sm:h-8 bg-surface text-base sm:text-xs"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Xoá từ khoá tìm kiếm"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 size-6 rounded flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                    className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 size-10 sm:size-6 rounded flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -1059,14 +1084,14 @@ export function TasksPage() {
               <Select
                 selectSize="sm"
                 aria-label="Lọc theo mức ưu tiên"
-                wrapperClassName="w-full sm:w-44 shrink-0"
+                wrapperClassName="w-32 sm:w-44 shrink-0"
                 value={String(priorityFilter)}
                 onChange={(e) => {
                   const val = e.target.value;
                   setPriorityFilter(val === 'all' ? 'all' : (Number(val) as TaskPriority));
                 }}
               >
-                <option value="all">Ưu tiên: Tất cả</option>
+                <option value="all">Mọi ưu tiên</option>
                 <option value="3">Ưu tiên: Gấp</option>
                 <option value="2">Ưu tiên: Cao</option>
                 <option value="1">Ưu tiên: Trung bình</option>

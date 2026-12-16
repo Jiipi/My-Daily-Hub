@@ -284,7 +284,7 @@ export function ContentPage() {
               className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
             >
               <BarChart3 className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Kết quả 48h</span>
+              <span className="truncate">48h &amp; Trends</span>
             </TabsTrigger>
           </TabsList>
 

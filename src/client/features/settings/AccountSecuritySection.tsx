@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/state-blocks';
 
 const AUTH_SESSIONS_KEY = ['auth', 'sessions'] as const;
 
@@ -389,6 +390,17 @@ export function AccountSecuritySection() {
               <Skeleton className="h-14 w-full rounded-xl" />
               <Skeleton className="h-14 w-full rounded-xl" />
             </div>
+          ) : sessionsQuery.isError ? (
+            <ErrorState
+              compact
+              title="Không tải được danh sách phiên đăng nhập"
+              description={
+                sessionsQuery.error instanceof Error
+                  ? sessionsQuery.error.message
+                  : 'Kết nối tạm gián đoạn.'
+              }
+              onRetry={() => void sessionsQuery.refetch()}
+            />
           ) : sessions.length === 0 ? (
             <p className="text-xs text-ink-muted py-4 text-center">
               Không có phiên hoạt động nào.

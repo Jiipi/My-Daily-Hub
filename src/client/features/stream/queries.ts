@@ -101,11 +101,68 @@ export function useDeleteStreamObsBackup() {
   });
 }
 
-export function triggerStreamDownload(url: string): void {
-  const a = document.createElement('a');
-  a.href = url;
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+export interface StreamDownloadOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  successMessage?: string;
+  fallbackFilename?: string;
+}
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const utf8Match = /filename\*=UTF-8''([^;\s]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      // fall through
+    }
+  }
+  const quotedMatch = /filename="([^"]+)"/i.exec(header);
+  if (quotedMatch?.[1]) return quotedMatch[1];
+  const plainMatch = /filename=([^;\s]+)/i.exec(header);
+  return plainMatch?.[1] ?? null;
+}
+
+export async function triggerStreamDownload(
+  url: string,
+  options: StreamDownloadOptions = {}
+): Promise<boolean> {
+  const { method = 'GET', body, successMessage, fallbackFilename = 'nhip-stream-download' } = options;
+  try {
+    const res = await fetch(url, {
+      method,
+      credentials: 'include',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    if (!res.ok) {
+      if (res.status === 401) {
+        toast.error('Phiên đăng nhập đã hết hạn. Hãy tải lại trang để đăng nhập.');
+        return false;
+      }
+      const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
+      toast.error(errBody?.message || `Không tải được tệp (mã lỗi ${res.status}).`);
+      return false;
+    }
+    const blob = await res.blob();
+    const filename =
+      parseContentDispositionFilename(res.headers.get('content-disposition')) ?? fallbackFilename;
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
+    if (successMessage) {
+      toast.success(successMessage);
+    }
+    return true;
+  } catch (err) {
+    toastError(err, 'Kết nối mạng gián đoạn khi tải tệp.');
+    return false;
+  }
 }

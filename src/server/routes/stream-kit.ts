@@ -227,6 +227,25 @@ streamKitRoutes.get('/stream/download/setup-bat', async (c) => {
   });
 });
 
+streamKitRoutes.post('/stream/download/setup-bat', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(StreamKitConfigSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_STREAM_CONFIG', message: 'Cấu hình Stream chưa hợp lệ.' }, 400);
+  }
+  const effective: StreamKitConfig = { ...parsed.output, updatedAt: new Date().toISOString() };
+  const bat = buildAutoSetupBat(effective);
+  const filename = `nhip-setup-obs-${effective.activePlatform}-${effective.resolution}${effective.fps}.bat`;
+  return new Response(bat, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+});
+
 streamKitRoutes.get('/stream/download/config-zip', async (c) => {
   const base = await loadStreamConfig(c.env.DB);
   const effective = applyQueryOverrides(base, {
@@ -241,6 +260,25 @@ streamKitRoutes.get('/stream/download/config-zip', async (c) => {
     overlayFps: c.req.query('overlayFps'),
     highPriority: c.req.query('highPriority')
   });
+  const zip = buildConfigZip(effective);
+  const filename = `nhip-obs-config-${effective.activePlatform}-${effective.resolution}${effective.fps}.zip`;
+  return new Response(zip, {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+});
+
+streamKitRoutes.post('/stream/download/config-zip', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(StreamKitConfigSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_STREAM_CONFIG', message: 'Cấu hình Stream chưa hợp lệ.' }, 400);
+  }
+  const effective: StreamKitConfig = { ...parsed.output, updatedAt: new Date().toISOString() };
   const zip = buildConfigZip(effective);
   const filename = `nhip-obs-config-${effective.activePlatform}-${effective.resolution}${effective.fps}.zip`;
   return new Response(zip, {

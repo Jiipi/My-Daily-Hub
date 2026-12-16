@@ -38,7 +38,7 @@ type WeekTaskFilter = 'all' | 'IT' | 'Content' | 'Tiếng' | 'todo';
 const WEEK_FILTERS: Array<{ id: WeekTaskFilter; label: string }> = [
   { id: 'all', label: 'Tất cả' },
   { id: 'IT', label: 'IT' },
-  { id: 'Content', label: 'Content' },
+  { id: 'Content', label: 'Nội dung' },
   { id: 'Tiếng', label: 'Tiếng' },
   { id: 'todo', label: 'Chưa xong' }
 ];

@@ -129,28 +129,15 @@ export function StreamPage() {
 
   const [tab, setTab] = useState<StreamTab>('quick');
 
-  // Session overrides for Quick Setup tab
-  const [quickPlatform, setQuickPlatform] = useState<StreamPlatform>(config.activePlatform);
-  const [quickEncoder, setQuickEncoder] = useState<StreamEncoder>(config.encoder);
-  const [quickResolution, setQuickResolution] = useState<StreamResolution>(config.resolution);
-  const [quickFps, setQuickFps] = useState<30 | 60>(config.fps);
-  const [quickBitrate, setQuickBitrate] = useState<number>(config.videoBitrateKbps);
-  const [quickAudioBitrate, setQuickAudioBitrate] = useState<128 | 160 | 192>(
-    config.audioBitrateKbps
-  );
-  const [quickQuality, setQuickQuality] = useState<StreamEncoderQuality>(config.encoderQuality);
-  const [quickScaleFilter, setQuickScaleFilter] = useState<StreamScaleFilter>(config.scaleFilter);
-  const [quickOverlayFps, setQuickOverlayFps] = useState<30 | 60>(config.overlayFps);
-  const [quickHighPriority, setQuickHighPriority] = useState<boolean>(config.highPriority);
-  const quickHydratedRef = useRef(false);
-
-  // Full editable draft for Customize tab
+  // State cấu hình làm việc hợp nhất giữa tab Dựng nhanh và Tuỳ chỉnh OBS
   const [draft, setDraft] = useState<Omit<StreamKitConfig, 'updatedAt'>>(() => {
     const { updatedAt: _u, ...rest } = config;
     return rest;
   });
   const prevSavedJsonRef = useRef<string>('');
   const [draftHydrated, setDraftHydrated] = useState(false);
+  // Ô Bitrate tùy chỉnh: giữ chuỗi đang gõ, chỉ ép khoảng 1.500–35.000 khi rời ô (không ép từng phím gõ).
+  const [bitrateText, setBitrateText] = useState<string | null>(null);
 
   // New overlay form toggle inside Customize tab
   const [overlayFormOpen, setOverlayFormOpen] = useState(false);
@@ -183,8 +170,8 @@ export function StreamPage() {
   const [probeStage, setProbeStage] = useState<ProbeStage>('idle');
   const [probeResult, setProbeResult] = useState<StreamHardwareProbe | null>(null);
   const recommendation: StreamRecommendation | null = useMemo(
-    () => (probeResult ? recommendStreamConfig(probeResult, quickPlatform) : null),
-    [probeResult, quickPlatform]
+    () => (probeResult ? recommendStreamConfig(probeResult, draft.activePlatform) : null),
+    [probeResult, draft.activePlatform]
   );
 
   const handleRunProbe = async () => {
@@ -194,15 +181,19 @@ export function StreamPage() {
   };
 
   const applyRecommendation = (rec: StreamRecommendation) => {
-    setQuickEncoder(rec.encoder);
-    setQuickResolution(rec.resolution);
-    setQuickFps(rec.fps);
-    setQuickBitrate(rec.videoBitrateKbps);
-    setQuickAudioBitrate(rec.audioBitrateKbps);
-    setQuickQuality(rec.encoderQuality);
-    setQuickScaleFilter(rec.scaleFilter);
-    setQuickOverlayFps(rec.overlayFps);
-    setQuickHighPriority(rec.highPriority);
+    setBitrateText(null);
+    setDraft((prev) => ({
+      ...prev,
+      encoder: rec.encoder,
+      resolution: rec.resolution,
+      fps: rec.fps,
+      videoBitrateKbps: rec.videoBitrateKbps,
+      audioBitrateKbps: rec.audioBitrateKbps,
+      encoderQuality: rec.encoderQuality,
+      scaleFilter: rec.scaleFilter,
+      overlayFps: rec.overlayFps,
+      highPriority: rec.highPriority
+    }));
     const encLabel = STREAM_ENCODER_META[rec.encoder].shortLabel;
     toast.success(
       `Đã áp dụng: ${encLabel} · ${rec.resolution}${rec.fps} · ${rec.videoBitrateKbps} kbps.`
@@ -217,19 +208,6 @@ export function StreamPage() {
 
   useEffect(() => {
     if (!isReady) return;
-    if (!quickHydratedRef.current) {
-      quickHydratedRef.current = true;
-      setQuickPlatform(config.activePlatform);
-      setQuickEncoder(config.encoder);
-      setQuickResolution(config.resolution);
-      setQuickFps(config.fps);
-      setQuickBitrate(config.videoBitrateKbps);
-      setQuickAudioBitrate(config.audioBitrateKbps);
-      setQuickQuality(config.encoderQuality);
-      setQuickScaleFilter(config.scaleFilter);
-      setQuickOverlayFps(config.overlayFps);
-      setQuickHighPriority(config.highPriority);
-    }
     const hadUnsavedEdits =
       draftHydrated &&
       prevSavedJsonRef.current !== '' &&
@@ -237,6 +215,7 @@ export function StreamPage() {
     prevSavedJsonRef.current = savedConfigJson;
     if (!hadUnsavedEdits) {
       setDraft(savedConfigNoTs);
+      setBitrateText(null);
     }
     setDraftHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -244,20 +223,6 @@ export function StreamPage() {
 
   const isDirty = isReady && draftHydrated && JSON.stringify(draft) !== savedConfigJson;
   useDirtyFormGuard(isDirty);
-
-  const quickDiffersFromSaved =
-    isReady &&
-    quickHydratedRef.current &&
-    (quickPlatform !== config.activePlatform ||
-      quickEncoder !== config.encoder ||
-      quickResolution !== config.resolution ||
-      quickFps !== config.fps ||
-      quickBitrate !== config.videoBitrateKbps ||
-      quickAudioBitrate !== config.audioBitrateKbps ||
-      quickQuality !== config.encoderQuality ||
-      quickScaleFilter !== config.scaleFilter ||
-      quickOverlayFps !== config.overlayFps ||
-      quickHighPriority !== config.highPriority);
 
   useEffect(() => {
     try {
@@ -269,93 +234,60 @@ export function StreamPage() {
 
   const selectQuickPlatform = (platform: StreamPlatform) => {
     const meta = STREAM_PLATFORM_META[platform];
-    setQuickPlatform(platform);
-    setQuickResolution(meta.defaultResolution);
-    setQuickFps(meta.defaultFps);
-    setQuickBitrate(recommendedBitrateFor(platform, meta.defaultResolution, meta.defaultFps));
-    if (platform !== 'youtube' && (quickEncoder === 'nvenc_hevc' || quickEncoder === 'nvenc_av1')) {
-      setQuickEncoder('nvenc');
-    }
+    setBitrateText(null);
+    setDraft((prev) => ({
+      ...prev,
+      activePlatform: platform,
+      resolution: meta.defaultResolution,
+      fps: meta.defaultFps,
+      videoBitrateKbps: recommendedBitrateFor(platform, meta.defaultResolution, meta.defaultFps),
+      encoder:
+        platform !== 'youtube' && (prev.encoder === 'nvenc_hevc' || prev.encoder === 'nvenc_av1')
+          ? 'nvenc'
+          : prev.encoder
+    }));
   };
 
   const selectQuickQuality = (resolution: StreamResolution, fps: 30 | 60) => {
-    setQuickResolution(resolution);
-    setQuickFps(fps);
-    setQuickBitrate(recommendedBitrateFor(quickPlatform, resolution, fps));
-    if (resolution === '1440p' || resolution === '2160p') {
-      setQuickScaleFilter('lanczos');
-    }
+    setBitrateText(null);
+    setDraft((prev) => ({
+      ...prev,
+      resolution,
+      fps,
+      videoBitrateKbps: recommendedBitrateFor(prev.activePlatform, resolution, fps),
+      scaleFilter:
+        resolution === '1440p' || resolution === '2160p' ? 'lanczos' : prev.scaleFilter
+    }));
   };
 
   const adjustQuickBitrate = (delta: number) => {
-    setQuickBitrate((prev) => Math.max(1500, Math.min(35000, prev + delta)));
+    setBitrateText(null);
+    setDraft((prev) => ({
+      ...prev,
+      videoBitrateKbps: Math.max(1500, Math.min(35000, prev.videoBitrateKbps + delta))
+    }));
   };
 
   const handleSaveQuickAsDefault = () => {
     if (!isReady) return;
-    const nextConfig: Omit<StreamKitConfig, 'updatedAt'> = {
-      ...savedConfigNoTs,
-      activePlatform: quickPlatform,
-      encoder: quickEncoder,
-      resolution: quickResolution,
-      fps: quickFps,
-      videoBitrateKbps: quickBitrate,
-      audioBitrateKbps: quickAudioBitrate,
-      encoderQuality: quickQuality,
-      scaleFilter: quickScaleFilter,
-      overlayFps: quickOverlayFps,
-      highPriority: quickHighPriority
-    };
-    updateConfig.mutate(nextConfig, {
-      onSuccess: (res) => {
-        const { updatedAt: _u, ...clean } = res.config;
-        setDraft(clean);
-      }
-    });
+    updateConfig.mutate(draft);
   };
 
-  const quickQueryString = useMemo(() => {
-    const params = new URLSearchParams({
-      platform: quickPlatform,
-      encoder: quickEncoder,
-      resolution: quickResolution,
-      fps: String(quickFps),
-      bitrate: String(quickBitrate),
-      audioBitrate: String(quickAudioBitrate),
-      quality: quickQuality,
-      scale: quickScaleFilter,
-      overlayFps: String(quickOverlayFps),
-      highPriority: quickHighPriority ? '1' : '0'
-    });
-    return params.toString();
-  }, [
-    quickPlatform,
-    quickEncoder,
-    quickResolution,
-    quickFps,
-    quickBitrate,
-    quickAudioBitrate,
-    quickQuality,
-    quickScaleFilter,
-    quickOverlayFps,
-    quickHighPriority
-  ]);
-
   const quickEncodersForPlatform: StreamEncoder[] =
-    quickPlatform === 'youtube'
+    draft.activePlatform === 'youtube'
       ? ['nvenc', 'nvenc_hevc', 'nvenc_av1', 'amd', 'x264']
       : ['nvenc', 'amd', 'x264'];
 
-  const quickDims = getCanvasDimensions(quickPlatform, quickResolution);
-  const quickMeta = STREAM_PLATFORM_META[quickPlatform];
-  const minUploadNeeded = minUploadMbpsFor(quickBitrate);
-  const recommendedBitrate = recommendedBitrateFor(quickPlatform, quickResolution, quickFps);
+  const quickDims = getCanvasDimensions(draft.activePlatform, draft.resolution);
+  const quickMeta = STREAM_PLATFORM_META[draft.activePlatform];
+  const minUploadNeeded = minUploadMbpsFor(draft.videoBitrateKbps);
+  const recommendedBitrate = recommendedBitrateFor(draft.activePlatform, draft.resolution, draft.fps);
   const probedUploadMbps = probeResult?.uploadMbps ?? null;
   const uploadMeetsTarget = probedUploadMbps !== null ? probedUploadMbps >= minUploadNeeded : null;
 
-  const activeMicFilterCount = Object.values(config.micFilters).filter(Boolean).length;
-  const activeSceneCount = Math.max(1, Object.values(config.scenes).filter(Boolean).length);
-  const enabledOverlayCount = config.overlays.filter((o) => o.enabled).length;
+  const activeMicFilterCount = Object.values(draft.micFilters).filter(Boolean).length;
+  const activeSceneCount = Math.max(1, Object.values(draft.scenes).filter(Boolean).length);
+  const enabledOverlayCount = draft.overlays.filter((o) => o.enabled).length;
   const defaultBackup = backups.find((b) => b.isDefault) ?? backups[0] ?? null;
 
   const beforeChecklistItems = useMemo(
@@ -413,20 +345,7 @@ export function StreamPage() {
 
   const handleSaveCustomize = (e: FormEvent) => {
     e.preventDefault();
-    updateConfig.mutate(draft, {
-      onSuccess: (res) => {
-        setQuickPlatform(res.config.activePlatform);
-        setQuickEncoder(res.config.encoder);
-        setQuickResolution(res.config.resolution);
-        setQuickFps(res.config.fps);
-        setQuickBitrate(res.config.videoBitrateKbps);
-        setQuickAudioBitrate(res.config.audioBitrateKbps);
-        setQuickQuality(res.config.encoderQuality);
-        setQuickScaleFilter(res.config.scaleFilter);
-        setQuickOverlayFps(res.config.overlayFps);
-        setQuickHighPriority(res.config.highPriority);
-      }
-    });
+    updateConfig.mutate(draft);
   };
 
   const handleUploadBackup = (e: FormEvent) => {
@@ -500,7 +419,11 @@ export function StreamPage() {
   };
 
   const showResolutionWarning =
-    (quickResolution === '1440p' || quickResolution === '2160p') && quickPlatform !== 'youtube';
+    (draft.resolution === '1440p' || draft.resolution === '2160p') &&
+    draft.activePlatform !== 'youtube';
+  const showCodecWarning =
+    (draft.encoder === 'nvenc_hevc' || draft.encoder === 'nvenc_av1') &&
+    draft.activePlatform !== 'youtube';
 
   return (
     <div className="space-y-6">
@@ -557,21 +480,21 @@ export function StreamPage() {
           <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-nowrap overflow-x-auto justify-start gap-1 p-1 bg-surface-2">
             <TabsTrigger
               value="quick"
-              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
+              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
             >
               <Radio className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Dựng nhanh</span>
             </TabsTrigger>
             <TabsTrigger
               value="customize"
-              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
+              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
             >
               <Sliders className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Tuỳ chỉnh OBS</span>
             </TabsTrigger>
             <TabsTrigger
               value="backups"
-              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
+              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
             >
               <FolderArchive className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Kho Backup ({backups.length})</span>
@@ -661,7 +584,7 @@ export function StreamPage() {
                 <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Chọn nền tảng">
                   {PLATFORMS.map((p) => {
                     const meta = STREAM_PLATFORM_META[p];
-                    const selected = quickPlatform === p;
+                    const selected = draft.activePlatform === p;
                     return (
                       <button
                         key={p}
@@ -695,12 +618,12 @@ export function StreamPage() {
                         <button
                           key={enc}
                           type="button"
-                          aria-pressed={quickEncoder === enc}
+                          aria-pressed={draft.encoder === enc}
                           title={STREAM_ENCODER_META[enc].description}
-                          onClick={() => setQuickEncoder(enc)}
+                          onClick={() => setDraft((prev) => ({ ...prev, encoder: enc }))}
                           className={cn(
                             'min-h-10 sm:min-h-9 cursor-pointer rounded-md border px-2.5 text-xs font-medium transition-colors',
-                            quickEncoder === enc
+                            draft.encoder === enc
                               ? 'border-accent bg-accent-soft text-accent-soft-fg'
                               : 'border-border bg-surface text-ink-secondary hover:text-ink'
                           )}
@@ -727,7 +650,7 @@ export function StreamPage() {
                           { res: '2160p', fps: 60, label: '4K 60' }
                         ] as const
                       ).map((opt) => {
-                        const active = quickResolution === opt.res && quickFps === opt.fps;
+                        const active = draft.resolution === opt.res && draft.fps === opt.fps;
                         return (
                           <button
                             key={opt.label}
@@ -757,7 +680,7 @@ export function StreamPage() {
                   <StatTile
                     label="Khung hình"
                     value={`${quickDims.outputWidth}×${quickDims.outputHeight}`}
-                    hint={`${quickFps} FPS · ${STREAM_ENCODER_META[quickEncoder].shortLabel}`}
+                    hint={`${draft.fps} FPS · ${STREAM_ENCODER_META[draft.encoder].shortLabel}`}
                     icon={<Monitor className="size-3.5" />}
                   />
 
@@ -771,29 +694,29 @@ export function StreamPage() {
                         <button
                           type="button"
                           aria-label="Giảm bitrate 500 kbps"
-                          disabled={quickBitrate <= 1500}
+                          disabled={draft.videoBitrateKbps <= 1500}
                           onClick={() => adjustQuickBitrate(-500)}
-                          className="inline-flex min-h-8 min-w-8 sm:min-h-6 sm:min-w-6 cursor-pointer items-center justify-center rounded border border-border bg-surface-2 text-ink hover:border-border-strong disabled:opacity-40"
+                          className="inline-flex min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 cursor-pointer items-center justify-center rounded-lg sm:rounded border border-border bg-surface-2 text-ink hover:border-border-strong disabled:opacity-40"
                         >
                           <Minus className="size-3" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           aria-label="Tăng bitrate 500 kbps"
-                          disabled={quickBitrate >= 35000}
+                          disabled={draft.videoBitrateKbps >= 35000}
                           onClick={() => adjustQuickBitrate(500)}
-                          className="inline-flex min-h-8 min-w-8 sm:min-h-6 sm:min-w-6 cursor-pointer items-center justify-center rounded border border-border bg-surface-2 text-ink hover:border-border-strong disabled:opacity-40"
+                          className="inline-flex min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 cursor-pointer items-center justify-center rounded-lg sm:rounded border border-border bg-surface-2 text-ink hover:border-border-strong disabled:opacity-40"
                         >
                           <Plus className="size-3" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
                     <div className="mt-1.5 font-display text-xl sm:text-2xl font-semibold tabular-nums leading-tight text-ink truncate">
-                      {quickBitrate.toLocaleString('vi-VN')}{' '}
+                      {draft.videoBitrateKbps.toLocaleString('vi-VN')}{' '}
                       <span className="font-mono text-xs font-normal text-ink-muted">kbps</span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-ink-secondary truncate">
-                      Audio {quickAudioBitrate} · Đề xuất {recommendedBitrate.toLocaleString('vi-VN')}
+                      Audio {draft.audioBitrateKbps} · Đề xuất {recommendedBitrate.toLocaleString('vi-VN')}
                     </p>
                   </div>
 
@@ -860,7 +783,7 @@ export function StreamPage() {
                     hint={
                       enabledOverlayCount > 0
                         ? `${enabledOverlayCount} overlay đang bật`
-                        : quickHighPriority
+                        : draft.highPriority
                           ? 'Chưa bật overlay · Ưu tiên OBS'
                           : 'Chưa bật overlay'
                     }
@@ -875,6 +798,16 @@ export function StreamPage() {
                   </p>
                 )}
 
+                {showCodecWarning && (
+                  <p className="flex items-center gap-1.5 rounded-lg border border-status-warning/35 bg-status-warning-soft/40 px-3 py-2 text-xs text-status-warning-fg">
+                    <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      HEVC / AV1 chỉ hỗ trợ trên YouTube — khi xuất file cho Facebook / TikTok sẽ tự
+                      chuyển về H.264 NVENC an toàn.
+                    </span>
+                  </p>
+                )}
+
                 {/* Primary Pre-Stream Download Actions */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Button
@@ -883,8 +816,12 @@ export function StreamPage() {
                     className="min-h-11"
                     disabled={isLoading}
                     onClick={() => {
-                      triggerStreamDownload(`/api/stream/download/setup-bat?${quickQueryString}`);
-                      toast.success('Đã tải Setup OBS (.bat).');
+                      void triggerStreamDownload('/api/stream/download/setup-bat', {
+                        method: 'POST',
+                        body: draft,
+                        successMessage: 'Đã tải Setup OBS (.bat).',
+                        fallbackFilename: `nhip-setup-obs-${draft.activePlatform}-${draft.resolution}${draft.fps}.bat`
+                      });
                     }}
                   >
                     <Download className="size-4 shrink-0" aria-hidden="true" />
@@ -892,11 +829,11 @@ export function StreamPage() {
                   </Button>
 
                   <span className="inline-flex min-h-9 items-center rounded-md border border-border bg-surface-2/70 px-2.5 font-mono text-xs tabular-nums text-ink-secondary">
-                    {quickMeta.shortLabel} · {quickResolution}
-                    {quickFps}
+                    {quickMeta.shortLabel} · {draft.resolution}
+                    {draft.fps}
                   </span>
 
-                  {quickDiffersFromSaved && (
+                  {isDirty && (
                     <Button
                       type="button"
                       variant="outline"
@@ -931,10 +868,12 @@ export function StreamPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          triggerStreamDownload(
-                            `/api/stream/download/config-zip?${quickQueryString}`
-                          );
-                          toast.success('Đã tải gói cấu hình (.zip).');
+                          void triggerStreamDownload('/api/stream/download/config-zip', {
+                            method: 'POST',
+                            body: draft,
+                            successMessage: 'Đã tải gói cấu hình (.zip).',
+                            fallbackFilename: `nhip-obs-config-${draft.activePlatform}-${draft.resolution}${draft.fps}.zip`
+                          });
                         }}
                         className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-ink hover:bg-surface-2"
                       >
@@ -950,12 +889,35 @@ export function StreamPage() {
                         <ExternalLink className="size-3.5 text-ink-muted" aria-hidden="true" />
                         <span>Tải OBS chính chủ</span>
                       </a>
-                      <p className="border-t border-border px-2.5 pt-2 text-[11px] text-ink-muted">
-                        Windows SmartScreen: chọn &ldquo;More info → Run anyway&rdquo;.
-                      </p>
                     </PopoverContent>
                   </Popover>
                 </div>
+
+                <details className="group rounded-lg border border-border bg-surface-2/40 text-xs">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between px-3 font-medium text-ink-secondary hover:text-ink">
+                    <span>Tệp Setup (.bat) làm gì &amp; cách mở qua Windows SmartScreen?</span>
+                    <ChevronDown
+                      className="size-3.5 shrink-0 transition-transform duration-180 group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div className="space-y-1.5 border-t border-border px-3 py-2.5 text-ink-secondary leading-relaxed">
+                    <p>
+                      • Tự tìm OBS có sẵn trên máy (hoặc hỗ trợ cài nhanh), nạp sẵn Profile{' '}
+                      <strong className="text-ink">
+                        {quickMeta.shortLabel} {draft.resolution}
+                        {draft.fps}
+                      </strong>
+                      , {activeMicFilterCount} lọc Mic, {activeSceneCount} Scene &amp; Overlay (không
+                      chứa Stream Key).
+                    </p>
+                    <p>
+                      • Nếu Windows hiện bảng xanh <strong className="text-ink">SmartScreen</strong>:
+                      bấm <strong className="text-ink">More info</strong> →{' '}
+                      <strong className="text-ink">Run anyway</strong>.
+                    </p>
+                  </div>
+                </details>
 
                 {defaultBackup && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent-soft/30 px-3 py-2.5">
@@ -973,10 +935,13 @@ export function StreamPage() {
                       variant="outline"
                       className="min-h-10 sm:min-h-9 shrink-0"
                       onClick={() => {
-                        triggerStreamDownload(
-                          `/api/stream/backups/${encodeURIComponent(defaultBackup.id)}/download?mode=bundle`
+                        void triggerStreamDownload(
+                          `/api/stream/backups/${encodeURIComponent(defaultBackup.id)}/download?mode=bundle`,
+                          {
+                            successMessage: `Đã tải bộ cài "${defaultBackup.name}".`,
+                            fallbackFilename: `nhip-cai-backup-${defaultBackup.id}.zip`
+                          }
                         );
-                        toast.success(`Đã tải bộ cài "${defaultBackup.name}".`);
                       }}
                     >
                       <Download className="size-3.5" aria-hidden="true" />
@@ -1100,8 +1065,10 @@ export function StreamPage() {
                     variant="outline"
                     className="min-h-11 w-full bg-surface text-ink border-status-warning/45 hover:bg-status-warning-soft/60"
                     onClick={() => {
-                      triggerStreamDownload('/api/stream/download/cleanup-bat');
-                      toast.success('Đã tải DON-DEP-KHI-VE.bat.');
+                      void triggerStreamDownload('/api/stream/download/cleanup-bat', {
+                        successMessage: 'Đã tải DON-DEP-KHI-VE.bat.',
+                        fallbackFilename: 'DON-DEP-KHI-VE.bat'
+                      });
                     }}
                   >
                     <ShieldCheck className="size-4 shrink-0 text-status-warning-fg" aria-hidden="true" />
@@ -1111,10 +1078,10 @@ export function StreamPage() {
               </Card>
             </section>
 
-            {config.notes.trim() && (
+            {draft.notes.trim() && (
               <div className="rounded-xl border border-border bg-surface-2/50 p-3.5 text-xs text-ink-secondary">
                 <p className="mb-1 font-medium text-ink">Ghi chú cá nhân</p>
-                <p className="whitespace-pre-line">{config.notes}</p>
+                <p className="whitespace-pre-line">{draft.notes}</p>
               </div>
             )}
           </TabsContent>
@@ -1228,17 +1195,55 @@ export function StreamPage() {
                           min={1500}
                           max={35000}
                           step={100}
-                          value={draft.videoBitrateKbps}
-                          onChange={(e) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              videoBitrateKbps: Math.max(
-                                1500,
-                                Math.min(35000, Number.parseInt(e.target.value, 10) || 4500)
-                              )
-                            }))
-                          }
+                          value={bitrateText ?? String(draft.videoBitrateKbps)}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setBitrateText(raw);
+                            const parsed = Number.parseInt(raw, 10);
+                            if (Number.isFinite(parsed) && parsed >= 1500 && parsed <= 35000) {
+                              setDraft((prev) => ({ ...prev, videoBitrateKbps: parsed }));
+                            }
+                          }}
+                          onBlur={() => {
+                            const parsed = Number.parseInt(bitrateText ?? '', 10);
+                            if (bitrateText !== null) {
+                              const next = Number.isFinite(parsed)
+                                ? Math.max(1500, Math.min(35000, parsed))
+                                : draft.videoBitrateKbps;
+                              setDraft((prev) => ({ ...prev, videoBitrateKbps: next }));
+                            }
+                            setBitrateText(null);
+                          }}
+                          aria-describedby="st-vbitrate-hint"
                         />
+                        <p id="st-vbitrate-hint" className="text-[11px] text-ink-muted">
+                          Từ 1.500 đến 35.000 kbps.
+                        </p>
+                        <div
+                          className="flex flex-wrap gap-1 pt-0.5"
+                          role="group"
+                          aria-label="Chọn nhanh Bitrate"
+                        >
+                          {([3500, 6000, 9000, 15000] as const).map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              aria-pressed={draft.videoBitrateKbps === preset}
+                              onClick={() => {
+                                setBitrateText(null);
+                                setDraft((prev) => ({ ...prev, videoBitrateKbps: preset }));
+                              }}
+                              className={cn(
+                                'min-h-8 sm:min-h-7 cursor-pointer rounded border px-2 font-mono text-[11px] tabular-nums transition-colors',
+                                draft.videoBitrateKbps === preset
+                                  ? 'border-accent bg-accent-soft text-accent-soft-fg'
+                                  : 'border-border bg-surface-2/60 text-ink-secondary hover:text-ink'
+                              )}
+                            >
+                              {preset.toLocaleString('vi-VN')}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
@@ -1259,6 +1264,23 @@ export function StreamPage() {
                         </Select>
                       </div>
                     </div>
+
+                    {showResolutionWarning && (
+                      <p className="flex items-center gap-1.5 rounded-lg border border-status-warning/35 bg-status-warning-soft/40 px-3 py-2 text-xs text-status-warning-fg">
+                        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Facebook / TikTok thường giới hạn luồng ở 1080p60.</span>
+                      </p>
+                    )}
+
+                    {showCodecWarning && (
+                      <p className="flex items-center gap-1.5 rounded-lg border border-status-warning/35 bg-status-warning-soft/40 px-3 py-2 text-xs text-status-warning-fg">
+                        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          HEVC / AV1 chỉ hỗ trợ trên YouTube — hệ thống sẽ tự chuyển về H.264 NVENC
+                          khi xuất cấu hình cho Facebook / TikTok.
+                        </span>
+                      </p>
+                    )}
 
                     {/* Advanced encoder settings collapsed */}
                     <details className="group rounded-lg border border-border bg-surface-2/40">
@@ -1607,7 +1629,10 @@ export function StreamPage() {
                   type="button"
                   variant="outline"
                   disabled={!isDirty || updateConfig.isPending}
-                  onClick={() => setDraft(savedConfigNoTs)}
+                  onClick={() => {
+                    setDraft(savedConfigNoTs);
+                    setBitrateText(null);
+                  }}
                   className="min-h-10"
                 >
                   Hoàn tác
@@ -1640,8 +1665,10 @@ export function StreamPage() {
                     size="sm"
                     className="min-h-10 sm:min-h-9"
                     onClick={() => {
-                      triggerStreamDownload('/api/stream/download/export-bat');
-                      toast.success('Đã tải SAO-LUU-OBS-HIEN-TAI.bat.');
+                      void triggerStreamDownload('/api/stream/download/export-bat', {
+                        successMessage: 'Đã tải SAO-LUU-OBS-HIEN-TAI.bat.',
+                        fallbackFilename: 'SAO-LUU-OBS-HIEN-TAI.bat'
+                      });
                     }}
                   >
                     <Download className="size-3.5" aria-hidden="true" />
@@ -1651,10 +1678,16 @@ export function StreamPage() {
                     type="button"
                     size="sm"
                     className="min-h-10 sm:min-h-9"
+                    disabled={backups.length >= 10}
+                    title={
+                      backups.length >= 10
+                        ? 'Đã lưu tối đa 10 gói backup — hãy xoá bớt gói cũ trước khi tải thêm'
+                        : undefined
+                    }
                     onClick={() => setUploadDialogOpen(true)}
                   >
                     <Upload className="size-3.5" aria-hidden="true" />
-                    <span>Tải gói backup</span>
+                    <span>{backups.length >= 10 ? 'Đã đầy 10/10 gói' : 'Tải gói backup'}</span>
                   </Button>
                 </div>
               </CardHeader>
@@ -1738,10 +1771,13 @@ export function StreamPage() {
                               size="sm"
                               className="min-h-10 sm:min-h-9"
                               onClick={() => {
-                                triggerStreamDownload(
-                                  `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=bundle`
+                                void triggerStreamDownload(
+                                  `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=bundle`,
+                                  {
+                                    successMessage: `Đã tải bộ cài "${bk.name}".`,
+                                    fallbackFilename: `nhip-cai-backup-${bk.id}.zip`
+                                  }
                                 );
-                                toast.success(`Đã tải bộ cài "${bk.name}".`);
                               }}
                             >
                               <Download className="size-3.5" aria-hidden="true" />
@@ -1752,11 +1788,15 @@ export function StreamPage() {
                               variant="outline"
                               size="sm"
                               className="min-h-10 sm:min-h-9"
-                              onClick={() =>
-                                triggerStreamDownload(
-                                  `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=raw`
-                                )
-                              }
+                              onClick={() => {
+                                void triggerStreamDownload(
+                                  `/api/stream/backups/${encodeURIComponent(bk.id)}/download?mode=raw`,
+                                  {
+                                    successMessage: `Đã tải file gốc "${bk.fileName}".`,
+                                    fallbackFilename: bk.fileName
+                                  }
+                                );
+                              }}
                             >
                               Tải file gốc
                             </Button>

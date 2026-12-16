@@ -1,6 +1,6 @@
-import { startTransition, useMemo } from 'react';
+import { startTransition, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import {
   Bookmark,
@@ -20,13 +20,13 @@ import { NAV_ITEMS } from '@/app/nav-config';
 import { useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { SAVED_MOVIE_KEYS } from '@/features/movies/queries';
+import { SAVED_LINK_KEYS } from '@/features/saved/queries';
+import { SOCIAL_KEYS } from '@/features/socials/queries';
+import { api } from '@/lib/api';
 import { normalizeVietnameseSearch } from '@/lib/platform';
-import type {
-  PlannerTask,
-  SavedLink,
-  SavedMovie,
-  SocialOverviewResponse
-} from '../../../shared/types';
+import { useTodayVn } from '@/lib/use-today-vn';
+import type { PlannerTask } from '../../../shared/types';
 import type { QuickCaptureTab } from './QuickCaptureSheet';
 
 function accentInsensitiveFilter(value: string, search: string, keywords?: string[]): number {
@@ -46,6 +46,13 @@ function accentInsensitiveFilter(value: string, search: string, keywords?: strin
   return 0;
 }
 
+function resolveTaskTab(task: PlannerTask, todayVn: string): 'today' | 'inbox' | 'upcoming' {
+  if (!task.dueDateVn && !task.projectId && !task.scheduledStart) return 'inbox';
+  const effectiveDate = task.dueDateVn ?? (task.scheduledStart ? task.scheduledStart.slice(0, 10) : null);
+  if (effectiveDate && effectiveDate > todayVn) return 'upcoming';
+  return 'today';
+}
+
 interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -58,30 +65,60 @@ export function CommandPalette({
   onOpenQuickCapture
 }: CommandPaletteProps) {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const todayVn = useTodayVn();
   const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
   const { startFocus } = useFocusTimer();
+  const [search, setSearch] = useState('');
 
-  const cachedData = useMemo(() => {
-    if (!open) {
-      return {
-        tasks: [] as PlannerTask[],
-        movies: [] as SavedMovie[],
-        links: [] as SavedLink[],
-        socials: [] as SocialOverviewResponse['accounts']
-      };
-    }
-    const taskCache = queryClient.getQueriesData<{ tasks: PlannerTask[] }>({ queryKey: ['tasks'] });
-    const tasks = (taskCache.find(([, d]) => Array.isArray(d?.tasks))?.[1]?.tasks ?? [])
-      .filter((t) => t.status === 'todo')
-      .slice(0, 6);
-    const movies = (queryClient.getQueryData<{ movies: SavedMovie[] }>(['movies'])?.movies ?? []).slice(0, 6);
-    const links = (queryClient.getQueryData<{ links: SavedLink[] }>(['saved-links'])?.links ?? []).slice(0, 6);
-    const socials = (
-      queryClient.getQueryData<SocialOverviewResponse>(['socials', 'overview'])?.accounts ?? []
-    ).slice(0, 8);
-    return { tasks, movies, links, socials };
-  }, [open, queryClient]);
+  useEffect(() => {
+    if (!open) setSearch('');
+  }, [open]);
+
+  const tasksQuery = useQuery({
+    queryKey: ['tasks', {}],
+    queryFn: () => api.getTasks({}),
+    enabled: open,
+    staleTime: 30_000
+  });
+  const moviesQuery = useQuery({
+    queryKey: SAVED_MOVIE_KEYS.all,
+    queryFn: () => api.getSavedMovies(),
+    enabled: open,
+    staleTime: 30_000
+  });
+  const linksQuery = useQuery({
+    queryKey: SAVED_LINK_KEYS.all,
+    queryFn: () => api.getSavedLinks(),
+    enabled: open,
+    staleTime: 30_000
+  });
+  const socialsQuery = useQuery({
+    queryKey: SOCIAL_KEYS.overview(),
+    queryFn: () => api.getSocialsOverview(),
+    enabled: open,
+    staleTime: 60_000
+  });
+
+  const liveData = useMemo(() => {
+    const isSearching = search.trim().length > 0;
+    const allTodoTasks = (tasksQuery.data?.tasks ?? []).filter((t) => t.status === 'todo');
+    const allMovies = moviesQuery.data?.movies ?? [];
+    const allLinks = linksQuery.data?.links ?? [];
+    const allSocials = socialsQuery.data?.accounts ?? [];
+
+    return {
+      tasks: isSearching ? allTodoTasks.slice(0, 40) : allTodoTasks.slice(0, 4),
+      movies: isSearching ? allMovies.slice(0, 40) : allMovies.slice(0, 3),
+      links: isSearching ? allLinks.slice(0, 40) : allLinks.slice(0, 3),
+      socials: isSearching ? allSocials.slice(0, 20) : allSocials.slice(0, 4)
+    };
+  }, [
+    search,
+    tasksQuery.data?.tasks,
+    moviesQuery.data?.movies,
+    linksQuery.data?.links,
+    socialsQuery.data?.accounts
+  ]);
 
   const run = (fn: () => void) => {
     onOpenChange(false);
@@ -107,7 +144,9 @@ export function CommandPalette({
           <div className="flex items-center gap-2 border-b border-border px-3.5 h-12">
             <Search className="size-4 text-ink-muted shrink-0" />
             <Command.Input
-              placeholder="Đi tới trang, tạo việc, tạo sự kiện…"
+              value={search}
+              onValueChange={setSearch}
+              placeholder="Đi tới trang, tìm việc, phim, link, kênh…"
               className="w-full bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none"
             />
             <kbd className="font-mono text-[10px] text-ink-muted bg-surface-2 border border-border rounded px-1.5 py-0.5 shrink-0">
@@ -164,17 +203,20 @@ export function CommandPalette({
               </Command.Item>
             </Command.Group>
 
-            {(cachedData.tasks.length > 0 ||
-              cachedData.movies.length > 0 ||
-              cachedData.links.length > 0 ||
-              cachedData.socials.length > 0) && (
-              <Command.Group heading="Dữ liệu gần đây">
-                {cachedData.tasks.map((t) => (
+            {(liveData.tasks.length > 0 ||
+              liveData.movies.length > 0 ||
+              liveData.links.length > 0 ||
+              liveData.socials.length > 0) && (
+              <Command.Group heading={search.trim() ? 'Kết quả dữ liệu' : 'Dữ liệu gần đây'}>
+                {liveData.tasks.map((t) => (
                   <Command.Item
                     key={`t-${t.id}`}
-                    value={t.title}
-                    keywords={['viec', 'task']}
-                    onSelect={() => go('/tasks')}
+                    value={`${t.title} ${t.id}`}
+                    keywords={['viec', 'task', t.notes]}
+                    onSelect={() => {
+                      const targetTab = resolveTaskTab(t, todayVn);
+                      go(`/tasks?tab=${targetTab}&q=${encodeURIComponent(t.title)}`);
+                    }}
                     className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
                   >
                     <CheckSquare className="size-3.5 text-ink-muted shrink-0" />
@@ -182,12 +224,12 @@ export function CommandPalette({
                     <span className="text-[10px] font-mono text-ink-muted">Việc</span>
                   </Command.Item>
                 ))}
-                {cachedData.movies.map((m) => (
+                {liveData.movies.map((m) => (
                   <Command.Item
                     key={`m-${m.id}`}
-                    value={m.title}
+                    value={`${m.title} ${m.id}`}
                     keywords={[m.originalTitle ?? '', m.network, 'phim']}
-                    onSelect={() => go('/movies')}
+                    onSelect={() => go(`/movies?highlight=${encodeURIComponent(m.id)}`)}
                     className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
                   >
                     <Clapperboard className="size-3.5 text-ink-muted shrink-0" />
@@ -195,12 +237,12 @@ export function CommandPalette({
                     <span className="text-[10px] font-mono text-ink-muted">Phim</span>
                   </Command.Item>
                 ))}
-                {cachedData.links.map((l) => (
+                {liveData.links.map((l) => (
                   <Command.Item
                     key={`l-${l.id}`}
-                    value={l.title}
-                    keywords={[l.platform, l.authorName ?? '', 'link']}
-                    onSelect={() => go('/saved')}
+                    value={`${l.title} ${l.id}`}
+                    keywords={[l.platform, l.authorName ?? '', l.note ?? '', 'link']}
+                    onSelect={() => go(`/saved?highlight=${encodeURIComponent(l.id)}`)}
                     className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
                   >
                     <Bookmark className="size-3.5 text-ink-muted shrink-0" />
@@ -208,12 +250,12 @@ export function CommandPalette({
                     <span className="text-[10px] font-mono text-ink-muted">Đã lưu</span>
                   </Command.Item>
                 ))}
-                {cachedData.socials.map((s) => (
+                {liveData.socials.map((s) => (
                   <Command.Item
                     key={`soc-${s.id}`}
-                    value={`${s.displayName} ${s.handle}`}
+                    value={`${s.displayName} ${s.handle} ${s.id}`}
                     keywords={[s.platform, 'mang xa hoi', 'social', 'kenh']}
-                    onSelect={() => go('/socials')}
+                    onSelect={() => go(`/socials?account=${encodeURIComponent(s.id)}`)}
                     className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink cursor-pointer"
                   >
                     <Share2 className="size-3.5 text-ink-muted shrink-0" />

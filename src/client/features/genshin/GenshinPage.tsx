@@ -510,7 +510,12 @@ export function GenshinPage() {
                   className="mt-0.5 size-4 shrink-0 text-status-warning-fg"
                   aria-hidden="true"
                 />
-                <span>{activeAccount.syncMessage}</span>
+                <span>
+                  {activeAccount.syncMessage ||
+                    (activeAccount.syncStatus === 'cookie_expired'
+                      ? 'Cookie HoYoLAB đã hết hạn — vui lòng cập nhật lại Cookie để tiếp tục đồng bộ.'
+                      : 'Chưa đồng bộ được dữ liệu mới từ HoYoLAB. Đang hiển thị bản lưu gần nhất.')}
+                </span>
               </div>
               {activeAccount.syncStatus === 'cookie_expired' && (
                 <Button
@@ -534,13 +539,13 @@ export function GenshinPage() {
             <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
               <TabsTrigger
                 value="daily"
-                className="flex-none h-auto min-h-9 px-3 py-1.5 text-xs sm:text-sm"
+                className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
               >
                 Hằng ngày
               </TabsTrigger>
               <TabsTrigger
                 value="characters"
-                className="flex-none h-auto min-h-9 px-3 py-1.5 text-xs sm:text-sm"
+                className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
               >
                 Nhân vật ({activeAccount.characters.length})
               </TabsTrigger>

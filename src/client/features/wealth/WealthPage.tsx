@@ -210,7 +210,6 @@ export function WealthPage() {
           }
           icon={<ShieldAlert className="size-3.5" />}
           tone={summaryStats.expiredReadyCount > 0 ? 'warning' : 'default'}
-          active={activeTab === 'cooling'}
           onClick={() => changeTab('cooling')}
         />
         <StatTile

@@ -1,21 +1,21 @@
-import { startTransition, useMemo, useState } from 'react';
+import { startTransition, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
   LogOut,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   Sun
 } from 'lucide-react';
 import { NAV_GROUPS, NAV_ITEMS, type NavGroupId, type NavItemConfig } from '@/app/nav-config';
 import { useAuth } from '@/app/providers/AuthProvider';
-import { ACCENT_PRESETS, useTheme } from '@/app/providers/ThemeProvider';
+import { useTheme } from '@/app/providers/ThemeProvider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
-import type { PlannerTask, TodayBriefingResponse } from '../../../shared/types';
+import { usePassiveNavBadges } from './use-passive-nav-badges';
 
 const LS_VAULT_COLLAPSED = 'nhip:sidebar-vault-collapsed';
 
@@ -33,17 +33,17 @@ export function Sidebar({
 }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const todayVn = useTodayVn();
-  const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const { authenticated, user, logout } = useAuth();
   const [avatarBroken, setAvatarBroken] = useState(false);
 
+  // Mặc định thu gọn nhóm "Kho & Tiện ích" để thanh bên không tràn trên laptop 768–900px.
   const [vaultCollapsed, setVaultCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(LS_VAULT_COLLAPSED) === '1';
+      return localStorage.getItem(LS_VAULT_COLLAPSED) !== '0';
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -59,32 +59,8 @@ export function Sidebar({
     });
   };
 
-  // Non-blocking passive badges from cached queries (no extra network fan-out)
-  const badges = useMemo(() => {
-    const out: Record<string, { count?: number; dotTone?: 'success' | 'warning' | 'danger' }> = {};
-    const taskCache = queryClient.getQueriesData<{ tasks: PlannerTask[] }>({ queryKey: ['tasks'] });
-    const allTasks = taskCache.find(([, d]) => Array.isArray(d?.tasks))?.[1]?.tasks ?? [];
-    const overdueCount = allTasks.filter(
-      (t) =>
-        t.status === 'todo' &&
-        ((t.dueDateVn && t.dueDateVn < todayVn) ||
-          (t.scheduledStart && t.scheduledStart.slice(0, 10) < todayVn))
-    ).length;
-    if (overdueCount > 0) {
-      out.tasks = { count: overdueCount, dotTone: 'danger' };
-    }
-
-    const briefing = queryClient.getQueryData<TodayBriefingResponse>(['briefing', 'today', todayVn]);
-    if (briefing?.conditionalCards?.length) {
-      const hasDeal = briefing.conditionalCards.some((c) => c.type === 'game_deal');
-      const hasWealthAlert = briefing.conditionalCards.some(
-        (c) => c.type === 'cooling_expired' || c.type === 'maintenance_due'
-      );
-      if (hasDeal) out.wealth = { dotTone: 'success' };
-      else if (hasWealthAlert) out.wealth = { dotTone: 'warning' };
-    }
-    return out;
-  }, [queryClient, todayVn, location.pathname]);
+  // Non-blocking passive badges subscribed reactively to cached queries (no extra network fan-out)
+  const badges = usePassiveNavBadges(todayVn);
 
   const handleNav = (path: string) => {
     if (location.pathname === path) return;
@@ -94,7 +70,9 @@ export function Sidebar({
   };
 
   const coreItems = NAV_ITEMS.filter((i) => i.group === 'core' && !i.hiddenInNav);
-  const secondaryGroups = NAV_GROUPS.filter((g) => g.id !== 'core');
+  // "Hệ thống" (Cài đặt) được ghim ở chân thanh bên nên không bao giờ bị cuộn khuất.
+  const secondaryGroups = NAV_GROUPS.filter((g) => g.id !== 'core' && g.id !== 'system');
+  const settingsActive = location.pathname.startsWith('/settings');
 
   const getDotClass = (tone?: 'success' | 'warning' | 'danger') =>
     tone === 'success'
@@ -314,6 +292,10 @@ export function Sidebar({
 
           return (
             <div key={group.id} className="space-y-1">
+              <div
+                aria-hidden="true"
+                className={cn('mx-2 border-t border-border/60 lg:hidden', collapsed && 'lg:block')}
+              />
               {isCollapsible ? (
                 <button
                   type="button"
@@ -397,40 +379,6 @@ export function Sidebar({
           </button>
         )}
 
-        {!collapsed && (
-          <div
-            role="group"
-            aria-label="Đổi nhanh màu điểm nhấn"
-            className="hidden lg:flex items-center justify-between gap-1 rounded-xl bg-surface/75 dark:bg-surface-2/60 border border-border/70 px-2.5 py-1.5"
-          >
-            <span className="text-[10px] font-medium text-ink-muted">Màu</span>
-            <div className="flex items-center gap-1.5">
-              {ACCENT_PRESETS.map((preset) => {
-                const selected = accent === preset.key;
-                const swatchColor =
-                  resolvedTheme === 'dark' ? preset.swatchDark : preset.swatch;
-                return (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    onClick={() => setAccent(preset.key)}
-                    aria-label={`Đổi màu ${preset.label}`}
-                    aria-pressed={selected}
-                    title={preset.label}
-                    className={cn(
-                      'size-4 rounded-full transition-transform cursor-pointer',
-                      selected
-                        ? 'scale-115 ring-2 ring-offset-2 ring-offset-surface ring-ink/70'
-                        : 'opacity-80 hover:opacity-100 hover:scale-110'
-                    )}
-                    style={{ backgroundColor: swatchColor }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        )}
-
         <div
           className={cn(
             'flex items-center gap-1.5',
@@ -455,6 +403,28 @@ export function Sidebar({
               {resolvedTheme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối'}
             </span>
           </button>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={() => handleNav('/settings')}
+                  aria-label="Cài đặt"
+                  aria-current={settingsActive ? 'page' : undefined}
+                  className={cn(
+                    'size-9 rounded-xl flex items-center justify-center border transition-all cursor-pointer shrink-0',
+                    settingsActive
+                      ? 'bg-accent text-accent-fg border-accent/40'
+                      : 'text-ink-secondary hover:text-ink bg-surface/75 dark:bg-surface-2/60 hover:bg-surface border-border/70'
+                  )}
+                >
+                  <Settings className="size-4" />
+                </button>
+              }
+            />
+            <TooltipContent side="right">Cài đặt</TooltipContent>
+          </Tooltip>
 
           {authenticated && (
             <Tooltip>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import NumberFlow from '@number-flow/react';
 import {
   AlertTriangle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CloudRain,
@@ -72,6 +73,9 @@ export function WeatherOutfitCard({
   const navigate = useNavigate();
   const [outfitIdx, setOutfitIdx] = useState(0);
   const [downvoteMenuOpen, setDownvoteMenuOpen] = useState(false);
+  // Mobile mặc định thu gọn dải mưa theo giờ để trang Hôm nay bớt dày;
+  // desktop vẫn luôn hiện đầy đủ.
+  const [hourlyOpen, setHourlyOpen] = useState(false);
 
   const climateIcon =
     briefing?.climate.mode === 'heavy_rain' ? (
@@ -91,7 +95,7 @@ export function WeatherOutfitCard({
   const hourly = briefing?.weather.hourlySample ?? [];
 
   return (
-    <Card className={cn('order-3 lg:order-none min-w-0 transition-colors', ambientClass)}>
+    <Card className={cn('order-4 lg:order-none min-w-0 transition-colors', ambientClass)}>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <div className="min-w-0 space-y-1.5">
           <CardTitle className="flex items-center gap-2">
@@ -146,7 +150,7 @@ export function WeatherOutfitCard({
               size="xs"
               variant="outline"
               onClick={onRetry}
-              className="bg-surface text-ink min-h-10 sm:min-h-7"
+              className="bg-surface text-ink min-h-11 sm:min-h-7"
             >
               <RefreshCw className="size-3.5" aria-hidden="true" />
               <span>Thử lại</span>
@@ -160,23 +164,47 @@ export function WeatherOutfitCard({
                 aria-label="Dự báo mưa và nhiệt độ theo giờ"
                 className="rounded-2xl border border-border/75 bg-surface/80 dark:bg-surface/65 backdrop-blur-md px-3 py-2.5 shadow-2xs"
               >
-                <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
+                <div
+                  className={cn(
+                    'relative flex items-center justify-between gap-2 px-0.5',
+                    hourlyOpen ? 'mb-2' : 'mb-0 sm:mb-2'
+                  )}
+                >
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary">
                     <Droplets className="size-3 text-accent" aria-hidden="true" />
                     Xác suất mưa theo giờ
                   </span>
-                  {briefing.weather.peakRainHours.length > 0 ? (
-                    <span className="font-mono text-[10px] text-status-warning-fg font-semibold tabular-nums">
-                      Mưa rộ: {briefing.weather.peakRainHours.slice(0, 3).join(', ')}
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[10px] text-status-success-fg font-medium">
-                      Khô ráo dễ đi
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {briefing.weather.peakRainHours.length > 0 ? (
+                      <span className="font-mono text-[10px] text-status-warning-fg font-semibold tabular-nums">
+                        Mưa rộ: {briefing.weather.peakRainHours.slice(0, 3).join(', ')}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[10px] text-status-success-fg font-medium">
+                        Khô ráo dễ đi
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setHourlyOpen((o) => !o)}
+                      aria-expanded={hourlyOpen}
+                      aria-controls="today-hourly-strip"
+                      className="sm:hidden -my-1 min-h-11 min-w-11 inline-flex items-center justify-center rounded-md text-ink-muted hover:text-ink cursor-pointer before:absolute before:inset-0 before:content-['']"
+                      aria-label={hourlyOpen ? 'Thu gọn dự báo theo giờ' : 'Xem dự báo theo giờ'}
+                    >
+                      <ChevronDown
+                        className={cn(
+                          'size-4 transition-transform duration-180',
+                          hourlyOpen && 'rotate-180'
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
                 </div>
                 <div
-                  className="grid gap-1.5"
+                  id="today-hourly-strip"
+                  className={cn('grid gap-1.5', !hourlyOpen && 'hidden sm:grid')}
                   style={{ gridTemplateColumns: `repeat(${hourly.length}, minmax(0, 1fr))` }}
                 >
                   {hourly.map((slot) => {
@@ -258,7 +286,7 @@ export function WeatherOutfitCard({
                       <button
                         type="button"
                         onClick={() => startTransition(() => navigate('/wardrobe'))}
-                        className="cursor-pointer text-[11px] font-medium text-accent hover:underline shrink-0"
+                        className="cursor-pointer text-[11px] font-medium text-accent hover:underline shrink-0 inline-flex items-center min-h-11 sm:min-h-0 px-1 -my-2 sm:my-0"
                       >
                         {hasSeedSvg ? 'Đổi ảnh đồ thật →' : 'Tủ đồ →'}
                       </button>
@@ -315,20 +343,20 @@ export function WeatherOutfitCard({
                     {/* Ergonomic Outfit Switcher directly above Wear CTA */}
                     {briefing.outfitPicks.length > 1 && (
                       <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <div className="flex items-center gap-1" role="tablist" aria-label="Chọn bộ đồ gợi ý">
+                        <div className="flex items-center gap-2.5" role="tablist" aria-label="Chọn bộ đồ gợi ý">
                           {briefing.outfitPicks.map((p, idx) => (
                             <button
                               key={p.id}
                               type="button"
                               role="tab"
                               aria-selected={idx === safeIdx}
-                              aria-label={`Set ${idx + 1}: ${p.title}`}
+                              aria-label={`Bộ ${idx + 1}: ${p.title}`}
                               onClick={() => {
                                 setDownvoteMenuOpen(false);
                                 setOutfitIdx(idx);
                               }}
                               className={cn(
-                                'h-2 rounded-full transition-all duration-180 cursor-pointer',
+                                "relative h-2 rounded-full transition-all duration-180 cursor-pointer before:absolute before:-inset-x-1 before:-inset-y-4 before:content-['']",
                                 idx === safeIdx ? 'w-6 bg-accent' : 'w-2 bg-surface-3 hover:bg-border-strong'
                               )}
                             />
@@ -337,14 +365,14 @@ export function WeatherOutfitCard({
                         <div className="inline-flex items-center rounded-md border border-border bg-bg p-0.5">
                           <button
                             type="button"
-                            aria-label="Set đồ trước"
+                            aria-label="Bộ đồ trước"
                             onClick={() => {
                               setDownvoteMenuOpen(false);
                               setOutfitIdx(
                                 (prev) => (prev - 1 + briefing.outfitPicks.length) % briefing.outfitPicks.length
                               );
                             }}
-                            className="min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+                            className="min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
                           >
                             <ChevronLeft className="size-3.5 sm:size-3" />
                           </button>
@@ -353,12 +381,12 @@ export function WeatherOutfitCard({
                           </span>
                           <button
                             type="button"
-                            aria-label="Set đồ khác"
+                            aria-label="Bộ đồ khác"
                             onClick={() => {
                               setDownvoteMenuOpen(false);
                               setOutfitIdx((prev) => (prev + 1) % briefing.outfitPicks.length);
                             }}
-                            className="min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+                            className="min-h-11 min-w-11 sm:min-h-6 sm:min-w-6 inline-flex items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
                           >
                             <ChevronRight className="size-3.5 sm:size-3" />
                           </button>
@@ -370,12 +398,13 @@ export function WeatherOutfitCard({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         size="sm"
-                        className="flex-1 min-h-11 sm:min-h-9"
+                        variant="secondary"
+                        className="flex-1 min-h-11 sm:min-h-9 text-accent-soft-fg bg-accent-soft hover:bg-accent-soft/80 border-accent/25"
                         disabled={wearingOutfit || pick.isWornToday}
                         onClick={() => onWearOutfit({ itemIds, source: pick.source })}
                       >
                         <Shirt className="size-4 sm:size-3.5" />
-                        <span>{pick.isWornToday ? 'Đã mặc set này' : 'Mặc set này'}</span>
+                        <span>{pick.isWornToday ? 'Đã mặc bộ này' : 'Mặc bộ này'}</span>
                       </Button>
                       <Button
                         size="icon"
@@ -415,6 +444,7 @@ export function WeatherOutfitCard({
                             size="xs"
                             variant="outline"
                             disabled={sendingFeedback}
+                            className="min-h-11 sm:min-h-7"
                             onClick={() => {
                               setDownvoteMenuOpen(false);
                               onFeedback({
@@ -433,6 +463,7 @@ export function WeatherOutfitCard({
                             size="xs"
                             variant="outline"
                             disabled={sendingFeedback}
+                            className="min-h-11 sm:min-h-7"
                             onClick={() => {
                               setDownvoteMenuOpen(false);
                               onFeedback({
@@ -456,13 +487,14 @@ export function WeatherOutfitCard({
               <div className="rounded-lg border border-dashed border-border bg-surface/80 p-4 text-center space-y-2.5">
                 <p className="text-xs text-ink-secondary">Tủ đồ chưa có món sạch.</p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button size="xs" disabled={seedingCloset} onClick={onSeedCloset}>
+                  <Button size="xs" disabled={seedingCloset} onClick={onSeedCloset} className="min-h-11 sm:min-h-7">
                     Nạp 10 món mẫu
                   </Button>
                   <Button
                     size="xs"
                     variant="outline"
                     onClick={() => startTransition(() => navigate('/wardrobe'))}
+                    className="min-h-11 sm:min-h-7"
                   >
                     Mở Tủ đồ
                   </Button>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link2, Lock, Sparkles } from 'lucide-react';
+import { ChevronDown, Link2, Lock, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -290,31 +290,6 @@ export function SocialAccountDialog({
             </div>
           </div>
 
-          {/* URLs */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="social-profile-url" className="inline-flex items-center gap-1">
-                <Link2 className="size-3" aria-hidden="true" />
-                <span>Link trang (tự tạo nếu để trống)</span>
-              </Label>
-              <Input
-                id="social-profile-url"
-                value={profileUrl}
-                onChange={(e) => setProfileUrl(e.target.value)}
-                placeholder="https://..."
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="social-studio-url">Link Studio / Quản trị</Label>
-              <Input
-                id="social-studio-url"
-                value={studioUrl}
-                onChange={(e) => setStudioUrl(e.target.value)}
-                placeholder={meta.defaultStudioUrl}
-              />
-            </div>
-          </div>
-
           {/* 3 Platform-Specific Metrics */}
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-ink">Chỉ số hiện tại ({meta.label})</p>
@@ -358,113 +333,169 @@ export function SocialAccountDialog({
             </div>
           </div>
 
-          {/* Goal, Status & Cadence */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="space-y-1">
-              <Label htmlFor="social-status" className="text-xs">Trạng thái</Label>
-              <Select
-                id="social-status"
-                selectSize="sm"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as SocialAccountStatus)}
-              >
-                {Object.entries(SOCIAL_STATUS_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="social-cadence" className="text-xs">Nhắc đăng sau (ngày)</Label>
-              <Input
-                id="social-cadence"
-                type="number"
-                min={1}
-                max={90}
-                value={cadenceDays}
-                onChange={(e) => setCadenceDays(e.target.value)}
-                className="h-9 sm:h-8 font-mono tabular-nums"
+          {/* Collapsible Optional & Advanced Fields */}
+          <details
+            open={Boolean(editing) || platform === 'discord'}
+            className="group rounded-2xl border border-border/85 bg-surface-2/40"
+          >
+            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-3.5 text-xs font-medium text-ink-secondary hover:text-ink">
+              <span>Tuỳ chọn nâng cao (Link Studio, mục tiêu, ghi chú, API/Webhook)</span>
+              <ChevronDown
+                className="size-3.5 shrink-0 transition-transform duration-180 group-open:rotate-180"
+                aria-hidden="true"
               />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="social-goal-target" className="text-xs">Mục tiêu {meta.metrics.primary}</Label>
-              <Input
-                id="social-goal-target"
-                inputMode="numeric"
-                value={goalTarget}
-                onChange={(e) => setGoalTarget(e.target.value)}
-                placeholder="VD: 1000"
-                className="h-9 sm:h-8 font-mono tabular-nums"
-              />
-            </div>
-          </div>
+            </summary>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="social-goal-label" className="text-xs">Tên cột mốc mục tiêu (tuỳ chọn)</Label>
-            <Input
-              id="social-goal-label"
-              value={goalLabel}
-              onChange={(e) => setGoalLabel(e.target.value)}
-              placeholder="VD: Đạt 1.000 người đăng ký bật kiếm tiền"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="social-bio" className="text-xs">Định vị kênh / Ghi chú chiến lược</Label>
-            <Textarea
-              id="social-bio"
-              rows={2}
-              value={bioNote}
-              onChange={(e) => setBioNote(e.target.value)}
-              placeholder="Chủ đề chính, giờ vàng đăng bài, ghi chú hashtag…"
-            />
-          </div>
-
-          {/* Optional Encrypted Credential (GitHub PAT / YouTube API Key / Discord Webhook) */}
-          {meta.credentialLabel && (
-            <div className="rounded-2xl border border-border/90 bg-surface-2/50 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="social-cred" className="text-xs font-semibold text-ink flex items-center gap-1.5">
-                  <Lock className="size-3.5 text-status-success" aria-hidden="true" />
-                  <span>{meta.credentialLabel}</span>
-                </Label>
-                {editing?.hasCredential && (
-                  <span className="font-mono text-[10px] text-status-success-fg">
-                    Đã lưu: {editing.credentialHint}
-                  </span>
-                )}
+            <div className="space-y-3.5 border-t border-border/80 p-3.5">
+              {/* URLs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="social-profile-url" className="inline-flex items-center gap-1 text-xs">
+                    <Link2 className="size-3" aria-hidden="true" />
+                    <span>Link trang (tự tạo nếu để trống)</span>
+                  </Label>
+                  <Input
+                    id="social-profile-url"
+                    value={profileUrl}
+                    onChange={(e) => setProfileUrl(e.target.value)}
+                    placeholder="https://..."
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="social-studio-url" className="text-xs">
+                    Link Studio / Quản trị
+                  </Label>
+                  <Input
+                    id="social-studio-url"
+                    value={studioUrl}
+                    onChange={(e) => setStudioUrl(e.target.value)}
+                    placeholder={meta.defaultStudioUrl}
+                  />
+                </div>
               </div>
-              <Input
-                id="social-cred"
-                type="password"
-                autoComplete="off"
-                value={credential}
-                onChange={(e) => {
-                  setCredential(e.target.value);
-                  if (clearCredential) setClearCredential(false);
-                }}
-                placeholder={
-                  editing?.hasCredential
-                    ? 'Nhập mới để thay thế, hoặc bỏ trống để giữ nguyên'
-                    : (meta.credentialPlaceholder ?? '')
-                }
-                className="bg-surface"
-              />
-              <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-                <span>Mã hoá AES-256-GCM trong SQLite, không bao giờ gửi ngược ra trình duyệt.</span>
-                {editing?.hasCredential && (
-                  <button
-                    type="button"
-                    onClick={() => setClearCredential((c) => !c)}
-                    className="text-status-danger-fg font-medium hover:underline cursor-pointer shrink-0"
+
+              {/* Goal, Status & Cadence */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="space-y-1">
+                  <Label htmlFor="social-status" className="text-xs">
+                    Trạng thái
+                  </Label>
+                  <Select
+                    id="social-status"
+                    selectSize="sm"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as SocialAccountStatus)}
                   >
-                    {clearCredential ? 'Hoàn tác xoá khoá' : 'Xoá khoá đã lưu'}
-                  </button>
-                )}
+                    {Object.entries(SOCIAL_STATUS_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="social-cadence" className="text-xs">
+                    Nhắc đăng sau (ngày)
+                  </Label>
+                  <Input
+                    id="social-cadence"
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={cadenceDays}
+                    onChange={(e) => setCadenceDays(e.target.value)}
+                    className="h-9 sm:h-8 font-mono tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="social-goal-target" className="text-xs">
+                    Mục tiêu {meta.metrics.primary}
+                  </Label>
+                  <Input
+                    id="social-goal-target"
+                    inputMode="numeric"
+                    value={goalTarget}
+                    onChange={(e) => setGoalTarget(e.target.value)}
+                    placeholder="VD: 1000"
+                    className="h-9 sm:h-8 font-mono tabular-nums"
+                  />
+                </div>
               </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="social-goal-label" className="text-xs">
+                  Tên cột mốc mục tiêu (tuỳ chọn)
+                </Label>
+                <Input
+                  id="social-goal-label"
+                  value={goalLabel}
+                  onChange={(e) => setGoalLabel(e.target.value)}
+                  placeholder="VD: Đạt 1.000 người đăng ký bật kiếm tiền"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="social-bio" className="text-xs">
+                  Định vị kênh / Ghi chú chiến lược
+                </Label>
+                <Textarea
+                  id="social-bio"
+                  rows={2}
+                  value={bioNote}
+                  onChange={(e) => setBioNote(e.target.value)}
+                  placeholder="Chủ đề chính, giờ vàng đăng bài, ghi chú hashtag…"
+                />
+              </div>
+
+              {/* Optional Encrypted Credential (GitHub PAT / YouTube API Key / Discord Webhook) */}
+              {meta.credentialLabel && (
+                <div className="rounded-xl border border-border/90 bg-surface p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor="social-cred"
+                      className="text-xs font-semibold text-ink flex items-center gap-1.5"
+                    >
+                      <Lock className="size-3.5 text-status-success" aria-hidden="true" />
+                      <span>{meta.credentialLabel}</span>
+                    </Label>
+                    {editing?.hasCredential && (
+                      <span className="font-mono text-[10px] text-status-success-fg">
+                        Đã lưu: {editing.credentialHint}
+                      </span>
+                    )}
+                  </div>
+                  <Input
+                    id="social-cred"
+                    type="password"
+                    autoComplete="off"
+                    value={credential}
+                    onChange={(e) => {
+                      setCredential(e.target.value);
+                      if (clearCredential) setClearCredential(false);
+                    }}
+                    placeholder={
+                      editing?.hasCredential
+                        ? 'Nhập mới để thay thế, hoặc bỏ trống để giữ nguyên'
+                        : (meta.credentialPlaceholder ?? '')
+                    }
+                    className="bg-surface"
+                  />
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                    <span>Mã hoá AES-256-GCM trong SQLite, không bao giờ gửi ngược ra trình duyệt.</span>
+                    {editing?.hasCredential && (
+                      <button
+                        type="button"
+                        onClick={() => setClearCredential((c) => !c)}
+                        className="text-status-danger-fg font-medium hover:underline cursor-pointer shrink-0"
+                      >
+                        {clearCredential ? 'Hoàn tác xoá khoá' : 'Xoá khoá đã lưu'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          </details>
 
           <DialogFooter className="gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

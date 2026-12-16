@@ -47,6 +47,8 @@ test.describe('Nhịp — Điểm dừng A (Nền móng, Khung app, A11y & Ảnh
   test('captures styleguide & app shell at 1440/375 × light/dark and passes Axe AA', async ({
     page
   }) => {
+    // 8 lần quét Axe + nhiều ảnh chụp toàn trang (Styleguide mobile rất dài) → cần hơn 30s mặc định.
+    test.setTimeout(90_000);
     await loginWithDevAccount(page);
 
     // 1. Desktop 1440 × Light & Dark — App Shell (/)

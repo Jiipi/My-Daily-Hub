@@ -643,6 +643,25 @@ export const api = {
       method: 'DELETE'
     }),
 
+  updateCoolingItem: (
+    id: string,
+    payload: {
+      title?: string;
+      category?: CoolingCategory;
+      priceVnd?: number;
+      sourceUrl?: string | null;
+      isPlannedNeed?: boolean;
+      notes?: string;
+    }
+  ) =>
+    requestJson<{ ok: boolean; coolingDays: number; unlockAt: string }>(
+      `/api/cooling/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      }
+    ),
+
   createMaintenanceAsset: (payload: {
     name: string;
     category: MaintenanceCategory;
@@ -666,6 +685,25 @@ export const api = {
     requestJson<{ ok: boolean }>(`/api/maintenance/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
+
+  updateMaintenanceAsset: (
+    id: string,
+    payload: {
+      name?: string;
+      category?: MaintenanceCategory;
+      intervalDays?: number;
+      lastServicedDateVn?: string;
+      warrantyUntilDateVn?: string | null;
+      notes?: string;
+    }
+  ) =>
+    requestJson<{ ok: boolean; nextDueDateVn: string }>(
+      `/api/maintenance/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      }
+    ),
 
   getContentOverview: () =>
     requestJson<{
@@ -731,6 +769,19 @@ export const api = {
   }) =>
     requestJson<{ ok: boolean; id: string }>('/api/games', {
       method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+
+  updateGameWatch: (
+    id: string,
+    payload: {
+      title?: string;
+      steamAppId?: string | null;
+      targetDiscountPct?: number;
+    }
+  ) =>
+    requestJson<{ ok: boolean }>(`/api/games/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload)
     }),
 
@@ -1368,6 +1419,7 @@ export const api = {
   updateSocialPost: (
     id: string,
     payload: {
+      platform?: SocialPlatformId;
       accountId?: string | null;
       title?: string;
       format?: SocialPostFormat;

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -21,6 +22,7 @@ import {
   SOCIAL_ROLE_LABELS,
   SOCIAL_STATUS_LABELS
 } from '../../../shared/social-platforms';
+import { sanitizeHttpUrl } from '../../../shared/url-safety';
 import type {
   SocialAccountView,
   SocialMetricSnapshot,
@@ -50,9 +52,17 @@ export function SocialDetailSheet({
   onEdit,
   onCreatePost
 }: SocialDetailSheetProps) {
+  const [showAllPosts, setShowAllPosts] = useState(false);
+
+  useEffect(() => {
+    setShowAllPosts(false);
+  }, [account?.id]);
+
   if (!account) return null;
   const meta = SOCIAL_PLATFORMS[account.platform];
   const canAutoSync = meta.syncTier !== 'manual_checkin';
+  const safeProfileUrl = sanitizeHttpUrl(account.profileUrl);
+  const safeStudioUrl = sanitizeHttpUrl(account.studioUrl);
   const goalPct =
     account.monthlyGoalTarget && account.monthlyGoalTarget > 0
       ? Math.min(100, Math.round((account.metricPrimary / account.monthlyGoalTarget) * 100))
@@ -121,23 +131,23 @@ export function SocialDetailSheet({
               <Plus className="size-3.5" aria-hidden="true" />
               <span>Lên lịch bài</span>
             </Button>
-            {account.profileUrl && (
+            {safeProfileUrl && (
               <a
-                href={account.profileUrl}
+                href={safeProfileUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/90 bg-surface px-2.5 text-xs font-medium text-ink hover:bg-surface-2 transition-colors"
+                className="inline-flex h-8 max-sm:min-h-10 items-center gap-1.5 rounded-xl border border-border/90 bg-surface px-2.5 text-xs font-medium text-ink hover:bg-surface-2 transition-colors"
               >
                 <ExternalLink className="size-3.5" aria-hidden="true" />
                 <span>Mở kênh</span>
               </a>
             )}
-            {account.studioUrl && (
+            {safeStudioUrl && (
               <a
-                href={account.studioUrl}
+                href={safeStudioUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/90 bg-surface px-2.5 text-xs font-medium text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors"
+                className="inline-flex h-8 max-sm:min-h-10 items-center gap-1.5 rounded-xl border border-border/90 bg-surface px-2.5 text-xs font-medium text-ink-secondary hover:text-ink hover:bg-surface-2 transition-colors"
               >
                 <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                 <span>Studio</span>
@@ -251,10 +261,13 @@ export function SocialDetailSheet({
               </span>
             </p>
             <div className="space-y-2">
-              {recentItems.map((item, idx) => (
+              {recentItems.map((item, idx) => {
+                const safeItemUrl = sanitizeHttpUrl(item.url);
+                if (!safeItemUrl) return null;
+                return (
                 <a
-                  key={`${item.url}-${idx}`}
-                  href={item.url}
+                  key={`${safeItemUrl}-${idx}`}
+                  href={safeItemUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-start gap-2.5 rounded-2xl border border-border/80 bg-surface/80 hover:border-accent/45 p-2.5 transition-colors"
@@ -281,7 +294,8 @@ export function SocialDetailSheet({
                   </div>
                   <ExternalLink className="size-3.5 text-ink-muted shrink-0 mt-0.5" aria-hidden="true" />
                 </a>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -303,31 +317,45 @@ export function SocialDetailSheet({
             </p>
           ) : (
             <div className="space-y-1.5">
-              {posts.slice(0, 8).map((post) => (
-                <div
-                  key={post.id}
-                  className="rounded-xl border border-border/80 bg-surface-2/40 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-ink truncate">{post.title}</p>
-                    <p className="text-[10px] font-mono text-ink-muted">
-                      {SOCIAL_POST_FORMAT_LABELS[post.format]} · {SOCIAL_POST_STATUS_LABELS[post.status]}
-                      {post.scheduledDateVn ? ` · ${formatDdMmVn(post.scheduledDateVn)}` : ''}
-                    </p>
+              {(showAllPosts ? posts : posts.slice(0, 8)).map((post) => {
+                const safePostUrl = sanitizeHttpUrl(post.postUrl);
+                return (
+                  <div
+                    key={post.id}
+                    className="rounded-xl border border-border/80 bg-surface-2/40 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink truncate">{post.title}</p>
+                      <p className="text-[10px] font-mono text-ink-muted">
+                        {SOCIAL_POST_FORMAT_LABELS[post.format]} · {SOCIAL_POST_STATUS_LABELS[post.status]}
+                        {post.scheduledDateVn ? ` · ${formatDdMmVn(post.scheduledDateVn)}` : ''}
+                      </p>
+                    </div>
+                    {safePostUrl && (
+                      <a
+                        href={safePostUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Mở bài ${post.title}`}
+                        className="inline-flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-lg text-accent hover:bg-surface shrink-0 transition-colors"
+                      >
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                      </a>
+                    )}
                   </div>
-                  {post.postUrl && (
-                    <a
-                      href={post.postUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Mở bài ${post.title}`}
-                      className="text-accent hover:underline shrink-0"
-                    >
-                      <ExternalLink className="size-3.5" />
-                    </a>
-                  )}
-                </div>
-              ))}
+                );
+              })}
+              {posts.length > 8 && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setShowAllPosts((v) => !v)}
+                  className="w-full text-xs text-ink-secondary"
+                >
+                  {showAllPosts ? 'Thu gọn danh sách bài' : `Xem thêm ${posts.length - 8} bài đăng`}
+                </Button>
+              )}
             </div>
           )}
         </div>

@@ -280,25 +280,31 @@ export function GenshinConnectDialog({
             </button>
 
             {showGuide && (
-              <ol className="mt-2 list-decimal space-y-1 pl-4 leading-relaxed text-ink-secondary">
-                <li>
-                  Đăng nhập <strong className="text-ink">hoyolab.com</strong> và mở Chiến tích
-                  (Battle Chronicle).
-                </li>
-                <li>
-                  Nhấn{' '}
-                  <kbd className="rounded border border-border bg-surface px-1 font-mono text-[11px]">
-                    F12
-                  </kbd>{' '}
-                  → Application → Cookies → <code className="font-mono text-[11px]">hoyolab.com</code>.
-                </li>
-                <li>
-                  Chép <code className="font-mono text-[11px]">ltuid_v2</code>,{' '}
-                  <code className="font-mono text-[11px]">ltoken_v2</code> (và{' '}
-                  <code className="font-mono text-[11px]">ltmid_v2</code> nếu có) rồi dán ở trên.
-                </li>
-                <li>Bật Ghi chú thời gian thực trong Chiến tích để đọc Nhựa.</li>
-              </ol>
+              <div className="mt-2 space-y-2 leading-relaxed text-ink-secondary">
+                <ol className="list-decimal space-y-1 pl-4">
+                  <li>
+                    Đăng nhập <strong className="text-ink">hoyolab.com</strong> và mở Chiến tích
+                    (Battle Chronicle).
+                  </li>
+                  <li>
+                    Nhấn{' '}
+                    <kbd className="rounded border border-border bg-surface px-1 font-mono text-[11px]">
+                      F12
+                    </kbd>{' '}
+                    → Application → Cookies → <code className="font-mono text-[11px]">hoyolab.com</code>.
+                  </li>
+                  <li>
+                    Chép <code className="font-mono text-[11px]">ltuid_v2</code>,{' '}
+                    <code className="font-mono text-[11px]">ltoken_v2</code> (và{' '}
+                    <code className="font-mono text-[11px]">ltmid_v2</code> nếu có) rồi dán ở trên.
+                  </li>
+                  <li>Bật Ghi chú thời gian thực trong Chiến tích để đọc Nhựa.</li>
+                </ol>
+                <p className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
+                  Mẹo trên điện thoại: trình duyệt di động không có F12 — hãy lấy cookie 1 lần trên
+                  máy tính rồi lưu vào Nhịp để xem Nhựa mọi lúc trên điện thoại.
+                </p>
+              </div>
             )}
           </div>
 

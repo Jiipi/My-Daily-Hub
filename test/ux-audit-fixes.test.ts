@@ -1037,4 +1037,206 @@ describe('UX Audit 5-Wave Regression Suite', () => {
     );
     expect(putRes.status).toBe(200);
   });
+
+  it('Đợt 3 UX Polish: supports PATCH editing for Cooling Vault, Maintenance, Game Watchlist, Social Posts & POST unified Stream downloads', async () => {
+    // 1. Cooling Vault create + PATCH edit (recomputes coolingDays)
+    const createCoolRes = await app.request(
+      'http://localhost/api/cooling',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Tai nghe kiểm âm',
+          category: 'tech',
+          priceVnd: 400_000,
+          isPlannedNeed: false
+        })
+      },
+      env
+    );
+    expect(createCoolRes.status).toBe(200);
+    const createdCool = (await createCoolRes.json()) as { id: string; coolingDays: number };
+    expect(createdCool.coolingDays).toBe(2);
+
+    const patchCoolRes = await app.request(
+      `http://localhost/api/cooling/${encodeURIComponent(createdCool.id)}`,
+      {
+        method: 'PATCH',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Tai nghe kiểm âm Studio Pro',
+          priceVnd: 1_500_000,
+          notes: 'Đổi lên bản Pro'
+        })
+      },
+      env
+    );
+    expect(patchCoolRes.status).toBe(200);
+    const patchedCool = (await patchCoolRes.json()) as { ok: boolean; coolingDays: number };
+    expect(patchedCool.ok).toBe(true);
+    expect(patchedCool.coolingDays).toBe(7);
+
+    // 2. Maintenance create + PATCH edit (recomputes nextDueDateVn)
+    const createMaintRes = await app.request(
+      'http://localhost/api/maintenance',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          name: 'Lọc gió xe máy',
+          category: 'motorbike_car',
+          intervalDays: 60,
+          lastServicedDateVn: '2026-12-01'
+        })
+      },
+      env
+    );
+    expect(createMaintRes.status).toBe(200);
+    const createdMaint = (await createMaintRes.json()) as { id: string; nextDueDateVn: string };
+
+    const patchMaintRes = await app.request(
+      `http://localhost/api/maintenance/${encodeURIComponent(createdMaint.id)}`,
+      {
+        method: 'PATCH',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          name: 'Lọc gió & bugi xe máy',
+          intervalDays: 90,
+          lastServicedDateVn: '2026-12-01'
+        })
+      },
+      env
+    );
+    expect(patchMaintRes.status).toBe(200);
+    const patchedMaint = (await patchMaintRes.json()) as { ok: boolean; nextDueDateVn: string };
+    expect(patchedMaint.nextDueDateVn).toBe('2027-03-01');
+
+    // 3. Game Watchlist create + PATCH edit (updates title, appId, store_url, targetDiscountPct)
+    const createGameRes = await app.request(
+      'http://localhost/api/games',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Elden Ring',
+          steamAppId: '1245620',
+          targetDiscountPct: 40
+        })
+      },
+      env
+    );
+    expect(createGameRes.status).toBe(200);
+    const createdGame = (await createGameRes.json()) as { id: string };
+
+    const patchGameRes = await app.request(
+      `http://localhost/api/games/${encodeURIComponent(createdGame.id)}`,
+      {
+        method: 'PATCH',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Baldur’s Gate 3',
+          steamAppId: '1086940',
+          targetDiscountPct: 50
+        })
+      },
+      env
+    );
+    expect(patchGameRes.status).toBe(200);
+    const gamesListRes = await app.request(
+      'http://localhost/api/games',
+      { headers: authHeaders() },
+      env
+    );
+    const gamesBody = (await gamesListRes.json()) as {
+      games: Array<{ id: string; title: string; steamAppId: string | null; storeUrl: string | null; targetDiscountPct: number }>;
+    };
+    const updatedGame = gamesBody.games.find((g) => g.id === createdGame.id);
+    expect(updatedGame?.title).toBe('Baldur’s Gate 3');
+    expect(updatedGame?.steamAppId).toBe('1086940');
+    expect(updatedGame?.storeUrl).toBe('https://store.steampowered.com/app/1086940');
+    expect(updatedGame?.targetDiscountPct).toBe(50);
+
+    // 4. Social post create + PATCH platform/title/tags edit
+    const createPostRes = await app.request(
+      'http://localhost/api/socials/posts',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          platform: 'youtube',
+          title: 'Vlog Đà Nẵng bản nháp',
+          status: 'drafting'
+        })
+      },
+      env
+    );
+    expect(createPostRes.status).toBe(201);
+    const createdPost = (await createPostRes.json()) as { post: { id: string } };
+
+    const patchPostRes = await app.request(
+      `http://localhost/api/socials/posts/${encodeURIComponent(createdPost.post.id)}`,
+      {
+        method: 'PATCH',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          platform: 'tiktok',
+          title: 'Vlog Đà Nẵng bản chính thức',
+          tags: ['danang', 'vlog']
+        })
+      },
+      env
+    );
+    expect(patchPostRes.status).toBe(200);
+    const patchedPost = (await patchPostRes.json()) as {
+      post: { platform: string; title: string; tags: string[] };
+    };
+    expect(patchedPost.post.platform).toBe('tiktok');
+    expect(patchedPost.post.title).toBe('Vlog Đà Nẵng bản chính thức');
+    expect(patchedPost.post.tags).toEqual(['danang', 'vlog']);
+
+    // 5. POST /api/stream/download/setup-bat with full unified draft (including unsaved overlay)
+    const postBatRes = await app.request(
+      'http://localhost/api/stream/download/setup-bat',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          activePlatform: 'youtube',
+          encoder: 'nvenc',
+          encoderQuality: 'balanced',
+          scaleFilter: 'bicubic',
+          overlayFps: 30,
+          highPriority: true,
+          resolution: '1080p',
+          fps: 60,
+          videoBitrateKbps: 6800,
+          audioBitrateKbps: 160,
+          customRtmpServer: '',
+          micFilters: { rnnoise: true, noiseGate: true, compressor: true, limiter: true },
+          scenes: { startingSoon: true, gameplayCam: true, justChatting: false, beRightBack: false },
+          overlays: [
+            {
+              id: 'ov-unsaved',
+              name: 'Unsaved Alert',
+              kind: 'alert',
+              url: 'https://streamelements.com/overlay/unsaved-test',
+              width: 800,
+              height: 450,
+              enabled: true
+            }
+          ],
+          notes: 'Test unified draft'
+        })
+      },
+      env
+    );
+    expect(postBatRes.status).toBe(200);
+    const batText = await postBatRes.text();
+    const decodedPayloads = Array.from(
+      batText.matchAll(/'([A-Za-z0-9+/=]{40,})'/g),
+      (m) => Buffer.from(m[1], 'base64').toString('utf8')
+    ).join('\n');
+    expect(decodedPayloads).toContain('VBitrate=6800');
+    expect(decodedPayloads).toContain('https://streamelements.com/overlay/unsaved-test');
+  });
 });

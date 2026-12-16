@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Loader2,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -14,6 +15,13 @@ import { useTodayVn } from '@/lib/use-today-vn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -24,7 +32,8 @@ import type { MaintenanceAsset, MaintenanceCategory } from '../../../shared/type
 import {
   useCreateMaintenanceAsset,
   useDeleteMaintenanceAsset,
-  useMarkMaintenanceServiced
+  useMarkMaintenanceServiced,
+  useUpdateMaintenanceAsset
 } from './queries';
 
 interface MaintenanceSectionProps {
@@ -90,6 +99,7 @@ export function MaintenanceSection({
 }: MaintenanceSectionProps) {
   const todayVn = useTodayVn();
   const createMutation = useCreateMaintenanceAsset();
+  const updateMutation = useUpdateMaintenanceAsset();
   const servicedMutation = useMarkMaintenanceServiced();
   const deleteMutation = useDeleteMaintenanceAsset();
 
@@ -109,6 +119,66 @@ export function MaintenanceSection({
   const [notes, setNotes] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [editingAsset, setEditingAsset] = useState<MaintenanceAsset | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    name: string;
+    category: MaintenanceCategory;
+    intervalDays: string;
+    lastServicedDateVn: string;
+    warrantyUntilDateVn: string;
+    notes: string;
+  }>({
+    name: '',
+    category: 'hvac_air',
+    intervalDays: '90',
+    lastServicedDateVn: todayVn,
+    warrantyUntilDateVn: '',
+    notes: ''
+  });
+
+  const openEditAsset = (asset: MaintenanceAsset) => {
+    setEditingAsset(asset);
+    setEditDraft({
+      name: asset.name,
+      category: asset.category,
+      intervalDays: String(asset.intervalDays),
+      lastServicedDateVn: asset.lastServicedDateVn,
+      warrantyUntilDateVn: asset.warrantyUntilDateVn ?? '',
+      notes: asset.notes
+    });
+  };
+
+  const handleEditAssetSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAsset) return;
+    const trimmed = editDraft.name.trim();
+    const parsedDays = Number(editDraft.intervalDays);
+    if (!trimmed) {
+      toast.error('Nhập tên thiết bị.');
+      return;
+    }
+    if (!Number.isInteger(parsedDays) || parsedDays < 7 || parsedDays > 1095) {
+      toast.error('Chu kỳ phải từ 7 đến 1095 ngày.');
+      return;
+    }
+    updateMutation.mutate(
+      {
+        id: editingAsset.id,
+        payload: {
+          name: trimmed,
+          category: editDraft.category,
+          intervalDays: parsedDays,
+          lastServicedDateVn: editDraft.lastServicedDateVn || todayVn,
+          warrantyUntilDateVn: editDraft.warrantyUntilDateVn || null,
+          notes: editDraft.notes.trim()
+        }
+      },
+      {
+        onSuccess: () => setEditingAsset(null)
+      }
+    );
+  };
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -396,7 +466,9 @@ export function MaintenanceSection({
                           </h3>
                           {isOverdue ? (
                             <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[11px] font-mono tabular-nums">
-                              Quá hạn {Math.abs(asset.daysUntilDue)} ngày
+                              {asset.daysUntilDue === 0
+                                ? 'Đến hạn hôm nay'
+                                : `Quá hạn ${Math.abs(asset.daysUntilDue)} ngày`}
                             </Badge>
                           ) : isDueSoon ? (
                             <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px] font-mono tabular-nums">
@@ -455,6 +527,17 @@ export function MaintenanceSection({
 
                         <Button
                           type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Sửa ${asset.name}`}
+                          onClick={() => openEditAsset(asset)}
+                          className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-ink hover:bg-surface-2"
+                        >
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                        </Button>
+
+                        <Button
+                          type="button"
                           variant={isConfirmingDelete ? 'destructive' : 'ghost'}
                           size={isConfirmingDelete ? 'xs' : 'icon-sm'}
                           aria-label={
@@ -505,6 +588,116 @@ export function MaintenanceSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Edit Maintenance Asset Dialog */}
+      <Dialog
+        open={editingAsset !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingAsset(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl">Sửa thiết bị bảo dưỡng</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEditAssetSubmit} className="space-y-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-maint-name">Tên thiết bị</Label>
+              <Input
+                id="edit-maint-name"
+                value={editDraft.name}
+                maxLength={120}
+                onChange={(e) => setEditDraft((prev) => ({ ...prev, name: e.target.value }))}
+                autoFocus
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-maint-cat">Nhóm</Label>
+                <Select
+                  id="edit-maint-cat"
+                  value={editDraft.category}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({
+                      ...prev,
+                      category: e.target.value as MaintenanceCategory
+                    }))
+                  }
+                >
+                  <option value="hvac_air">Điều hòa / Hút ẩm</option>
+                  <option value="motorbike_car">Xe máy / Ô tô</option>
+                  <option value="tech">Laptop / Công nghệ</option>
+                  <option value="home">Gia dụng</option>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-maint-interval">Chu kỳ (ngày)</Label>
+                <Input
+                  id="edit-maint-interval"
+                  type="number"
+                  min={7}
+                  max={1095}
+                  value={editDraft.intervalDays}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({ ...prev, intervalDays: e.target.value }))
+                  }
+                  className="font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-maint-last">Lần bảo dưỡng gần nhất</Label>
+                <Input
+                  id="edit-maint-last"
+                  type="date"
+                  value={editDraft.lastServicedDateVn}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({ ...prev, lastServicedDateVn: e.target.value }))
+                  }
+                  className="font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-maint-warranty">Hạn bảo hành</Label>
+                <Input
+                  id="edit-maint-warranty"
+                  type="date"
+                  value={editDraft.warrantyUntilDateVn}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({ ...prev, warrantyUntilDateVn: e.target.value }))
+                  }
+                  className="font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-maint-notes">Ghi chú (tuỳ chọn)</Label>
+              <Input
+                id="edit-maint-notes"
+                value={editDraft.notes}
+                maxLength={240}
+                placeholder="VD: Loại nhớt, số thợ quen, vị trí lưới lọc…"
+                onChange={(e) => setEditDraft((prev) => ({ ...prev, notes: e.target.value }))}
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setEditingAsset(null)}>
+                Huỷ
+              </Button>
+              <Button type="submit" disabled={updateMutation.isPending || !editDraft.name.trim()}>
+                {updateMutation.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

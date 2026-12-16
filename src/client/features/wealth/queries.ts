@@ -103,6 +103,34 @@ export function useResolveCoolingItem() {
   });
 }
 
+export function useUpdateCoolingItem() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (vars: {
+      id: string;
+      payload: {
+        title?: string;
+        category?: CoolingCategory;
+        priceVnd?: number;
+        sourceUrl?: string | null;
+        isPlannedNeed?: boolean;
+        notes?: string;
+      };
+    }) => api.updateCoolingItem(vars.id, vars.payload),
+    onSuccess: () => {
+      toast.success('Đã cập nhật món chờ mua.');
+      void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật mục chờ mua.');
+      }
+    }
+  });
+}
+
 export function useDeleteCoolingItem() {
   const queryClient = useQueryClient();
 
@@ -159,6 +187,34 @@ export function useMarkMaintenanceServiced() {
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
         toast.error(err instanceof Error ? err.message : 'Không thể cập nhật bảo dưỡng.');
+      }
+    }
+  });
+}
+
+export function useUpdateMaintenanceAsset() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (vars: {
+      id: string;
+      payload: {
+        name?: string;
+        category?: MaintenanceCategory;
+        intervalDays?: number;
+        lastServicedDateVn?: string;
+        warrantyUntilDateVn?: string | null;
+        notes?: string;
+      };
+    }) => api.updateMaintenanceAsset(vars.id, vars.payload),
+    onSuccess: (res) => {
+      toast.success(`Đã cập nhật thiết bị · Hạn kế tiếp ${formatDdMmVn(res.nextDueDateVn)}.`);
+      void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật thiết bị.');
       }
     }
   });
@@ -221,6 +277,31 @@ export function useCheckGameDeals() {
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
         toast.error(err instanceof Error ? err.message : 'Không thể quét giá game.');
+      }
+    }
+  });
+}
+
+export function useUpdateGameWatch() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (vars: {
+      id: string;
+      payload: {
+        title?: string;
+        steamAppId?: string | null;
+        targetDiscountPct?: number;
+      };
+    }) => api.updateGameWatch(vars.id, vars.payload),
+    onSuccess: () => {
+      toast.success('Đã cập nhật thông tin game theo dõi.');
+      void queryClient.invalidateQueries({ queryKey: GAMES_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật game.');
       }
     }
   });

@@ -84,6 +84,7 @@ export function TrendsAndRetroSection({
   const generateBridgeMutation = useGenerateContentBridge();
 
   const [internalOpen, setInternalOpen] = useState(false);
+  const [showAllLogs, setShowAllLogs] = useState(false);
   const formOpen = controlledOpen ?? internalOpen;
   const setFormOpen = (next: boolean | ((prev: boolean) => boolean)) => {
     const resolved = typeof next === 'function' ? next(formOpen) : next;
@@ -458,7 +459,7 @@ export function TrendsAndRetroSection({
               </div>
 
               <ul className="space-y-2.5">
-                {logs.slice(0, 12).map((log) => {
+                {(showAllLogs ? logs : logs.slice(0, 12)).map((log) => {
                   const confirming = confirmDeleteId === log.id;
                   return (
                     <li
@@ -522,6 +523,21 @@ export function TrendsAndRetroSection({
                   );
                 })}
               </ul>
+              {logs.length > 12 && (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowAllLogs((v) => !v)}
+                    className="min-h-10 sm:min-h-8 text-xs"
+                  >
+                    {showAllLogs
+                      ? 'Thu gọn danh sách'
+                      : `Xem thêm ${logs.length - 12} bản ghi`}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </CardContent>

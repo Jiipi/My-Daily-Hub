@@ -67,7 +67,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
-import { normalizeCity, SUPPORTED_CITY_LIST } from '../../../shared/city';
+import { normalizeCity } from '../../../shared/city';
 import { formatDdMmVn } from '../../../shared/date-vn';
 import {
   formatVnFullDate,
@@ -90,7 +90,6 @@ import {
 import type {
   CalendarViewMode,
   ProfileDna,
-  SupportedCity,
   TrackerExportV2,
   UserPreferences,
   WeatherOverridePreset
@@ -246,7 +245,6 @@ export function SettingsPage() {
       .join('|');
     const savedNever = saved.styleDna.neverWear.join('|');
     return (
-      normalizeCity(dnaDraft.climatePrefs.city) !== normalizeCity(saved.climatePrefs.city) ||
       dnaDraft.climatePrefs.commuteMode !== saved.climatePrefs.commuteMode ||
       dnaDraft.climatePrefs.heatSensitivity !== saved.climatePrefs.heatSensitivity ||
       dnaDraft.climatePrefs.preferWaterproofOuter !== saved.climatePrefs.preferWaterproofOuter ||
@@ -268,7 +266,26 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (!dnaQuery.data) return;
-    if (hasInitializedDnaRef.current && dnaDirtyRef.current) return;
+    if (hasInitializedDnaRef.current && dnaDirtyRef.current) {
+      // Vẫn đồng bộ các trường vị trí thời tiết vừa đổi qua LocationPickerPopover để không ghi đè lại toạ độ cũ
+      const liveClimate = dnaQuery.data.climatePrefs;
+      setDnaDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              climatePrefs: {
+                ...prev.climatePrefs,
+                city: normalizeCity(liveClimate.city),
+                locationName: liveClimate.locationName,
+                latitude: liveClimate.latitude,
+                longitude: liveClimate.longitude,
+                locationSource: liveClimate.locationSource
+              }
+            }
+          : prev
+      );
+      return;
+    }
     const { updatedAt: _u, ...rest } = dnaQuery.data;
     setDnaDraft({
       ...rest,
@@ -450,8 +467,21 @@ export function SettingsPage() {
       dnaDraft.contentDna.pillars[1].trim() || 'Chủ đề 2',
       dnaDraft.contentDna.pillars[2].trim() || 'Chủ đề 3'
     ];
+    const liveClimate = dnaQuery.data?.climatePrefs;
     saveDnaMutation.mutate({
       ...dnaDraft,
+      climatePrefs: {
+        ...dnaDraft.climatePrefs,
+        ...(liveClimate
+          ? {
+              city: normalizeCity(liveClimate.city),
+              locationName: liveClimate.locationName,
+              latitude: liveClimate.latitude,
+              longitude: liveClimate.longitude,
+              locationSource: liveClimate.locationSource
+            }
+          : {})
+      },
       styleDna: {
         ...dnaDraft.styleDna,
         favoriteColors,
@@ -710,13 +740,13 @@ export function SettingsPage() {
         <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
           <TabsTrigger
             value="appearance"
-            className="flex-none h-auto min-h-9 px-3 py-1.5 text-xs sm:text-sm"
+            className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
           >
             Giao diện
           </TabsTrigger>
           <TabsTrigger
             value="personal"
-            className="flex-none h-auto min-h-9 px-3 py-1.5 text-xs sm:text-sm"
+            className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
           >
             Cá nhân &amp; Lịch
             {(dnaDirty || roadmapDirty) && (
@@ -725,7 +755,7 @@ export function SettingsPage() {
           </TabsTrigger>
           <TabsTrigger
             value="data"
-            className="flex-none h-auto min-h-9 px-3 py-1.5 text-xs sm:text-sm"
+            className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
           >
             Tài khoản &amp; Dữ liệu
           </TabsTrigger>
@@ -1250,36 +1280,7 @@ export function SettingsPage() {
                           />
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div className="space-y-1">
-                            <Label htmlFor="dna-city" className="text-xs">
-                              Thành phố mặc định
-                            </Label>
-                            <Select
-                              id="dna-city"
-                              selectSize="sm"
-                              value={normalizeCity(dnaDraft.climatePrefs.city)}
-                              onChange={(e) =>
-                                setDnaDraft({
-                                  ...dnaDraft,
-                                  climatePrefs: {
-                                    ...dnaDraft.climatePrefs,
-                                    city: e.target.value as SupportedCity,
-                                    locationName: null,
-                                    latitude: null,
-                                    longitude: null,
-                                    locationSource: 'preset'
-                                  }
-                                })
-                              }
-                            >
-                              {SUPPORTED_CITY_LIST.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.name}
-                                </option>
-                              ))}
-                            </Select>
-                          </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div className="space-y-1">
                             <Label htmlFor="dna-commute" className="text-xs">
                               Di chuyển
@@ -1628,7 +1629,7 @@ export function SettingsPage() {
             <div
               role="region"
               aria-label="Thanh lưu thay đổi chưa lưu"
-              className="sticky bottom-20 md:bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-accent/45 bg-surface/95 px-4 py-3 shadow-[var(--shadow-md)] backdrop-blur-sm"
+              className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-accent/45 bg-surface/95 px-4 py-3 shadow-[var(--shadow-md)] backdrop-blur-sm"
             >
               <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-ink">
                 <span className="size-2 rounded-full bg-status-warning shrink-0" aria-hidden="true" />
@@ -1686,7 +1687,7 @@ export function SettingsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Upload className="size-4 text-accent" aria-hidden="true" />
-                  <span>Dữ liệu &amp; Sao lưu</span>
+                  <span>Lộ trình 90 ngày &amp; CV — Nhập / Xuất</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -1727,18 +1728,25 @@ export function SettingsPage() {
                   </label>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-                  <Button type="button" className="min-h-10" onClick={() => void handleExportV2()}>
-                    <Download className="size-4" aria-hidden="true" />
-                    <span>Xuất sao lưu</span>
-                  </Button>
-                  <a
-                    href="/classic"
-                    className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-md border border-border text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink"
-                  >
-                    <Archive className="size-3.5" aria-hidden="true" />
-                    <span>Mở bản Lộ trình cũ</span>
-                  </a>
+                <div className="space-y-2 pt-2 border-t border-border">
+                  <p className="rounded-lg border border-status-warning/35 bg-status-warning-soft/40 px-3 py-2 text-xs text-status-warning-fg">
+                    Tệp xuất chỉ gồm <strong>Lộ trình 90 ngày, tick ngày và CV</strong>. Việc, Lịch, Thói
+                    quen, Tủ đồ, Phim, Link đã lưu, Ví &amp; Deal, Mạng xã hội… nằm trong cơ sở dữ liệu
+                    máy chủ và <strong>không</strong> có trong tệp này.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" className="min-h-10" onClick={() => void handleExportV2()}>
+                      <Download className="size-4" aria-hidden="true" />
+                      <span>Xuất Lộ trình 90 ngày &amp; CV (.json)</span>
+                    </Button>
+                    <a
+                      href="/classic"
+                      className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-md border border-border text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink"
+                    >
+                      <Archive className="size-3.5" aria-hidden="true" />
+                      <span>Mở bản Lộ trình cũ</span>
+                    </a>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -1763,24 +1771,47 @@ export function SettingsPage() {
                 <CardContent className="space-y-2">
                   {(
                     [
-                      ['Gemini AI', briefingQuery.data?.runtimeMode.aiLive],
-                      ['YouTube Data', briefingQuery.data?.runtimeMode.youtubeApiLive],
-                      ['Giá game Steam', briefingQuery.data?.runtimeMode.itadLive],
-                      ['TMDB (Phim)', briefingQuery.data?.runtimeMode.tmdbLive]
+                      [
+                        'Gemini AI',
+                        briefingQuery.data?.runtimeMode.aiLive,
+                        'Dùng bộ gợi ý trang phục & bản tin theo quy tắc nội bộ.'
+                      ],
+                      [
+                        'YouTube Data',
+                        briefingQuery.data?.runtimeMode.youtubeApiLive,
+                        'Đọc kênh qua RSS công khai (ẩn một số thống kê sâu).'
+                      ],
+                      [
+                        'Giá game Steam',
+                        briefingQuery.data?.runtimeMode.itadLive,
+                        'Tra giá trực tiếp từ Steam Store VN (chưa có lịch sử đáy ITAD).'
+                      ],
+                      [
+                        'TMDB (Phim)',
+                        briefingQuery.data?.runtimeMode.tmdbLive,
+                        'Tìm phim qua nguồn IMDb công khai.'
+                      ]
                     ] as const
-                  ).map(([label, live]) => (
+                  ).map(([label, live, fallbackImpact]) => (
                     <div
                       key={label}
-                      className="rounded-lg border border-border bg-bg px-3 py-2 flex items-center justify-between gap-2"
+                      className="rounded-lg border border-border bg-bg px-3 py-2 flex items-start justify-between gap-2"
                     >
-                      <span className="text-xs font-medium text-ink">{label}</span>
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="block text-xs font-medium text-ink">{label}</span>
+                        {!briefingQuery.isLoading && !briefingQuery.isError && !live && (
+                          <p className="text-[11px] text-ink-muted leading-snug">
+                            {fallbackImpact}
+                          </p>
+                        )}
+                      </div>
                       <Badge
                         className={
                           briefingQuery.isError
-                            ? 'bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]'
+                            ? 'shrink-0 bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]'
                             : live
-                              ? 'bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]'
-                              : 'bg-surface-2 text-ink-muted border border-border text-[10px]'
+                              ? 'shrink-0 bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]'
+                              : 'shrink-0 bg-surface-2 text-ink-muted border border-border text-[10px]'
                         }
                       >
                         {briefingQuery.isLoading
