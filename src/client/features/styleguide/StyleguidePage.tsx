@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RingProgress } from '@/components/ui/ring-progress';
 import { Select } from '@/components/ui/select';
@@ -135,53 +136,40 @@ export function StyleguidePage() {
     ringValue >= 95 ? 'danger' : ringValue >= 80 ? 'warning' : ringValue >= 60 ? 'accent' : 'success';
 
   return (
-    <div className="space-y-8 pb-8">
-      {/* Hero Bento Masthead */}
-      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-accent font-semibold">
-            <span>DESIGN SYSTEM 3.0</span>
-            <span className="text-ink-muted">/</span>
-            <span>Modern Bento &amp; Glass</span>
+    <div className="space-y-6 pb-8">
+      <PageHeader
+        title="Hệ thống thiết kế Nhịp"
+        description="Bề mặt Studio phẳng tinh tế, bo góc đồng tâm, tương phản WCAG 2.1 AA ở cả Sáng lẫn Tối, chữ tự host tiếng Việt (Fraunces · Geist · Geist Mono)."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={toggleTheme}>
+              {resolvedTheme === 'dark' ? (
+                <Sun className="size-4" aria-hidden="true" />
+              ) : (
+                <Moon className="size-4" aria-hidden="true" />
+              )}
+              <span>{resolvedTheme === 'dark' ? 'Chuyển sang Sáng' : 'Chuyển sang Tối'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                setReducedMotion(reducedMotion === 'always' ? 'system' : 'always')
+              }
+            >
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
+              <span>
+                {reducedMotion === 'always' ? 'Đang giảm chuyển động' : 'Chuyển động chuẩn'}
+              </span>
+            </Button>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
-            Hệ thống thiết kế Nhịp
-          </h1>
-          <p className="text-sm text-ink-secondary">
-            Thẻ Bento nổi khối, bề mặt kính mờ phản xạ sắc thái màu điểm nhấn &amp; thời tiết,
-            tương phản WCAG 2.1 AA ở cả Sáng lẫn Tối, chữ tự host tiếng Việt (Fraunces · Geist · Geist Mono).
-          </p>
-        </div>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="default" className="min-h-10" onClick={toggleTheme}>
-            {resolvedTheme === 'dark' ? (
-              <Sun className="size-4" aria-hidden="true" />
-            ) : (
-              <Moon className="size-4" aria-hidden="true" />
-            )}
-            <span>{resolvedTheme === 'dark' ? 'Chuyển sang Sáng' : 'Chuyển sang Tối'}</span>
-          </Button>
-          <Button
-            variant="secondary"
-            size="default"
-            className="min-h-10"
-            onClick={() =>
-              setReducedMotion(reducedMotion === 'always' ? 'system' : 'always')
-            }
-          >
-            <SlidersHorizontal className="size-4" aria-hidden="true" />
-            <span>
-              {reducedMotion === 'always' ? 'Đang giảm chuyển động' : 'Chuyển động chuẩn'}
-            </span>
-          </Button>
-        </div>
-      </section>
-
-      {/* 1. Color Tokens & 5 Accent Presets */}
+      {/* 1. Color Tokens & 6 Accent Presets */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">
-          1. Bề mặt, Mực &amp; 5 Màu Điểm Nhấn
+        <h2 className="font-display text-xl font-normal text-ink">
+          1. Bề mặt Editorial, Mực &amp; 6 Màu Điểm Nhấn
         </h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
@@ -195,7 +183,7 @@ export function StyleguidePage() {
                   <div key={s.name} className="space-y-1.5">
                     <div className={cn('h-14 rounded-lg border border-border', s.cls)} />
                     <div className="text-xs font-medium text-ink">{s.label}</div>
-                    <div className="text-[11px] font-mono text-ink-muted">{s.name}</div>
+                    <div className="text-xs font-mono text-ink-muted">{s.name}</div>
                   </div>
                 ))}
               </div>
@@ -216,7 +204,7 @@ export function StyleguidePage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>5 Accent Presets (Mặc định: Cobalt)</CardTitle>
+              <CardTitle>6 Accent Presets (Mặc định: San hô)</CardTitle>
               <CardDescription>
                 Bấm chọn để xem toàn bộ giao diện đổi điểm nhấn tức thì
               </CardDescription>
@@ -279,7 +267,7 @@ export function StyleguidePage() {
 
       {/* 2. 6 Calendar Event Colors (nguồn duy nhất từ shared/palette) */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">
+        <h2 className="font-display text-xl font-normal text-ink">
           2. 6 Màu Sự Kiện Lịch (WCAG AA)
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -309,7 +297,7 @@ export function StyleguidePage() {
 
       {/* 3. Typography */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">
+        <h2 className="font-display text-xl font-normal text-ink">
           3. Kiểu chữ Tiếng Việt Tự Host
         </h2>
         <Card>
@@ -318,10 +306,10 @@ export function StyleguidePage() {
               <div className="text-xs font-mono text-ink-muted">
                 Fraunces Variable · Display &amp; Số lớn
               </div>
-              <p className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
+              <p className="font-display text-3xl sm:text-4xl font-normal tracking-tight text-ink">
                 Thứ Tư, 09 tháng 12 · Đà Nẵng 26°C
               </p>
-              <p className="font-display text-2xl font-semibold tabular-nums text-accent">
+              <p className="font-display text-2xl font-normal tabular-nums text-accent">
                 14 ngày liên tiếp · 8,5 / 9 giờ IT
               </p>
             </div>
@@ -359,7 +347,7 @@ export function StyleguidePage() {
       {/* 4. Paper & Ink 2.0 Specimen (Primitives mới + Climate Ambient Surfaces) */}
       <section className="space-y-4">
         <div className="space-y-1">
-          <h2 className="font-display text-xl font-semibold text-ink">
+          <h2 className="font-display text-xl font-normal text-ink">
             4. Paper &amp; Ink 2.0 Specimen
           </h2>
           <p className="text-xs sm:text-sm text-ink-secondary">
@@ -522,8 +510,8 @@ export function StyleguidePage() {
                       <span className="text-xs font-semibold text-ink">{c.title}</span>
                       <Icon className="size-4 text-ink-secondary shrink-0" aria-hidden="true" />
                     </div>
-                    <p className="text-[11px] text-ink-secondary leading-snug">{c.note}</p>
-                    <p className="font-mono text-[10px] text-ink-secondary">{c.token}</p>
+                    <p className="text-xs text-ink-secondary leading-snug">{c.note}</p>
+                    <p className="font-mono text-xs text-ink-secondary">{c.token}</p>
                   </div>
                 );
               })}
@@ -534,7 +522,7 @@ export function StyleguidePage() {
 
       {/* 5. Interactive Base UI Primitives */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-semibold text-ink">
+        <h2 className="font-display text-xl font-normal text-ink">
           5. Thành phần Base UI (shadcn)
         </h2>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -712,7 +700,7 @@ export function StyleguidePage() {
       {/* 6. Motion Comparator & Required States (Loading / Empty / Error) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h2 className="font-display text-xl font-semibold text-ink">
+          <h2 className="font-display text-xl font-normal text-ink">
             6. So sánh Chuyển động &amp; Các trạng thái
           </h2>
           <Button
@@ -747,7 +735,7 @@ export function StyleguidePage() {
                     {track.ms}ms{' '}
                     <span className="font-normal text-ink-muted">({track.token})</span>
                   </span>
-                  <p className="text-[11px] text-ink-muted">{track.role}</p>
+                  <p className="text-xs text-ink-muted">{track.role}</p>
                 </div>
                 <div className="relative h-8 flex-1 overflow-hidden rounded-lg border border-border bg-surface-2 px-2 flex items-center">
                   <div

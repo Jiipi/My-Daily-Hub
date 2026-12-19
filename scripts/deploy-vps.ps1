@@ -1,8 +1,8 @@
 ﻿param(
-  [string]$VpsHost = "149.118.51.118",
+  [string]$VpsHost = "15.135.49.33",
   [string]$VpsUser = "ubuntu",
   [string]$Domain = "hub.tranngochung.id.vn",
-  [string]$KeyPath = $(if ($env:VPS_SSH_KEY) { $env:VPS_SSH_KEY } else { "F:\Khóa pem\ssh-key-2026-10-14.key" }),
+  [string]$KeyPath = $(if ($env:VPS_SSH_KEY) { $env:VPS_SSH_KEY } else { "C:\Users\JiiPii\.ssh\aws-my-vps.pem" }),
   [switch]$SkipTests
 )
 
@@ -84,9 +84,17 @@ echo ""
   $RemoteScript | ssh -i $KeyPath -o BatchMode=yes $RemoteTarget "bash -s -- '$Stamp' '$RemoteArchive'"
   if ($LASTEXITCODE -ne 0) { throw "Triển khai trên VPS thất bại" }
 
-  Write-Host "==> 5/5 Kiểm tra HTTPS công khai tại https://$Domain/api/health..." -ForegroundColor Cyan
-  $Health = Invoke-RestMethod -Uri "https://$Domain/api/health" -TimeoutSec 15
-  Write-Host "Triển khai thành công! Phản hồi health: $($Health | ConvertTo-Json -Compress)" -ForegroundColor Green
+  Write-Host "==> 5/5 Kiểm tra HTTPS + TLS trực tiếp trên $VpsHost (SNI $Domain)..." -ForegroundColor Cyan
+  $SniHealth = & ssh -i $KeyPath -o BatchMode=yes $RemoteTarget "curl -fsS --resolve '${Domain}:443:127.0.0.1' 'https://${Domain}/api/health'"
+  if ($LASTEXITCODE -ne 0) { throw "Kiểm tra HTTPS trực tiếp qua Nginx trên VPS thất bại" }
+  Write-Host "HTTPS nội bộ trên VPS OK: $SniHealth" -ForegroundColor Green
+
+  try {
+    $Health = Invoke-RestMethod -Uri "https://$Domain/api/health" -TimeoutSec 10
+    Write-Host "HTTPS công khai tại https://$Domain/api/health OK: $($Health | ConvertTo-Json -Compress)" -ForegroundColor Green
+  } catch {
+    Write-Host "Lưu ý: Kiểm tra HTTPS công khai tới https://$Domain/api/health chưa thông (có thể do DNS chưa trỏ sang $VpsHost hoặc AWS Security Group chưa mở cổng 443)." -ForegroundColor Yellow
+  }
 }
 finally {
   if ($ArchivePath -and (Test-Path $ArchivePath)) {

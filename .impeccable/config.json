@@ -1,0 +1,12 @@
+{
+  "detector": {
+    "ignoreFiles": [
+      "classic.html",
+      "public/tracker/**",
+      "dist/**",
+      "android/**",
+      ".scratch/**",
+      "test-results/**"
+    ]
+  }
+}

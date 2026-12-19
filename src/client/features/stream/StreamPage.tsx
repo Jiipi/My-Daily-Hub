@@ -43,6 +43,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { PageHeader } from '@/components/ui/page-header';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
@@ -426,81 +427,68 @@ export function StreamPage() {
     draft.activePlatform !== 'youtube';
 
   return (
-    <div className="space-y-6">
-      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-            Stream Tiệm Net
-          </h1>
-          <p className="text-xs sm:text-sm text-ink-secondary">
-            Dựng nhanh OBS Portable, kiểm tra phần cứng &amp; mạng, dọn sạch dấu vết trước khi trả máy.
-          </p>
-        </div>
-        {isDirty && (
-          <Badge className="border border-status-warning/30 bg-status-warning-soft text-status-warning-fg">
-            Cấu hình chưa lưu
-          </Badge>
-        )}
-      </header>
-
-      {isError && (
-        <ErrorState
-          compact
-          title="Không tải được dữ liệu Stream"
-          description={
-            error instanceof Error ? error.message : 'Kết nối tạm gián đoạn. Hãy thử tải lại.'
+    <div className="space-y-4">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as StreamTab)} className="space-y-4">
+        <PageHeader
+          title="Stream Tiệm Net"
+          description="Dựng nhanh OBS Portable, kiểm tra phần cứng & mạng, dọn sạch dấu vết trước khi trả máy."
+          actions={
+            isDirty ? (
+              <Badge className="border border-status-warning/30 bg-status-warning-soft text-status-warning-fg">
+                Cấu hình chưa lưu
+              </Badge>
+            ) : undefined
           }
-          onRetry={() => void refetch()}
-        />
-      )}
-
-      {isLoading && !isReady ? (
-        <div className="space-y-5" aria-busy="true" aria-label="Đang tải cấu hình Stream">
-          <Skeleton className="h-11 w-full sm:w-80 rounded-lg" />
-          <div className="rounded-xl border border-border bg-surface p-5 space-y-4">
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Skeleton className="h-14 rounded-lg" />
-              <Skeleton className="h-14 rounded-lg" />
-              <Skeleton className="h-14 rounded-lg" />
-            </div>
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-24 rounded-[var(--radius-lg)]" />
-              ))}
-            </div>
-            <Skeleton className="h-11 w-56 rounded-md" />
-          </div>
-          <div className="grid gap-4 lg:grid-cols-12">
-            <Skeleton className="h-48 lg:col-span-7 rounded-xl" />
-            <Skeleton className="h-48 lg:col-span-5 rounded-xl" />
-          </div>
-        </div>
-      ) : (
-        <Tabs value={tab} onValueChange={(v) => setTab(v as StreamTab)} className="space-y-5">
-          <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-nowrap overflow-x-auto justify-start gap-1 p-1 bg-surface-2">
-            <TabsTrigger
-              value="quick"
-              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
-            >
+        >
+          <TabsList className="w-full sm:w-fit">
+            <TabsTrigger value="quick" className="flex-none shrink-0 whitespace-nowrap px-3 text-xs">
               <Radio className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Dựng nhanh</span>
             </TabsTrigger>
-            <TabsTrigger
-              value="customize"
-              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
-            >
+            <TabsTrigger value="customize" className="flex-none shrink-0 whitespace-nowrap px-3 text-xs">
               <Sliders className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Tuỳ chỉnh OBS</span>
             </TabsTrigger>
-            <TabsTrigger
-              value="backups"
-              className="flex-none shrink-0 whitespace-nowrap h-auto min-h-11 sm:min-h-9 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm"
-            >
+            <TabsTrigger value="backups" className="flex-none shrink-0 whitespace-nowrap px-3 text-xs">
               <FolderArchive className="size-3.5 shrink-0" aria-hidden="true" />
               <span>Kho Backup ({backups.length})</span>
             </TabsTrigger>
           </TabsList>
+        </PageHeader>
 
+        {isError && (
+          <ErrorState
+            compact
+            title="Không tải được dữ liệu Stream"
+            description={
+              error instanceof Error ? error.message : 'Kết nối tạm gián đoạn. Hãy thử tải lại.'
+            }
+            onRetry={() => void refetch()}
+          />
+        )}
+
+        {isLoading && !isReady ? (
+          <div className="space-y-5" aria-busy="true" aria-label="Đang tải cấu hình Stream">
+            <div className="rounded-lg border border-border bg-surface p-5 space-y-4">
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Skeleton className="h-14 rounded-md" />
+                <Skeleton className="h-14 rounded-md" />
+                <Skeleton className="h-14 rounded-md" />
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-24 rounded-lg" />
+                ))}
+              </div>
+              <Skeleton className="h-10 w-56 rounded-md" />
+            </div>
+            <div className="grid gap-4 lg:grid-cols-12">
+              <Skeleton className="h-48 lg:col-span-7 rounded-lg" />
+              <Skeleton className="h-48 lg:col-span-5 rounded-lg" />
+            </div>
+          </div>
+        ) : (
+          <>
           {/* TAB 1: DỰNG NHANH */}
           <TabsContent value="quick" className="space-y-5">
             <Card className="min-w-0">
@@ -599,7 +587,7 @@ export function StreamPage() {
                         )}
                       >
                         <span className="text-sm font-semibold">{meta.shortLabel}</span>
-                        <span className="text-[11px] opacity-80">{meta.orientation}</span>
+                        <span className="text-xs opacity-80">{meta.orientation}</span>
                       </button>
                     );
                   })}
@@ -687,7 +675,7 @@ export function StreamPage() {
                   {/* Bitrate Tile with compact -/+ stepper */}
                   <div className="min-w-0 rounded-[var(--radius-lg)] border border-border bg-surface p-3 sm:p-3.5 shadow-[var(--shadow-card),var(--card-inset-highlight)]">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted truncate">
+                      <span className="text-xs font-medium uppercase tracking-wider text-ink-muted truncate">
                         Bitrate
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
@@ -711,11 +699,11 @@ export function StreamPage() {
                         </button>
                       </div>
                     </div>
-                    <div className="mt-1.5 font-display text-xl sm:text-2xl font-semibold tabular-nums leading-tight text-ink truncate">
+                    <div className="mt-1.5 font-display text-xl sm:text-2xl font-normal tabular-nums leading-tight text-ink truncate">
                       {draft.videoBitrateKbps.toLocaleString('vi-VN')}{' '}
                       <span className="font-mono text-xs font-normal text-ink-muted">kbps</span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-ink-secondary truncate">
+                    <p className="mt-0.5 text-xs text-ink-secondary truncate">
                       Audio {draft.audioBitrateKbps} · Đề xuất {recommendedBitrate.toLocaleString('vi-VN')}
                     </p>
                   </div>
@@ -732,13 +720,13 @@ export function StreamPage() {
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted truncate">
+                      <span className="text-xs font-medium uppercase tracking-wider text-ink-muted truncate">
                         {probedUploadMbps !== null ? 'Upload đo được' : 'Upload cần'}
                       </span>
                       {probedUploadMbps !== null ? (
                         <span
                           className={cn(
-                            'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-normal',
+                            'shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-normal',
                             uploadMeetsTarget
                               ? 'bg-status-success-soft text-status-success-fg'
                               : 'bg-status-warning-soft text-status-warning-fg'
@@ -757,7 +745,7 @@ export function StreamPage() {
                     </div>
                     <div
                       className={cn(
-                        'mt-1.5 font-display text-xl sm:text-2xl font-semibold tabular-nums leading-tight truncate',
+                        'mt-1.5 font-display text-xl sm:text-2xl font-normal tabular-nums leading-tight truncate',
                         uploadMeetsTarget === true
                           ? 'text-status-success-fg'
                           : uploadMeetsTarget === false
@@ -769,7 +757,7 @@ export function StreamPage() {
                         ? `${probedUploadMbps.toFixed(1)} Mbps`
                         : `≥ ${minUploadNeeded} Mbps`}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-ink-secondary truncate">
+                    <p className="mt-0.5 text-xs text-ink-secondary truncate">
                       {probedUploadMbps !== null
                         ? `Yêu cầu tối thiểu ≥ ${minUploadNeeded} Mbps`
                         : 'Bấm "Kiểm tra máy" để đo mạng'}
@@ -1107,7 +1095,12 @@ export function StreamPage() {
                             setDraft((prev) => ({
                               ...prev,
                               activePlatform: p,
-                              videoBitrateKbps: rec
+                              videoBitrateKbps: rec,
+                              encoder:
+                                p !== 'youtube' &&
+                                (prev.encoder === 'nvenc_hevc' || prev.encoder === 'nvenc_av1')
+                                  ? 'nvenc'
+                                  : prev.encoder
                             }));
                           }}
                         >
@@ -1216,7 +1209,7 @@ export function StreamPage() {
                           }}
                           aria-describedby="st-vbitrate-hint"
                         />
-                        <p id="st-vbitrate-hint" className="text-[11px] text-ink-muted">
+                        <p id="st-vbitrate-hint" className="text-xs text-ink-muted">
                           Từ 1.500 đến 35.000 kbps.
                         </p>
                         <div
@@ -1234,7 +1227,7 @@ export function StreamPage() {
                                 setDraft((prev) => ({ ...prev, videoBitrateKbps: preset }));
                               }}
                               className={cn(
-                                'min-h-8 sm:min-h-7 cursor-pointer rounded border px-2 font-mono text-[11px] tabular-nums transition-colors',
+                                'min-h-8 sm:min-h-7 cursor-pointer rounded border px-2 font-mono text-xs tabular-nums transition-colors',
                                 draft.videoBitrateKbps === preset
                                   ? 'border-accent bg-accent-soft text-accent-soft-fg'
                                   : 'border-border bg-surface-2/60 text-ink-secondary hover:text-ink'
@@ -1711,28 +1704,28 @@ export function StreamPage() {
                   >
                     <ol className="mt-3 grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2 text-left text-xs">
                       <li className="rounded-lg border border-border bg-surface p-3 space-y-0.5">
-                        <span className="font-mono text-[10px] font-semibold text-accent">
+                        <span className="font-mono text-xs font-semibold text-accent">
                           BƯỚC 1
                         </span>
                         <p className="font-medium text-ink">Xuất cấu hình OBS hiện tại</p>
-                        <p className="text-[11px] text-ink-muted">
+                        <p className="text-xs text-ink-muted">
                           Chạy <code>SAO-LUU-OBS-HIEN-TAI.bat</code> trên máy đã chỉnh sẵn OBS để gom
                           ra file .zip (không gồm Stream Key).
                         </p>
                       </li>
                       <li className="rounded-lg border border-border bg-surface p-3 space-y-0.5">
-                        <span className="font-mono text-[10px] font-semibold text-accent">
+                        <span className="font-mono text-xs font-semibold text-accent">
                           BƯỚC 2
                         </span>
                         <p className="font-medium text-ink">Tải lên Kho Backup</p>
-                        <p className="text-[11px] text-ink-muted">
+                        <p className="text-xs text-ink-muted">
                           Đặt làm mặc định để tải nhanh bộ cài OBS ở tab Dựng nhanh mỗi khi ra quán.
                         </p>
                       </li>
                     </ol>
                   </EmptyState>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="divide-y divide-border">
                     {backups.map((bk) => {
                       const createdLabel = formatDdMmVn(
                         getVnDateParts(new Date(bk.createdAt)).dateVn
@@ -1741,21 +1734,19 @@ export function StreamPage() {
                         <li
                           key={bk.id}
                           className={cn(
-                            'rounded-xl border p-3.5 space-y-2.5',
-                            bk.isDefault
-                              ? 'border-accent/50 bg-accent-soft/30'
-                              : 'border-border bg-surface'
+                            'py-3.5 first:pt-0 last:pb-0 space-y-2.5',
+                            bk.isDefault && 'border-l-2 border-l-accent pl-3'
                           )}
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <h3 className="text-sm font-semibold text-ink">{bk.name}</h3>
                               {bk.isDefault && (
-                                <Badge className="bg-accent text-accent-fg text-[11px]">
+                                <Badge className="bg-accent text-accent-fg text-xs">
                                   Mặc định
                                 </Badge>
                               )}
-                              <Badge variant="outline" className="text-[11px]">
+                              <Badge variant="outline" className="text-xs">
                                 {BACKUP_PLATFORM_LABELS[bk.platform]}
                               </Badge>
                             </div>
@@ -1873,8 +1864,9 @@ export function StreamPage() {
               </CardContent>
             </Card>
           </TabsContent>
-        </Tabs>
-      )}
+          </>
+        )}
+      </Tabs>
 
       {/* Upload Backup Dialog */}
       <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>

@@ -183,9 +183,11 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
     const chosenDate = isDayKey(depDate) ? depDate : todayVn;
     const prevDoc: TrackerDayDoc = state.days[chosenDate] ? { ...state.days[chosenDate] } : {};
     const prevMoney = Number(prevDoc.money) || 0;
+    const prevFundCredit = Number(prevDoc.fundCredit) || 0;
     const nextDoc: TrackerDayDoc = {
       ...prevDoc,
-      money: Math.min(10_000_000_000, prevMoney + amount)
+      money: Math.min(10_000_000_000, prevMoney + amount),
+      fundCredit: Math.min(10_000_000_000, prevFundCredit + amount)
     };
 
     putTrackerDoc.mutate(
@@ -201,7 +203,10 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                 label: 'Hoàn tác',
                 onClick: () =>
                   putTrackerDoc.mutate(
-                    { id: `d-${chosenDate}`, data: { ...prevDoc, money: prevMoney } },
+                    {
+                      id: `d-${chosenDate}`,
+                      data: { ...prevDoc, money: prevMoney, fundCredit: prevFundCredit }
+                    },
                     { onSuccess: () => toast.success('Đã hoàn tác khoản góp quỹ') }
                   )
               }
@@ -365,7 +370,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
           <CardTitle>
             <h2
               id="goals-funds-heading"
-              className="flex items-center gap-2 font-display text-xl font-semibold text-ink"
+              className="flex items-center gap-2 font-display text-xl font-normal text-ink"
             >
               <PiggyBank className="size-5 text-accent shrink-0" aria-hidden="true" />
               <span>3 Quỹ tiết kiệm</span>
@@ -376,15 +381,15 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="rounded-[var(--radius-md)] border border-border bg-bg px-3.5 py-2">
-            <div className="text-[11px] font-mono text-ink-muted">Còn trong quỹ</div>
+            <div className="text-xs font-mono text-ink-muted">Còn trong quỹ</div>
             <NumberFlow
               value={Math.round(total)}
               locales="vi-VN"
               suffix=" đ"
-              className="font-display text-2xl font-semibold tabular-nums text-ink"
+              className="font-display text-2xl font-normal tabular-nums text-ink"
             />
             {withdrawn > 0 && (
-              <div className="text-[11px] font-mono tabular-nums text-ink-muted">
+              <div className="text-xs font-mono tabular-nums text-ink-muted">
                 Đã rút {formatMoneyShort(withdrawn)}
               </div>
             )}
@@ -604,7 +609,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                           : 'Chưa đặt mục tiêu'}
                     </span>
                     {estWeeks !== null && (
-                      <span className="font-mono text-[11px] tabular-nums text-ink-muted block">
+                      <span className="font-mono text-xs tabular-nums text-ink-muted block">
                         ~{estWeeks} tuần nữa đạt (TB {formatMoneyShort(recentWeeklySavingsVnd)}/tuần)
                       </span>
                     )}
@@ -668,7 +673,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
                         {isDayKey(item.date) ? formatVnShortDate(item.date) : item.date}
                       </span>
                       {item.fundId && (
-                        <Badge variant="outline" className="text-[10px] h-5 px-1.5">
+                        <Badge variant="outline" className="text-xs h-5 px-1.5">
                           {FUND_LABELS[item.fundId]}
                         </Badge>
                       )}
@@ -703,7 +708,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
       <Dialog open={depositOpen} onOpenChange={setDepositOpen}>
         <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
           <DialogHeader>
-            <DialogTitle className="font-display text-lg font-semibold text-ink">
+            <DialogTitle className="font-display text-lg font-normal text-ink">
               Góp thêm vào quỹ tiết kiệm
             </DialogTitle>
           </DialogHeader>
@@ -803,7 +808,7 @@ export function FundsSection({ state, isReady = true }: FundsSectionProps) {
       <Dialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
         <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
           <DialogHeader>
-            <DialogTitle className="font-display text-lg font-semibold text-ink">
+            <DialogTitle className="font-display text-lg font-normal text-ink">
               Ghi khoản rút / đã chi
             </DialogTitle>
           </DialogHeader>

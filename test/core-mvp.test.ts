@@ -432,7 +432,10 @@ describe('My Daily Hub — Core MVP Security, Privacy Airlock & Da Nang Domain T
       env
     );
     const nextBriefing = (await refreshed.json()) as TodayBriefingResponse;
-    for (const outfit of nextBriefing.outfitPicks) {
+    expect(nextBriefing.outfitPicks[0]?.isWornToday).toBe(true);
+    const freshAlternatives = nextBriefing.outfitPicks.filter((o) => !o.isWornToday);
+    expect(freshAlternatives.length).toBeGreaterThan(0);
+    for (const outfit of freshAlternatives) {
       for (const item of outfit.items) {
         expect(washableFirstIds).not.toContain(item.id);
       }

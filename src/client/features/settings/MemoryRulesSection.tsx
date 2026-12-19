@@ -251,7 +251,7 @@ export function MemoryRulesSection() {
               className={cn(CHIP, domainFilter === 'all' ? CHIP_ON : CHIP_OFF)}
             >
               <span>Tất cả</span>
-              <span className="font-mono text-[10px] opacity-80">({rules.length})</span>
+              <span className="font-mono text-xs opacity-80">({rules.length})</span>
             </button>
             {DOMAIN_ORDER.map((dom) => {
               const active = domainFilter === dom;
@@ -264,7 +264,7 @@ export function MemoryRulesSection() {
                   className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
                 >
                   <span>{DOMAIN_LABELS[dom]}</span>
-                  <span className="font-mono text-[10px] opacity-80">({domainCounts[dom]})</span>
+                  <span className="font-mono text-xs opacity-80">({domainCounts[dom]})</span>
                 </button>
               );
             })}
@@ -359,7 +359,7 @@ export function MemoryRulesSection() {
                   ) : (
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
-                        <Badge variant="outline" className="text-[10px] shrink-0 mt-0.5 sm:mt-0">
+                        <Badge variant="outline" className="text-xs shrink-0 mt-0.5 sm:mt-0">
                           {DOMAIN_LABELS[rule.domain]}
                         </Badge>
                         <p

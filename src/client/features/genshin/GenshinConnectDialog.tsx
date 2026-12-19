@@ -195,7 +195,7 @@ export function GenshinConnectDialog({
             {mode === 'raw' ? (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="genshin-cookie-raw" className="text-[11px] text-ink-muted">
+                  <Label htmlFor="genshin-cookie-raw" className="text-xs text-ink-muted">
                     Chuỗi Cookie HoYoLAB
                   </Label>
                   <Button
@@ -288,19 +288,19 @@ export function GenshinConnectDialog({
                   </li>
                   <li>
                     Nhấn{' '}
-                    <kbd className="rounded border border-border bg-surface px-1 font-mono text-[11px]">
+                    <kbd className="rounded border border-border bg-surface px-1 font-mono text-xs">
                       F12
                     </kbd>{' '}
-                    → Application → Cookies → <code className="font-mono text-[11px]">hoyolab.com</code>.
+                    → Application → Cookies → <code className="font-mono text-xs">hoyolab.com</code>.
                   </li>
                   <li>
-                    Chép <code className="font-mono text-[11px]">ltuid_v2</code>,{' '}
-                    <code className="font-mono text-[11px]">ltoken_v2</code> (và{' '}
-                    <code className="font-mono text-[11px]">ltmid_v2</code> nếu có) rồi dán ở trên.
+                    Chép <code className="font-mono text-xs">ltuid_v2</code>,{' '}
+                    <code className="font-mono text-xs">ltoken_v2</code> (và{' '}
+                    <code className="font-mono text-xs">ltmid_v2</code> nếu có) rồi dán ở trên.
                   </li>
                   <li>Bật Ghi chú thời gian thực trong Chiến tích để đọc Nhựa.</li>
                 </ol>
-                <p className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
+                <p className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-muted">
                   Mẹo trên điện thoại: trình duyệt di động không có F12 — hãy lấy cookie 1 lần trên
                   máy tính rồi lưu vào Nhịp để xem Nhựa mọi lúc trên điện thoại.
                 </p>

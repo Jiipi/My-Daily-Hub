@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
   ExternalLink,
   Gamepad2,
@@ -28,7 +29,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/state-blocks';
 import { cn } from '@/lib/cn';
 import { formatDdMmVn, getVnDateParts } from '../../../shared/date-vn';
-import type { GameWatchItem } from '../../../shared/types';
+import { useQueryClient } from '@tanstack/react-query';
+import type { CoolingVaultSummary, GameWatchItem } from '../../../shared/types';
 import { sanitizeHttpUrl } from '../../../shared/url-safety';
 import {
   formatVnd,
@@ -80,6 +82,7 @@ export function GameRadarSection({
   const checkDealsMutation = useCheckGameDeals();
   const deleteMutation = useDeleteGameWatch();
   const createCoolingMutation = useCreateCoolingItem();
+  const queryClient = useQueryClient();
 
   const [internalOpen, setInternalOpen] = useState(false);
   const formOpen = controlledOpen ?? internalOpen;
@@ -206,6 +209,19 @@ export function GameRadarSection({
   };
 
   const handlePushToCooling = (g: GameWatchItem) => {
+    const cached = queryClient.getQueryData<{ cooling: CoolingVaultSummary }>(['protection', 'overview']);
+    const normTitle = g.title.trim().toLowerCase();
+    const alreadyWaiting = cached?.cooling?.items?.some(
+      (it) =>
+        (it.status === 'cooling' || it.status === 'ready_to_decide') &&
+        (it.title.trim().toLowerCase() === normTitle ||
+          (Boolean(g.storeUrl) && it.sourceUrl === g.storeUrl))
+    );
+    if (alreadyWaiting) {
+      toast.info(`"${g.title}" đã nằm sẵn trong mục Chờ mua.`);
+      onJumpToCooling?.();
+      return;
+    }
     const price = g.currentPriceVnd ?? g.regularPriceVnd ?? g.historicalLowVnd;
     if (!price || price < 1000) {
       toast.info('Chưa có giá VND — hãy bấm Quét giá trước.');
@@ -254,7 +270,7 @@ export function GameRadarSection({
           <div className="flex items-center gap-2 min-w-0">
             <Gamepad2 className="size-4 text-accent shrink-0" aria-hidden="true" />
             <CardTitle>
-              <h2 id="game-radar-heading" className="font-display text-xl font-semibold text-ink">
+              <h2 id="game-radar-heading" className="font-display text-xl font-normal text-ink">
                 Giá game Steam
               </h2>
             </CardTitle>
@@ -408,12 +424,12 @@ export function GameRadarSection({
                   <article
                     key={g.id}
                     className={cn(
-                      'rounded-[var(--radius-lg)] border overflow-hidden flex flex-col min-w-0',
+                      'rounded-xl border overflow-hidden flex flex-col min-w-0',
                       g.isHistoricalLow
                         ? 'border-accent/50 bg-accent-soft/25'
                         : g.meetsTargetAlert
                           ? 'border-status-success/45 bg-status-success-soft/25'
-                          : 'border-border bg-bg'
+                          : 'border-border bg-surface-2/45'
                     )}
                   >
                     {/* Steam Header Artwork Banner */}
@@ -435,10 +451,10 @@ export function GameRadarSection({
                           className="size-full flex flex-col items-center justify-center gap-1.5 px-4 text-center bg-surface-2 text-ink-muted"
                         >
                           <Gamepad2 className="size-6 text-ink-secondary" />
-                          <span className="font-display text-sm font-semibold text-ink-secondary line-clamp-1">
+                          <span className="font-display text-sm font-normal text-ink-secondary line-clamp-1">
                             {g.title}
                           </span>
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          <span className="font-mono text-xs uppercase tracking-wider text-ink-muted">
                             {cleanAppId ? `Steam · ${cleanAppId}` : 'Steam Watchlist'}
                           </span>
                         </div>
@@ -447,17 +463,17 @@ export function GameRadarSection({
                       {/* Status Badges over banner */}
                       <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1">
                         {g.isHistoricalLow && (
-                          <Badge className="bg-accent text-accent-fg text-[10px] font-semibold shadow-xs">
+                          <Badge className="bg-accent text-accent-fg text-xs font-semibold shadow-xs">
                             Đáy lịch sử
                           </Badge>
                         )}
                         {g.meetsTargetAlert && (
-                          <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/35 text-[10px] font-mono tabular-nums">
+                          <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/35 text-xs font-mono tabular-nums">
                             Đạt -{g.targetDiscountPct}%
                           </Badge>
                         )}
                         {!highlightDeal && (
-                          <Badge className="bg-surface/90 text-ink border border-border text-[10px] font-mono tabular-nums">
+                          <Badge className="bg-surface/90 text-ink border border-border text-xs font-mono tabular-nums">
                             Mục tiêu -{g.targetDiscountPct}%
                           </Badge>
                         )}
@@ -476,21 +492,21 @@ export function GameRadarSection({
                           <h3 className="text-sm font-semibold text-ink break-words leading-snug">
                             {g.title}
                           </h3>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-ink-muted shrink-0">
+                          <span className="inline-flex items-center gap-1 text-xs font-mono tabular-nums text-ink-muted shrink-0">
                             <Clock className="size-3" aria-hidden="true" />
                             <span>{formatCheckedAtVn(g.lastCheckedAt)}</span>
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-xs">
+                        <div className="grid grid-cols-2 gap-2 rounded-md surface-editorial px-3 py-2 text-xs">
                           <div className="min-w-0">
-                            <span className="block text-[11px] text-ink-muted">Hiện tại</span>
+                            <span className="block text-xs text-ink-muted">Hiện tại</span>
                             <div className="flex flex-wrap items-baseline gap-1.5 font-mono tabular-nums">
                               <strong className="text-ink">{formatVnd(g.currentPriceVnd)}</strong>
                               {g.regularPriceVnd !== null &&
                                 g.currentPriceVnd !== null &&
                                 g.regularPriceVnd > g.currentPriceVnd && (
-                                  <span className="text-[11px] text-ink-muted line-through">
+                                  <span className="text-xs text-ink-muted line-through">
                                     {formatVnd(g.regularPriceVnd)}
                                   </span>
                                 )}
@@ -498,7 +514,7 @@ export function GameRadarSection({
                           </div>
 
                           <div className="min-w-0">
-                            <span className="block text-[11px] text-ink-muted">Đáy lịch sử</span>
+                            <span className="block text-xs text-ink-muted">Đáy lịch sử</span>
                             <span className="font-mono font-medium tabular-nums text-ink-secondary">
                               {formatVnd(g.historicalLowVnd)}
                             </span>
@@ -544,6 +560,23 @@ export function GameRadarSection({
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0 ml-auto">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Đánh dấu đã mua ${g.title}`}
+                            title="Đánh dấu đã mua"
+                            disabled={updateMutation.isPending}
+                            onClick={() =>
+                              updateMutation.mutate({
+                                id: g.id,
+                                payload: { status: 'purchased' }
+                              })
+                            }
+                            className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 text-ink-muted hover:text-status-success-fg hover:bg-status-success-soft"
+                          >
+                            <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"

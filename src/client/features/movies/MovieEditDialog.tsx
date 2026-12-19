@@ -323,7 +323,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                 ) : (
                   <div className="flex size-full flex-col items-center justify-center gap-1 p-2 text-center text-ink-muted">
                     <Clapperboard className="size-5" aria-hidden="true" />
-                    <span className="text-[11px]">Poster 2:3</span>
+                    <span className="text-xs">Poster 2:3</span>
                   </div>
                 )}
                 {posterBusy && (
@@ -337,6 +337,8 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                 ref={fileInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
+                tabIndex={-1}
+                aria-hidden="true"
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -352,7 +354,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                   variant="outline"
                   disabled={posterBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="min-h-9 flex-1 px-2 text-[11px]"
+                  className="min-h-9 flex-1 px-2 text-xs"
                 >
                   <ImagePlus className="size-3" aria-hidden="true" />
                   Ảnh
@@ -364,7 +366,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
                   disabled={posterBusy}
                   onClick={() => void pasteFromClipboard()}
                   title="Dán ảnh (Ctrl+V)"
-                  className="min-h-9 px-2 text-[11px]"
+                  className="min-h-9 px-2 text-xs"
                 >
                   <ClipboardPaste className="size-3" aria-hidden="true" />
                   Dán
@@ -567,7 +569,7 @@ export function MovieEditDialog({ target, onOpenChange, onSaved }: MovieEditDial
               <Label htmlFor="movie-note-input" className="text-xs font-medium">
                 Ghi chú (tuỳ chọn)
               </Label>
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span className="font-mono text-xs text-ink-muted">
                 {note.length}/{NOTE_MAX}
               </span>
             </div>

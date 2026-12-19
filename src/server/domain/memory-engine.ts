@@ -82,7 +82,7 @@ export async function loadMemoryOverview(
   nowDate = new Date()
 ): Promise<MemoryOverview> {
   const nowMs = nowDate.getTime();
-  const [ruleRows, fbCountRow, jobRow] = await Promise.all([
+  const [ruleRows, fbCountRow, retroCountRow, jobRow] = await Promise.all([
     db
       .prepare(
         `SELECT id, domain, rule_text, weight, pinned_by_user, active, last_confirmed_at, created_at, updated_at
@@ -92,6 +92,9 @@ export async function loadMemoryOverview(
       .all<LearnedRuleRow>(),
     db
       .prepare(`SELECT COUNT(*) AS cnt FROM ai_feedback_events WHERE distilled_at IS NULL`)
+      .first<{ cnt: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS cnt FROM content_retro_logs WHERE distilled_at IS NULL`)
       .first<{ cnt: number }>(),
     db
       .prepare(
@@ -108,7 +111,7 @@ export async function loadMemoryOverview(
     rules,
     activeCount,
     maxActiveRules: MAX_ACTIVE_LEARNED_RULES,
-    undistilledFeedbackCount: fbCountRow?.cnt ?? 0,
+    undistilledFeedbackCount: (fbCountRow?.cnt ?? 0) + (retroCountRow?.cnt ?? 0),
     decayCandidatesCount,
     lastDistilledAt: jobRow?.last_ok_at ?? null
   };
@@ -451,20 +454,26 @@ export async function runWeeklyRuleDistillation(
       addedRulesCount += 1;
     }
 
-    for (const fb of feedbackRows.results) {
-      atomicStmts.push(
-        db
-          .prepare(`UPDATE ai_feedback_events SET distilled_at = ? WHERE id = ?`)
-          .bind(nowIso, fb.id)
-      );
-    }
+    // Nếu cả 20 slot đều bị ghim và không sinh thêm được quy tắc nào thì giữ nguyên dữ liệu chưa chưng cất để không làm mất dữ liệu học
+    const allSlotsBlockedByPins =
+      addedRulesCount === 0 && activeCount >= MAX_ACTIVE_LEARNED_RULES && replaceablePool.length === 0;
 
-    for (const retro of retroRows.results) {
-      atomicStmts.push(
-        db
-          .prepare(`UPDATE content_retro_logs SET distilled_at = ? WHERE id = ?`)
-          .bind(nowIso, retro.id)
-      );
+    if (!allSlotsBlockedByPins) {
+      for (const fb of feedbackRows.results) {
+        atomicStmts.push(
+          db
+            .prepare(`UPDATE ai_feedback_events SET distilled_at = ? WHERE id = ?`)
+            .bind(nowIso, fb.id)
+        );
+      }
+
+      for (const retro of retroRows.results) {
+        atomicStmts.push(
+          db
+            .prepare(`UPDATE content_retro_logs SET distilled_at = ? WHERE id = ?`)
+            .bind(nowIso, retro.id)
+        );
+      }
     }
 
     if (atomicStmts.length > 0) {

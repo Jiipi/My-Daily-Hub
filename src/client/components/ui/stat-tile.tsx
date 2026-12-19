@@ -14,30 +14,25 @@ interface StatTileProps {
   className?: string;
 }
 
-const TONE_STYLES: Record<StatTileTone, { box: string; icon: string; val: string }> = {
+const TONE_STYLES: Record<StatTileTone, { icon: string; val: string }> = {
   default: {
-    box: 'border-border/90 bento-card hover:border-border-strong',
-    icon: 'bg-surface-2/90 text-ink-secondary ring-1 ring-border/70',
+    icon: 'text-ink-muted',
     val: 'text-ink'
   },
   accent: {
-    box: 'border-accent/35 bg-gradient-to-br from-accent-soft/75 via-surface/90 to-surface/85 backdrop-blur-md hover:border-accent/65',
-    icon: 'bg-accent/15 text-accent-soft-fg ring-1 ring-accent/25',
-    val: 'text-accent-soft-fg'
+    icon: 'text-accent',
+    val: 'text-ink'
   },
   success: {
-    box: 'border-status-success/35 bg-gradient-to-br from-status-success-soft/75 via-surface/90 to-surface/85 backdrop-blur-md hover:border-status-success/65',
-    icon: 'bg-status-success/15 text-status-success-fg ring-1 ring-status-success/25',
+    icon: 'text-status-success',
     val: 'text-status-success-fg'
   },
   warning: {
-    box: 'border-status-warning/40 bg-gradient-to-br from-status-warning-soft/75 via-surface/90 to-surface/85 backdrop-blur-md hover:border-status-warning/65',
-    icon: 'bg-status-warning/15 text-status-warning-fg ring-1 ring-status-warning/25',
+    icon: 'text-status-warning',
     val: 'text-status-warning-fg'
   },
   danger: {
-    box: 'border-status-danger/35 bg-gradient-to-br from-status-danger-soft/75 via-surface/90 to-surface/85 backdrop-blur-md hover:border-status-danger/65',
-    icon: 'bg-status-danger/15 text-status-danger-fg ring-1 ring-status-danger/25',
+    icon: 'text-status-danger',
     val: 'text-status-danger-fg'
   }
 };
@@ -56,38 +51,40 @@ export function StatTile({
   const Comp = onClick ? 'button' : 'div';
   return (
     <Comp
+      data-slot="stat-tile"
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={cn(
-        'min-w-0 rounded-[var(--radius-lg)] border p-3.5 sm:p-4 text-left transition-all duration-180 shadow-[var(--shadow-card),var(--card-inset-highlight)]',
-        s.box,
-        onClick && 'cursor-pointer hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover),var(--card-inset-highlight)] active:translate-y-0',
-        active && 'ring-2 ring-accent/60 border-accent',
+        'min-w-0 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-left transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-spring-out)]',
+        onClick &&
+          'cursor-pointer active:scale-[0.985] [@media(hover:hover)]:hover:border-border-strong [@media(hover:hover)]:hover:bg-surface-2/55',
+        active && 'ring-1 ring-accent border-accent bg-accent-soft/30',
         className
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted truncate">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-ink-muted truncate">
           {label}
         </span>
         {icon && (
           <span
             aria-hidden="true"
-            className={cn('size-7 rounded-xl flex items-center justify-center shrink-0', s.icon)}
+            className={cn('inline-flex items-center justify-center shrink-0 [&_svg]:size-3.5', s.icon)}
           >
             {icon}
           </span>
         )}
       </div>
       <div
+        data-slot="stat-value"
         className={cn(
-          'mt-2 font-display text-2xl sm:text-[1.65rem] font-semibold tabular-nums leading-tight truncate',
+          'mt-1 font-display text-[22px] font-normal tracking-[-0.02em] tabular-nums leading-snug truncate',
           s.val
         )}
       >
         {value}
       </div>
-      {hint && <p className="mt-1 text-[11px] text-ink-secondary truncate">{hint}</p>}
+      {hint && <p className="mt-0.5 text-xs text-ink-muted truncate">{hint}</p>}
     </Comp>
   );
 }

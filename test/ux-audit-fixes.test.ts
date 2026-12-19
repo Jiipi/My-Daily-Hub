@@ -1239,4 +1239,405 @@ describe('UX Audit 5-Wave Regression Suite', () => {
     expect(decodedPayloads).toContain('VBitrate=6800');
     expect(decodedPayloads).toContain('https://streamelements.com/overlay/unsaved-test');
   });
+
+  it('Full-System Audit Bridges: Movies↔Picker mediaTypes, Cooling fundCredit, Socials↔Calendar 2-way sync, SavedLinks duplicate/restored list attach, Content delete & CV notes SQLite sync', async () => {
+    // 1. Movies (saved_movies) ↔ Evening Picker (/api/entertainment/pick) with mediaTypes filter
+    await app.request(
+      'http://localhost/api/entertainment/backlog',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Balatro Game Only',
+          mediaType: 'game',
+          durationBucket: '2h_plus',
+          moodTag: 'engaging'
+        })
+      },
+      env
+    );
+
+    const movieRes = await app.request(
+      'http://localhost/api/movies',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Dune Part Two IMAX',
+          kind: 'movie',
+          region: 'au_my',
+          network: 'Rạp',
+          watchStatus: 'want'
+        })
+      },
+      env
+    );
+    expect(movieRes.status).toBe(201);
+
+    const pickRes = await app.request(
+      'http://localhost/api/entertainment/pick',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          durationBucket: '2h_plus',
+          moodTag: 'engaging',
+          mediaTypes: ['movie', 'anime']
+        })
+      },
+      env
+    );
+    expect(pickRes.status).toBe(200);
+    const pickBody = (await pickRes.json()) as {
+      item: { id: string; title: string; mediaType: string } | null;
+    };
+    expect(pickBody.item).toBeTruthy();
+    expect(pickBody.item?.mediaType).not.toBe('game');
+    expect(pickBody.item?.title).toBe('Dune Part Two IMAX');
+
+    // 2. Wealth credit-fund records fundCredit separately in tracker_docs
+    const coolRes = await app.request(
+      'http://localhost/api/cooling',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Chuột gaming thử fundCredit',
+          category: 'tech',
+          priceVnd: 320_000,
+          isPlannedNeed: false
+        })
+      },
+      env
+    );
+    const coolItem = (await coolRes.json()) as { id: string };
+    await app.request(
+      `http://localhost/api/cooling/${encodeURIComponent(coolItem.id)}/resolve`,
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ action: 'drop_save_money' })
+      },
+      env
+    );
+    const creditRes = await app.request(
+      `http://localhost/api/cooling/${encodeURIComponent(coolItem.id)}/credit-fund`,
+      { method: 'POST', headers: authHeaders() },
+      env
+    );
+    expect(creditRes.status).toBe(200);
+    const todayVn = getVnDateParts().dateVn;
+    const trackerRow = await env.DB.prepare(`SELECT data_json FROM tracker_docs WHERE id = ?`)
+      .bind(`d-${todayVn}`)
+      .first<{ data_json: string }>();
+    const parsedDayDoc = JSON.parse(trackerRow!.data_json) as { money?: number; fundCredit?: number };
+    expect(parsedDayDoc.fundCredit).toBeGreaterThanOrEqual(320_000);
+    expect(parsedDayDoc.money).toBeGreaterThanOrEqual(parsedDayDoc.fundCredit!);
+
+    // 3. Socials ↔ Calendar two-way event sync
+    const socCreateRes = await app.request(
+      'http://localhost/api/socials/posts',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          platform: 'youtube',
+          title: 'Review góc làm việc',
+          status: 'scheduled',
+          scheduledDateVn: '2026-12-20',
+          scheduledTime: '19:30'
+        })
+      },
+      env
+    );
+    expect(socCreateRes.status).toBe(201);
+    const socPostId = ((await socCreateRes.json()) as { post: { id: string } }).post.id;
+
+    const push1Res = await app.request(
+      `http://localhost/api/socials/posts/${encodeURIComponent(socPostId)}/push-calendar`,
+      { method: 'POST', headers: authHeaders() },
+      env
+    );
+    expect(push1Res.status).toBe(200);
+    const { calendarEventId: evId1 } = (await push1Res.json()) as { calendarEventId: string };
+
+    // Editing social post updates linked planner_events title & schedule
+    const socPatchRes = await app.request(
+      `http://localhost/api/socials/posts/${encodeURIComponent(socPostId)}`,
+      {
+        method: 'PATCH',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Review góc làm việc v2',
+          scheduledDateVn: '2026-12-21',
+          scheduledTime: '20:15'
+        })
+      },
+      env
+    );
+    expect(socPatchRes.status).toBe(200);
+    const evAfterPatch = await env.DB.prepare(
+      `SELECT title, start_at FROM planner_events WHERE id = ?`
+    )
+      .bind(evId1)
+      .first<{ title: string; start_at: string }>();
+    expect(evAfterPatch?.title).toContain('Review góc làm việc v2');
+    expect(evAfterPatch?.start_at).toBe('2026-12-21T20:15');
+
+    // Deleting calendar event from Calendar clears social_posts.calendar_event_id
+    const delCalEventRes = await app.request(
+      `http://localhost/api/events/${encodeURIComponent(evId1)}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(delCalEventRes.status).toBe(200);
+    const postAfterCalDel = await env.DB.prepare(
+      `SELECT calendar_event_id FROM social_posts WHERE id = ?`
+    )
+      .bind(socPostId)
+      .first<{ calendar_event_id: string | null }>();
+    expect(postAfterCalDel?.calendar_event_id).toBeNull();
+
+    // Re-pushing and deleting social post removes unshared planner_events row
+    const push2Res = await app.request(
+      `http://localhost/api/socials/posts/${encodeURIComponent(socPostId)}/push-calendar`,
+      { method: 'POST', headers: authHeaders() },
+      env
+    );
+    const { calendarEventId: evId2 } = (await push2Res.json()) as { calendarEventId: string };
+    const delPostRes = await app.request(
+      `http://localhost/api/socials/posts/${encodeURIComponent(socPostId)}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(delPostRes.status).toBe(200);
+    const evAfterPostDel = await env.DB.prepare(`SELECT id FROM planner_events WHERE id = ?`)
+      .bind(evId2)
+      .first<{ id: string }>();
+    expect(evAfterPostDel).toBeNull();
+
+    // 4. Saved Links attaches active listIds on duplicate AND soft-delete restore
+    const list1Res = await app.request(
+      'http://localhost/api/saved-link-lists',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ name: 'Ý tưởng TikTok' })
+      },
+      env
+    );
+    expect(list1Res.status).toBe(201);
+    const list1Id = ((await list1Res.json()) as { list: { id: string } }).list.id;
+
+    const list2Res = await app.request(
+      'http://localhost/api/saved-link-lists',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ name: 'Dựng clip' })
+      },
+      env
+    );
+    expect(list2Res.status).toBe(201);
+    const list2Id = ((await list2Res.json()) as { list: { id: string } }).list.id;
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('', { status: 404 }));
+    try {
+      const testUrl = 'https://www.tiktok.com/@creator/video/7440001112223334445';
+      const save1Res = await app.request(
+        'http://localhost/api/saved-links',
+        {
+          method: 'POST',
+          headers: authHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ url: testUrl, titleHint: 'Clip setup bàn làm việc' })
+        },
+        env
+      );
+      expect(save1Res.status).toBe(201);
+      const savedLinkId = ((await save1Res.json()) as { link: { id: string } }).link.id;
+
+      // Saving duplicate while inside list1 attaches list1
+      const dupSaveRes = await app.request(
+        'http://localhost/api/saved-links',
+        {
+          method: 'POST',
+          headers: authHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ url: testUrl, listIds: [list1Id] })
+        },
+        env
+      );
+      expect(dupSaveRes.status).toBe(200);
+      const dupBody = (await dupSaveRes.json()) as {
+        duplicate: boolean;
+        link: { listIds: string[] };
+      };
+      expect(dupBody.duplicate).toBe(true);
+      expect(dupBody.link.listIds).toContain(list1Id);
+
+      // Soft-delete then re-save inside list2 restores AND attaches list2
+      await app.request(
+        `http://localhost/api/saved-links/${encodeURIComponent(savedLinkId)}`,
+        { method: 'DELETE', headers: authHeaders() },
+        env
+      );
+      const restoreSaveRes = await app.request(
+        'http://localhost/api/saved-links',
+        {
+          method: 'POST',
+          headers: authHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ url: testUrl, listIds: [list2Id] })
+        },
+        env
+      );
+      expect(restoreSaveRes.status).toBe(200);
+      const restoreBody = (await restoreSaveRes.json()) as {
+        restored: boolean;
+        link: { listIds: string[] };
+      };
+      expect(restoreBody.restored).toBe(true);
+      expect(restoreBody.link.listIds).toEqual(expect.arrayContaining([list1Id, list2Id]));
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    // 5. Content ideas & signals DELETE + CV notes SQLite persistence
+    const bridgeRes = await app.request(
+      'http://localhost/api/content/bridge',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          sourceType: 'custom',
+          sourceSummary: 'Nhật ký chạy xe ngày mưa Đà Nẵng và cách giữ đồ khô ráo'
+        })
+      },
+      env
+    );
+    expect(bridgeRes.status).toBe(200);
+    const ideaId = ((await bridgeRes.json()) as { idea: { id: string } }).idea.id;
+
+    const delIdeaRes = await app.request(
+      `http://localhost/api/content/ideas/${encodeURIComponent(ideaId)}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(delIdeaRes.status).toBe(200);
+    const ideaStillExists = await env.DB.prepare(
+      `SELECT id FROM content_bridge_ideas WHERE id = ?`
+    )
+      .bind(ideaId)
+      .first<{ id: string }>();
+    expect(ideaStillExists).toBeNull();
+
+    const analyzeRes = await app.request(
+      'http://localhost/api/content/analyze-video',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          videoUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+          videoTitle: 'Video Test Xoá',
+          estimatedMinutes: 8
+        })
+      },
+      env
+    );
+    expect(analyzeRes.status).toBe(200);
+    const sigId = ((await analyzeRes.json()) as { signal: { id: string } }).signal.id;
+    const delSigRes = await app.request(
+      `http://localhost/api/content/signals/${encodeURIComponent(sigId)}`,
+      { method: 'DELETE', headers: authHeaders() },
+      env
+    );
+    expect(delSigRes.status).toBe(200);
+    const sigStillExists = await env.DB.prepare(
+      `SELECT id FROM youtube_pain_signals WHERE id = ?`
+    )
+      .bind(sigId)
+      .first<{ id: string }>();
+    expect(sigStillExists).toBeNull();
+
+    // CV note persists inside tracker_docs SQLite ('apps') and /api/tracker/export
+    const cvPutRes = await app.request(
+      'http://localhost/api/tracker/docs/apps',
+      {
+        method: 'PUT',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          list: [
+            {
+              id: 'cv-sqlite-1',
+              co: 'FPT Software Đà Nẵng',
+              role: 'Fresher Backend',
+              track: 'web',
+              status: 'sent',
+              date: '2026-12-16',
+              note: 'JD: https://careers.fpt-software.com/jobs/123 - HR hẹn thứ 6'
+            }
+          ]
+        })
+      },
+      env
+    );
+    expect(cvPutRes.status).toBe(200);
+    const trackerGetRes = await app.request(
+      'http://localhost/api/tracker/docs',
+      { headers: authHeaders() },
+      env
+    );
+    expect(trackerGetRes.status).toBe(200);
+    const trackerDocsBody = (await trackerGetRes.json()) as {
+      docs: { apps?: { list?: Array<{ id: string; note?: string }> } };
+    };
+    expect(trackerDocsBody.docs.apps?.list?.[0]?.note).toBe(
+      'JD: https://careers.fpt-software.com/jobs/123 - HR hẹn thứ 6'
+    );
+  });
+
+  it('FE Playbook 2026 Personalization: persists custom --user-accent hex & workspace density, and rejects invalid hex colors', async () => {
+    const putPrefsRes = await app.request(
+      'http://localhost/api/preferences',
+      {
+        method: 'PUT',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          accent: 'custom',
+          customAccentHex: '#7c3aed',
+          density: 'compact'
+        })
+      },
+      env
+    );
+    expect(putPrefsRes.status).toBe(200);
+
+    const getPrefsRes = await app.request(
+      'http://localhost/api/preferences',
+      { headers: authHeaders() },
+      env
+    );
+    expect(getPrefsRes.status).toBe(200);
+    const prefsBody = (await getPrefsRes.json()) as {
+      accent: string;
+      customAccentHex?: string | null;
+      density?: string;
+    };
+    expect(prefsBody.accent).toBe('custom');
+    expect(prefsBody.customAccentHex).toBe('#7c3aed');
+    expect(prefsBody.density).toBe('compact');
+
+    const badHexRes = await app.request(
+      'http://localhost/api/preferences',
+      {
+        method: 'PUT',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({
+          customAccentHex: 'javascript:alert(1)'
+        })
+      },
+      env
+    );
+    expect(badHexRes.status).toBe(400);
+  });
 });

@@ -20,6 +20,8 @@ import type {
   EntertainmentMoodTag,
   EventColor,
   FashionWeeklyDigest,
+  FocusSessionRecord,
+  FocusSessionsSummaryResponse,
   FormalityLevel,
   GameWatchItem,
   GDriveAccountView,
@@ -44,6 +46,7 @@ import type {
   MovieWatchStatus,
   PlannerEvent,
   PlannerTask,
+  PreparedVideoDownload,
   ProfileDna,
   ProjectDomain,
   ProjectStatus,
@@ -52,11 +55,14 @@ import type {
   SavedLink,
   SavedLinkList,
   SavedMovie,
+  SocialAccountExtra,
   SocialAccountRole,
   SocialAccountStatus,
   SocialAccountView,
+  SocialMetricSnapshot,
   SocialOverviewResponse,
   SocialPlatformId,
+  SocialPostDetails,
   SocialPostFormat,
   SocialPostItem,
   SocialPostStatus,
@@ -64,7 +70,9 @@ import type {
   StreamKitConfig,
   StreamObsBackup,
   TaskPriority,
+  TaskRecurrenceRule,
   TaskStatus,
+  TaskSubtask,
   TodayBriefingResponse,
   TrackerExportV2,
   TrackerImportResult,
@@ -72,6 +80,7 @@ import type {
   UserPreferences,
   WardrobeCategory,
   WardrobeItem,
+  WardrobeUrlExtractResult,
   WeatherLocationOption,
   WeatherLocationSource,
   WeatherOverridePreset,
@@ -241,6 +250,8 @@ export const api = {
     scheduledEnd?: string | null;
     priority?: TaskPriority;
     sortOrder?: number;
+    recurrenceRule?: TaskRecurrenceRule | null;
+    subtasks?: TaskSubtask[];
   }) =>
     requestJson<{ ok: boolean; task: PlannerTask }>('/api/tasks', {
       method: 'POST',
@@ -259,17 +270,27 @@ export const api = {
       priority: TaskPriority;
       status: TaskStatus;
       sortOrder: number;
+      recurrenceRule: TaskRecurrenceRule | null;
+      subtasks: TaskSubtask[];
     }>
   ) =>
-    requestJson<{ ok: boolean; task: PlannerTask }>(`/api/tasks/${encodeURIComponent(id)}`, {
+    requestJson<{
+      ok: boolean;
+      task: PlannerTask;
+      spawnedNextDueDateVn?: string;
+      spawnedTaskId?: string;
+    }>(`/api/tasks/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload)
     }),
 
-  deleteTask: (id: string) =>
-    requestJson<{ ok: boolean }>(`/api/tasks/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
+  deleteTask: (id: string, options?: { clearMit?: boolean }) =>
+    requestJson<{ ok: boolean }>(
+      `/api/tasks/${encodeURIComponent(id)}${options?.clearMit ? '?clearMit=1' : ''}`,
+      {
+        method: 'DELETE'
+      }
+    ),
 
   reorderTasks: (items: Array<{ id: string; sortOrder: number }>) =>
     requestJson<{ ok: boolean }>('/api/tasks/reorder', {
@@ -294,11 +315,20 @@ export const api = {
     }),
 
   getHabits: (includeArchived = false) =>
-    requestJson<{ habits: Habit[] }>(
-      `/api/habits${includeArchived ? '?includeArchived=1' : ''}`
-    ),
+    requestJson<{
+      habits: Habit[];
+      activityStreakDays?: number;
+      habitStreaks?: Record<string, number>;
+    }>(`/api/habits${includeArchived ? '?includeArchived=1' : ''}`),
 
-  createHabit: (payload: { name: string; color?: EventColor; targetPerWeek?: number; sortOrder?: number }) =>
+  createHabit: (payload: {
+    name: string;
+    color?: EventColor;
+    targetPerWeek?: number;
+    dailyTarget?: number;
+    unitLabel?: string | null;
+    sortOrder?: number;
+  }) =>
     requestJson<{ ok: boolean; habit: Habit }>('/api/habits', {
       method: 'POST',
       body: JSON.stringify(payload)
@@ -310,6 +340,8 @@ export const api = {
       name: string;
       color: EventColor;
       targetPerWeek: number;
+      dailyTarget: number;
+      unitLabel: string | null;
       sortOrder: number;
       archivedAt: string | null;
     }>
@@ -440,7 +472,7 @@ export const api = {
       body: JSON.stringify({ status })
     }),
 
-  deleteMit: (id: string) =>
+  deleteMit: (id: string, options?: { keepTask?: boolean }) =>
     requestJson<{
       ok: boolean;
       deletedTask?: boolean;
@@ -453,9 +485,12 @@ export const api = {
         title: string;
         status: 'todo' | 'done' | 'skipped';
       } | null;
-    }>(`/api/mits/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
-    }),
+    }>(
+      `/api/mits/${encodeURIComponent(id)}${options?.keepTask ? '?keepTask=1' : ''}`,
+      {
+        method: 'DELETE'
+      }
+    ),
 
   createProject: (payload: {
     domain: ProjectDomain;
@@ -495,6 +530,31 @@ export const api = {
   seedStarterWardrobe: () =>
     requestJson<{ ok: boolean; count: number }>('/api/wardrobe/seed-demo', {
       method: 'POST'
+    }),
+
+  clearStarterWardrobe: () =>
+    requestJson<{ ok: boolean; deletedCount: number }>('/api/wardrobe/seed-demo', {
+      method: 'DELETE'
+    }),
+
+  extractWardrobeUrl: (url: string) =>
+    requestJson<WardrobeUrlExtractResult>('/api/wardrobe/extract-url', {
+      method: 'POST',
+      body: JSON.stringify({ url })
+    }),
+
+  createQuickWardrobeItem: (payload: {
+    name: string;
+    category: WardrobeCategory;
+    colorPrimary: string;
+    swatchHex: string;
+    material?: string;
+    waterSafe?: boolean;
+    hemClearance?: 'high' | 'normal' | 'floor_drag';
+  }) =>
+    requestJson<{ ok: boolean; id: string; item: WardrobeItem }>('/api/wardrobe/items/quick', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     }),
 
   uploadWardrobeItem: (formData: FormData) =>
@@ -757,6 +817,16 @@ export const api = {
       method: 'PATCH'
     }),
 
+  deleteContentIdea: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/content/ideas/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
+  deleteYoutubeSignal: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/content/signals/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+
   getGames: () => requestJson<{ games: GameWatchItem[] }>('/api/games'),
 
   seedGamesDemo: () =>
@@ -778,6 +848,7 @@ export const api = {
       title?: string;
       steamAppId?: string | null;
       targetDiscountPct?: number;
+      status?: 'watching' | 'purchased' | 'dropped';
     }
   ) =>
     requestJson<{ ok: boolean }>(`/api/games/${encodeURIComponent(id)}`, {
@@ -912,6 +983,7 @@ export const api = {
     durationBucket: EntertainmentDurationBucket;
     moodTag: EntertainmentMoodTag;
     excludeIds?: string[];
+    mediaTypes?: EntertainmentMediaType[];
   }) =>
     requestJson<BacklogPickResult>('/api/entertainment/pick', {
       method: 'POST',
@@ -989,7 +1061,13 @@ export const api = {
 
   updateSavedLink: (
     id: string,
-    payload: { title?: string; note?: string | null; isFavorite?: boolean; listIds?: string[] }
+    payload: {
+      title?: string;
+      note?: string | null;
+      isFavorite?: boolean;
+      listIds?: string[];
+      markUnread?: boolean;
+    }
   ) =>
     requestJson<{ ok: true; link: SavedLink }>(`/api/saved-links/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -1008,6 +1086,12 @@ export const api = {
     requestJson<{ ok: true }>(`/api/saved-links/${encodeURIComponent(id)}/opened`, {
       method: 'POST',
       keepalive: true
+    }),
+
+  prepareVideoDownload: (payload: { url: string; savedLinkId?: string; titleHint?: string }) =>
+    requestJson<PreparedVideoDownload>('/api/video/prepare', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     }),
 
   refreshSavedLink: (id: string) =>
@@ -1266,7 +1350,12 @@ export const api = {
   },
 
   getGDriveHeavyFiles: (mode: 'heavy' | 'trash', accountId = 'all') =>
-    requestJson<{ mode: 'heavy' | 'trash'; items: GDriveFileItem[] }>(
+    requestJson<{
+      mode: 'heavy' | 'trash';
+      items: GDriveFileItem[];
+      failedAccountsCount?: number;
+      failedAccounts?: Array<{ id: string; email: string; message: string }>;
+    }>(
       `/api/gdrive/heavy-files?mode=${encodeURIComponent(mode)}&accountId=${encodeURIComponent(accountId)}`
     ),
 
@@ -1330,11 +1419,43 @@ export const api = {
       credential?: string | null;
       clearCredential?: boolean;
       lastPostAt?: string | null;
+      extraKit?: Pick<
+        SocialAccountExtra,
+        | 'weeklyTargetPosts'
+        | 'bestPostTimes'
+        | 'pillars'
+        | 'hashtagSets'
+        | 'ctaTemplate'
+        | 'quickLinks'
+      >;
     }
   ) =>
     requestJson<{ account: SocialAccountView }>(`/api/socials/accounts/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload)
+    }),
+
+  upsertSocialSnapshot: (
+    accountId: string,
+    payload: {
+      dateVn?: string;
+      metricPrimary: number;
+      metricSecondary?: number;
+      metricTertiary?: number;
+      note?: string | null;
+    }
+  ) =>
+    requestJson<{ ok: boolean; snapshot: SocialMetricSnapshot; account: SocialAccountView }>(
+      `/api/socials/accounts/${encodeURIComponent(accountId)}/snapshots`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+
+  deleteSocialSnapshot: (snapshotId: string) =>
+    requestJson<{ ok: true }>(`/api/socials/snapshots/${encodeURIComponent(snapshotId)}`, {
+      method: 'DELETE'
     }),
 
   deleteSocialAccount: (id: string) =>
@@ -1392,6 +1513,7 @@ export const api = {
     postUrl?: string | null;
     captionDraft?: string;
     tags?: string[];
+    details?: SocialPostDetails;
     sourceIdeaId?: string | null;
     pushToCalendar?: boolean;
   }) =>
@@ -1408,6 +1530,10 @@ export const api = {
     status?: SocialPostStatus;
     platforms: SocialPlatformId[];
     tags?: string[];
+    details?: SocialPostDetails;
+    perPlatformOverrides?: Partial<
+      Record<SocialPlatformId, { captionDraft?: string; format?: SocialPostFormat }>
+    >;
     sourceIdeaId?: string | null;
     pushToCalendar?: boolean;
   }) =>
@@ -1429,6 +1555,7 @@ export const api = {
       postUrl?: string | null;
       captionDraft?: string;
       tags?: string[];
+      details?: SocialPostDetails;
       views?: number;
       likes?: number;
       comments?: number;
@@ -1458,5 +1585,24 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload)
       }
-    )
+    ),
+
+  getFocusSessions: (params?: { from?: string; to?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<FocusSessionsSummaryResponse>(`/api/focus-sessions${suffix}`);
+  },
+
+  recordFocusSession: (payload: {
+    label: string;
+    durationMin: number;
+    taskId?: string | null;
+    dateVn?: string;
+  }) =>
+    requestJson<{ ok: boolean; session: FocusSessionRecord }>('/api/focus-sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
 };

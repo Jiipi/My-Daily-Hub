@@ -1,8 +1,8 @@
 import type { SavedLinkPlatform } from './types';
 
 /**
- * Nhận diện & chuẩn hoá link YouTube / Facebook / TikTok để lưu vào "Đã lưu".
- * Logic thuần (không DOM, không mạng) — test trực tiếp bằng Vitest.
+ * Nhận diện & chuẩn hoá link mạng xã hội (YouTube, TikTok, Facebook, Instagram, Threads, X, Reddit, Pinterest)
+ * để lưu vào "Đã lưu" và tải video. Logic thuần (không DOM, không mạng) — test trực tiếp bằng Vitest.
  */
 
 export type SocialLinkKind =
@@ -43,6 +43,24 @@ const FB_HOSTS = new Set([
   'touch.facebook.com',
   'fb.com'
 ]);
+const IG_HOSTS = new Set(['instagram.com', 'm.instagram.com', 'instagr.am']);
+const THREADS_HOSTS = new Set(['threads.net', 'threads.com']);
+const X_HOSTS = new Set([
+  'x.com',
+  'mobile.x.com',
+  'twitter.com',
+  'mobile.twitter.com',
+  'fxtwitter.com',
+  'vxtwitter.com',
+  'fixupx.com'
+]);
+const REDDIT_HOSTS = new Set([
+  'reddit.com',
+  'old.reddit.com',
+  'np.reddit.com',
+  'new.reddit.com',
+  'm.reddit.com'
+]);
 
 /** Tham số Facebook có ý nghĩa (giữ lại); mọi tham số khác là theo dõi và bị bỏ */
 const FB_KEEP_PARAMS = ['story_fbid', 'id', 'v', 'fbid', 'set', 'multi_permalinks'];
@@ -54,7 +72,7 @@ export function extractFirstUrl(text: string | null | undefined): string | null 
   let candidate = withScheme?.[0] ?? null;
   if (!candidate) {
     const bare = text.match(
-      /(?:^|\s)((?:www\.|m\.|music\.|vt\.|vm\.)?(?:youtube\.com|youtu\.be|tiktok\.com|facebook\.com|fb\.watch)\/[^\s<>"'`]*)/i
+      /(?:^|\s)((?:www\.|m\.|music\.|vt\.|vm\.|old\.|v\.|s\.)?(?:youtube\.com|youtu\.be|tiktok\.com|facebook\.com|fb\.watch|instagram\.com|instagr\.am|threads\.net|threads\.com|x\.com|twitter\.com|t\.co|reddit\.com|redd\.it|pinterest\.com|pin\.it|shopee\.vn|shp\.ee|lazada\.vn|tiki\.vn|shop\.tiktok\.com)\/[^\s<>"'`]*)/i
     );
     if (bare) candidate = `https://${bare[1]}`;
   }
@@ -300,6 +318,244 @@ function parseFacebook(url: URL, host: string): ParsedSocialLink | null {
   };
 }
 
+function isPinterestHost(host: string): boolean {
+  return host === 'pinterest.com' || host.endsWith('.pinterest.com') || host === 'pin.it';
+}
+
+function parseInstagram(url: URL): ParsedSocialLink | null {
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+
+  if (segments[0] === 'share' && segments[1]) {
+    const rest = segments.slice(1).join('/');
+    return {
+      platform: 'instagram',
+      kind: 'share',
+      externalId: null,
+      canonicalKey: `igshare:${rest}`,
+      cleanUrl: `https://www.instagram.com/share/${rest}/`,
+      authorHint: null,
+      needsResolve: true
+    };
+  }
+
+  let username: string | null = null;
+  let typeSeg: string | undefined;
+  let code: string | undefined;
+
+  if (['reel', 'reels', 'p', 'tv'].includes(segments[0] ?? '')) {
+    typeSeg = segments[0];
+    code = segments[1];
+  } else if (['reel', 'reels', 'p', 'tv'].includes(segments[1] ?? '') && segments[2]) {
+    username = segments[0]!.replace(/^@/, '');
+    typeSeg = segments[1];
+    code = segments[2];
+  }
+
+  if (typeSeg && code && /^[A-Za-z0-9_-]{5,32}$/.test(code)) {
+    const kind: SocialLinkKind =
+      typeSeg === 'reel' || typeSeg === 'reels'
+        ? 'reel'
+        : typeSeg === 'tv'
+          ? 'video'
+          : 'post';
+    const pathPrefix = kind === 'reel' ? 'reel' : kind === 'video' ? 'tv' : 'p';
+    return {
+      platform: 'instagram',
+      kind,
+      externalId: code,
+      canonicalKey: `ig:${code}`,
+      cleanUrl: `https://www.instagram.com/${pathPrefix}/${code}/`,
+      authorHint: username ? `@${username}` : null,
+      needsResolve: false
+    };
+  }
+
+  return null;
+}
+
+function parseThreads(url: URL): ParsedSocialLink | null {
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+
+  // /@user/post/<code>
+  if (segments[0]?.startsWith('@') && segments[1] === 'post' && segments[2]) {
+    const code = segments[2];
+    if (/^[A-Za-z0-9_-]{5,32}$/.test(code)) {
+      const user = segments[0].slice(1);
+      return {
+        platform: 'threads',
+        kind: 'post',
+        externalId: code,
+        canonicalKey: `th:${code}`,
+        cleanUrl: `https://www.threads.net/@${user}/post/${code}`,
+        authorHint: user ? `@${user}` : null,
+        needsResolve: false
+      };
+    }
+  }
+
+  // /t/<code> hoặc /post/<code>
+  if ((segments[0] === 't' || segments[0] === 'post') && segments[1]) {
+    const code = segments[1];
+    if (/^[A-Za-z0-9_-]{5,32}$/.test(code)) {
+      return {
+        platform: 'threads',
+        kind: 'post',
+        externalId: code,
+        canonicalKey: `th:${code}`,
+        cleanUrl: `https://www.threads.net/t/${code}`,
+        authorHint: null,
+        needsResolve: false
+      };
+    }
+  }
+
+  return null;
+}
+
+function parseX(url: URL, host: string): ParsedSocialLink | null {
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (host === 't.co') {
+    const code = segments[0];
+    if (!code) return null;
+    return {
+      platform: 'x',
+      kind: 'share',
+      externalId: null,
+      canonicalKey: `xshort:${code}`,
+      cleanUrl: `https://t.co/${code}`,
+      authorHint: null,
+      needsResolve: true
+    };
+  }
+
+  let user: string | null = null;
+  let id: string | null = null;
+  if (segments[0] === 'i' && segments[1] === 'web' && segments[2] === 'status' && segments[3]) {
+    id = segments[3];
+  } else if (segments[0] === 'i' && segments[1] === 'status' && segments[2]) {
+    id = segments[2];
+  } else if (segments[1] === 'status' && segments[2]) {
+    user = segments[0]!.replace(/^@/, '');
+    id = segments[2];
+  }
+
+  if (id && /^\d{6,25}$/.test(id)) {
+    const cleanUser = user && user.toLowerCase() !== 'i' ? user : null;
+    return {
+      platform: 'x',
+      kind: 'post',
+      externalId: id,
+      canonicalKey: `x:${id}`,
+      cleanUrl: cleanUser ? `https://x.com/${cleanUser}/status/${id}` : `https://x.com/i/status/${id}`,
+      authorHint: cleanUser ? `@${cleanUser}` : null,
+      needsResolve: false
+    };
+  }
+
+  return null;
+}
+
+function parseReddit(url: URL, host: string): ParsedSocialLink | null {
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (host === 'redd.it') {
+    const id = segments[0];
+    if (!id || !/^[A-Za-z0-9]{4,16}$/.test(id)) return null;
+    return {
+      platform: 'reddit',
+      kind: 'post',
+      externalId: id,
+      canonicalKey: `rd:${id}`,
+      cleanUrl: `https://www.reddit.com/comments/${id}`,
+      authorHint: null,
+      needsResolve: false
+    };
+  }
+
+  // /r/<sub>/s/<shareCode>
+  if (segments[0] === 'r' && segments[1] && segments[2] === 's' && segments[3]) {
+    const sub = segments[1];
+    const code = segments[3];
+    return {
+      platform: 'reddit',
+      kind: 'share',
+      externalId: null,
+      canonicalKey: `rdshare:${sub.toLowerCase()}/${code}`,
+      cleanUrl: `https://www.reddit.com/r/${sub}/s/${code}`,
+      authorHint: `r/${sub}`,
+      needsResolve: true
+    };
+  }
+
+  // /r/<sub>/comments/<id>/... hoặc /comments/<id>/...
+  if (segments[0] === 'r' && segments[1] && segments[2] === 'comments' && segments[3]) {
+    const sub = segments[1];
+    const id = segments[3];
+    if (/^[A-Za-z0-9]{4,16}$/.test(id)) {
+      return {
+        platform: 'reddit',
+        kind: 'post',
+        externalId: id,
+        canonicalKey: `rd:${id}`,
+        cleanUrl: `https://www.reddit.com/r/${sub}/comments/${id}`,
+        authorHint: `r/${sub}`,
+        needsResolve: false
+      };
+    }
+  }
+  if (segments[0] === 'comments' && segments[1] && /^[A-Za-z0-9]{4,16}$/.test(segments[1])) {
+    const id = segments[1];
+    return {
+      platform: 'reddit',
+      kind: 'post',
+      externalId: id,
+      canonicalKey: `rd:${id}`,
+      cleanUrl: `https://www.reddit.com/comments/${id}`,
+      authorHint: null,
+      needsResolve: false
+    };
+  }
+
+  return null;
+}
+
+function parsePinterest(url: URL, host: string): ParsedSocialLink | null {
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (host === 'pin.it') {
+    const code = segments[0];
+    if (!code) return null;
+    return {
+      platform: 'pinterest',
+      kind: 'share',
+      externalId: null,
+      canonicalKey: `pinshort:${code}`,
+      cleanUrl: `https://pin.it/${code}/`,
+      authorHint: null,
+      needsResolve: true
+    };
+  }
+
+  if (segments[0] === 'pin' && segments[1]) {
+    const rawSeg = segments[1];
+    const digitsMatch = rawSeg.match(/(\d{5,25})$/);
+    const id = digitsMatch?.[1] ?? (/^[A-Za-z0-9_-]{5,32}$/.test(rawSeg) ? rawSeg : null);
+    if (id) {
+      return {
+        platform: 'pinterest',
+        kind: 'photo',
+        externalId: id,
+        canonicalKey: `pin:${id}`,
+        cleanUrl: `https://www.pinterest.com/pin/${id}/`,
+        authorHint: null,
+        needsResolve: false
+      };
+    }
+  }
+
+  return null;
+}
+
 /** Nhận diện link mạng xã hội. Trả null nếu không phải link http(s) hợp lệ. */
 export function parseSocialLink(raw: string | null | undefined): ParsedSocialLink | null {
   const extracted = extractFirstUrl(raw ?? '');
@@ -317,17 +573,43 @@ export function parseSocialLink(raw: string | null | undefined): ParsedSocialLin
   } else if (FB_HOSTS.has(host) || host === 'fb.watch') {
     const fb = parseFacebook(url, host);
     if (fb) return fb;
+  } else if (IG_HOSTS.has(host)) {
+    const ig = parseInstagram(url);
+    if (ig) return ig;
+  } else if (THREADS_HOSTS.has(host)) {
+    const th = parseThreads(url);
+    if (th) return th;
+  } else if (X_HOSTS.has(host) || host === 't.co') {
+    const x = parseX(url, host);
+    if (x) return x;
+  } else if (REDDIT_HOSTS.has(host) || host === 'redd.it') {
+    const rd = parseReddit(url, host);
+    if (rd) return rd;
+  } else if (isPinterestHost(host)) {
+    const pin = parsePinterest(url, host);
+    if (pin) return pin;
   }
 
   // Link khác hoặc dạng chưa nhận diện: vẫn cho lưu, chỉ bỏ phần #
   url.hash = '';
-  const known = host === 'youtu.be' || YT_HOSTS.has(host)
-    ? 'youtube'
-    : TT_HOSTS.has(host) || TT_SHORT_HOSTS.has(host)
-      ? 'tiktok'
-      : FB_HOSTS.has(host) || host === 'fb.watch'
-        ? 'facebook'
-        : 'other';
+  const known: SavedLinkPlatform =
+    host === 'youtu.be' || YT_HOSTS.has(host)
+      ? 'youtube'
+      : TT_HOSTS.has(host) || TT_SHORT_HOSTS.has(host)
+        ? 'tiktok'
+        : FB_HOSTS.has(host) || host === 'fb.watch'
+          ? 'facebook'
+          : IG_HOSTS.has(host)
+            ? 'instagram'
+            : THREADS_HOSTS.has(host)
+              ? 'threads'
+              : X_HOSTS.has(host) || host === 't.co'
+                ? 'x'
+                : REDDIT_HOSTS.has(host) || host === 'redd.it'
+                  ? 'reddit'
+                  : isPinterestHost(host)
+                    ? 'pinterest'
+                    : 'other';
   return {
     platform: known,
     kind: 'page',
@@ -337,6 +619,52 @@ export function parseSocialLink(raw: string | null | undefined): ParsedSocialLin
     authorHint: null,
     needsResolve: false
   };
+}
+
+/** Cho biết link có hỗ trợ luồng tải video (.mp4) về máy hay không */
+export function isDownloadableVideoLink(parsed: ParsedSocialLink | null): boolean {
+  if (!parsed) return false;
+  switch (parsed.platform) {
+    case 'youtube':
+      return parsed.kind === 'video' || parsed.kind === 'short' || parsed.kind === 'music';
+    case 'tiktok':
+      return parsed.kind === 'video' || parsed.kind === 'share';
+    case 'facebook':
+      return (
+        parsed.kind === 'video' ||
+        parsed.kind === 'reel' ||
+        parsed.kind === 'share' ||
+        parsed.kind === 'post'
+      );
+    case 'instagram':
+      return (
+        parsed.kind === 'reel' ||
+        parsed.kind === 'video' ||
+        parsed.kind === 'post' ||
+        parsed.kind === 'share'
+      );
+    case 'threads':
+    case 'x':
+    case 'reddit':
+    case 'pinterest':
+      return parsed.kind !== 'page';
+    default:
+      return false;
+  }
+}
+
+/** Nhận diện link mua sắm để gợi ý chuyển sang tab Chờ mua (Ví & Deal) */
+export function detectShoppingPlatform(rawUrl: string | null | undefined): string | null {
+  const extracted = extractFirstUrl(rawUrl ?? '');
+  if (!extracted) return null;
+  const url = parseUrl(extracted);
+  if (!url) return null;
+  const host = normalizeHost(url.hostname);
+  if (host === 'shopee.vn' || host.endsWith('.shopee.vn') || host === 'shp.ee') return 'Shopee';
+  if (host === 'lazada.vn' || host.endsWith('.lazada.vn')) return 'Lazada';
+  if (host === 'tiki.vn' || host.endsWith('.tiki.vn')) return 'Tiki';
+  if (host === 'shop.tiktok.com') return 'TikTok Shop';
+  return null;
 }
 
 export function youtubeThumbnailUrl(videoId: string): string {
@@ -352,5 +680,10 @@ export const SAVED_LINK_PLATFORM_LABEL: Record<SavedLinkPlatform, string> = {
   youtube: 'YouTube',
   facebook: 'Facebook',
   tiktok: 'TikTok',
+  instagram: 'Instagram',
+  threads: 'Threads',
+  x: 'X',
+  reddit: 'Reddit',
+  pinterest: 'Pinterest',
   other: 'Trang web'
 };

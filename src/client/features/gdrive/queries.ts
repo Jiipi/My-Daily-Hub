@@ -129,6 +129,8 @@ export function useSyncGDriveAccount() {
             }
           : old
       );
+      void queryClient.invalidateQueries({ queryKey: ['gdrive-folder'] });
+      void queryClient.invalidateQueries({ queryKey: ['gdrive-heavy'] });
       toast.success(`Đã cập nhật dung lượng ${res.account.email}.`);
     },
     onError: (err) => toastError(err, 'Chưa cập nhật được dung lượng tài khoản này.')

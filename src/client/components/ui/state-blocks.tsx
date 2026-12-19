@@ -25,7 +25,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'rounded-[var(--radius-lg)] border border-dashed border-border-strong/75 bg-surface/70 flex flex-col items-center justify-center text-center',
+        'rounded-lg border border-dashed border-border-strong bg-surface flex flex-col items-center justify-center text-center',
         compact ? 'px-4 py-6 gap-2' : 'px-6 py-10 gap-3',
         className
       )}
@@ -33,7 +33,7 @@ export function EmptyState({
       <div
         aria-hidden="true"
         className={cn(
-          'rounded-[var(--radius-lg)] bg-surface-2 text-ink-muted flex items-center justify-center',
+          'rounded-lg bg-surface-2 text-ink-muted flex items-center justify-center',
           compact ? 'size-9' : 'size-11'
         )}
       >
@@ -70,7 +70,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        'rounded-[var(--radius-lg)] border border-status-danger/35 bg-status-danger-soft/35',
+        'rounded-xl border border-status-danger/35 bg-status-danger-soft/45',
         compact
           ? 'px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2'
           : 'px-6 py-9 flex flex-col items-center text-center gap-3',

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import type { EventColor, Habit, HabitLog } from '../../../shared/types';
+import type { EventColor, Habit, HabitLog, HabitsListResponse } from '../../../shared/types';
 
 export const HABITS_KEY = ['habits'] as const;
 export const HABITS_ALL_KEY = ['habits', 'all'] as const;
@@ -19,7 +19,9 @@ export function useHabits(includeArchived = false) {
 
   return {
     ...query,
-    habits: query.data?.habits ?? []
+    habits: query.data?.habits ?? [],
+    activityStreakDays: query.data?.activityStreakDays ?? 0,
+    habitStreaks: query.data?.habitStreaks ?? {}
   };
 }
 
@@ -40,6 +42,8 @@ export interface CreateHabitInput {
   name: string;
   color?: EventColor;
   targetPerWeek?: number;
+  dailyTarget?: number;
+  unitLabel?: string | null;
   sortOrder?: number;
 }
 
@@ -50,14 +54,16 @@ export function useCreateHabit() {
     mutationFn: (payload: CreateHabitInput) => api.createHabit(payload),
     onMutate: async (payload) => {
       await queryClient.cancelQueries({ queryKey: HABITS_KEY });
-      const previous = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_KEY);
-      const previousAll = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY);
+      const previous = queryClient.getQueryData<HabitsListResponse>(HABITS_KEY);
+      const previousAll = queryClient.getQueryData<HabitsListResponse>(HABITS_ALL_KEY);
 
       const optimisticHabit: Habit = {
         id: `temp-${Date.now()}`,
         name: payload.name.trim(),
         color: payload.color ?? 'cobalt',
         targetPerWeek: payload.targetPerWeek ?? 5,
+        dailyTarget: payload.dailyTarget ?? 1,
+        unitLabel: payload.unitLabel ?? null,
         sortOrder:
           payload.sortOrder ??
           (((previousAll?.habits.length ?? previous?.habits.length ?? 0) + 1) * 1000),
@@ -65,11 +71,11 @@ export function useCreateHabit() {
         createdAt: new Date().toISOString()
       };
 
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) =>
-        old ? { habits: [...old.habits, optimisticHabit] } : old
+      queryClient.setQueryData<HabitsListResponse>(HABITS_KEY, (old) =>
+        old ? { ...old, habits: [...old.habits, optimisticHabit] } : old
       );
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY, (old) =>
-        old ? { habits: [...old.habits, optimisticHabit] } : old
+      queryClient.setQueryData<HabitsListResponse>(HABITS_ALL_KEY, (old) =>
+        old ? { ...old, habits: [...old.habits, optimisticHabit] } : old
       );
 
       return { previous, previousAll };
@@ -100,6 +106,8 @@ export interface UpdateHabitInput {
     name: string;
     color: EventColor;
     targetPerWeek: number;
+    dailyTarget: number;
+    unitLabel: string | null;
     sortOrder: number;
     archivedAt: string | null;
   }>;
@@ -112,19 +120,20 @@ export function useUpdateHabit() {
     mutationFn: ({ id, payload }: UpdateHabitInput) => api.updateHabit(id, payload),
     onMutate: async ({ id, payload }) => {
       await queryClient.cancelQueries({ queryKey: HABITS_KEY });
-      const previous = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_KEY);
-      const previousAll = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY);
+      const previous = queryClient.getQueryData<HabitsListResponse>(HABITS_KEY);
+      const previousAll = queryClient.getQueryData<HabitsListResponse>(HABITS_ALL_KEY);
 
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) => {
+      queryClient.setQueryData<HabitsListResponse>(HABITS_KEY, (old) => {
         if (!old) return old;
         const updated = old.habits
           .map((h) => (h.id === id ? { ...h, ...payload } : h))
           .filter((h) => !h.archivedAt);
-        return { habits: updated };
+        return { ...old, habits: updated };
       });
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY, (old) => {
+      queryClient.setQueryData<HabitsListResponse>(HABITS_ALL_KEY, (old) => {
         if (!old) return old;
         return {
+          ...old,
           habits: old.habits.map((h) => (h.id === id ? { ...h, ...payload } : h))
         };
       });
@@ -167,20 +176,21 @@ export function useDeleteHabit() {
     mutationFn: ({ id, hard = false }: DeleteHabitInput) => api.deleteHabit(id, hard),
     onMutate: async ({ id, hard = false }) => {
       await queryClient.cancelQueries({ queryKey: HABITS_KEY });
-      const previous = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_KEY);
-      const previousAll = queryClient.getQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY);
+      const previous = queryClient.getQueryData<HabitsListResponse>(HABITS_KEY);
+      const previousAll = queryClient.getQueryData<HabitsListResponse>(HABITS_ALL_KEY);
       const archivedNow = new Date().toISOString();
 
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_KEY, (old) => {
+      queryClient.setQueryData<HabitsListResponse>(HABITS_KEY, (old) => {
         if (!old) return old;
-        return { habits: old.habits.filter((h) => h.id !== id) };
+        return { ...old, habits: old.habits.filter((h) => h.id !== id) };
       });
-      queryClient.setQueryData<{ habits: Habit[] }>(HABITS_ALL_KEY, (old) => {
+      queryClient.setQueryData<HabitsListResponse>(HABITS_ALL_KEY, (old) => {
         if (!old) return old;
         if (hard) {
-          return { habits: old.habits.filter((h) => h.id !== id) };
+          return { ...old, habits: old.habits.filter((h) => h.id !== id) };
         }
         return {
+          ...old,
           habits: old.habits.map((h) => (h.id === id ? { ...h, archivedAt: archivedNow } : h))
         };
       });
@@ -277,6 +287,7 @@ export function useUpsertHabitLog() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: HABIT_LOGS_PREFIX });
+      void queryClient.invalidateQueries({ queryKey: HABITS_KEY });
     }
   });
 }

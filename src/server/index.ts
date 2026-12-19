@@ -15,6 +15,8 @@ import {
   CreateCoolingItemSchema,
   CreateMaintenanceAssetSchema,
   CreateProjectWipSchema,
+  CreateQuickWardrobeItemSchema,
+  ExtractWardrobeUrlSchema,
   FeedbackSchema,
   GasCalendarWebhookSchema,
   GenerateContentBridgeSchema,
@@ -51,9 +53,13 @@ import {
 import {
   classifyDaNangClimate,
   DANANG_STARTER_CLOSET,
-  renderStarterSvgGarment,
-  STARTER_SVG_VERSION
+  starterPhotoFileId,
+  starterPhotoUrl
 } from './domain/danang-outfit';
+import {
+  deriveGarmentClimateProfile,
+  extractGarmentFromProductUrl
+} from './domain/wardrobe-importer';
 import {
   createCoolingItem,
   createMaintenanceAsset,
@@ -89,12 +95,14 @@ import { plannerRoutes } from './routes/planner';
 import { trackerRoutes } from './routes/tracker';
 import { phase3Routes } from './routes/phase3';
 import { savedLinkRoutes } from './routes/saved-links';
+import { streamPreparedVideo } from './domain/video-download';
 import { savedMovieRoutes } from './routes/saved-movies';
 import { genshinRoutes } from './routes/genshin';
-import { googleDriveRoutes } from './routes/google-drive';
+import { googleDriveRoutes, publicGoogleDriveRoutes } from './routes/google-drive';
 import { streamKitRoutes } from './routes/stream-kit';
 import { socialRoutes } from './routes/socials';
-import type { DaNangClimateMode, ProfileDna, WardrobeCategory } from '../shared/types';
+import { resolveYoutubeChannelId } from './domain/social-sync';
+import type { DaNangClimateMode, ProfileDna, WardrobeCategory, WardrobeItem } from '../shared/types';
 
 const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 const PUBLIC_WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -170,6 +178,14 @@ app.get('/api/weather/public', async (c) => {
 
 // --- 1. Auth Endpoints (Google OAuth 2.0 + Email/Mật khẩu) ---
 app.route('/api', publicAuthRoutes);
+// Google Drive OAuth callback xác thực qua state 1 lần để chạy ổn định trên Custom Tabs / trình duyệt ngoài
+app.route('/api', publicGoogleDriveRoutes);
+
+// --- 1b. Capability-Ticket Video Stream (.mp4 cho Android DownloadManager & Trình duyệt) ---
+app.get('/api/video/stream/:ticket', async (c) => {
+  const ticket = c.req.param('ticket');
+  return streamPreparedVideo(ticket, c.req.header('range'));
+});
 
 // --- 2. Scoped Google Apps Script Webhook (HMAC-SHA256 + 64KB Guard) ---
 app.post('/api/webhooks/calendar', async (c) => {
@@ -611,6 +627,7 @@ app.patch('/api/mits/:id', async (c) => {
 app.delete('/api/mits/:id', async (c) => {
   const { dateVn } = getVnDateParts();
   const id = c.req.param('id');
+  const keepTask = c.req.query('keepTask') === '1' || c.req.query('keepTask') === 'true';
   const existing = await c.env.DB.prepare(
     `SELECT id, date_vn, slot, project_id, task_id, title, status, completed_at
      FROM daily_mits WHERE id = ?`
@@ -635,8 +652,8 @@ app.delete('/api/mits/:id', async (c) => {
     )
   ];
 
-  // Chỉ xoá việc tự tạo bởi MIT (`task-mit-*`) khi việc đó chưa hoàn thành, chưa được người dùng xếp lịch/sửa ghi chú/đổi hạn, và không gắn MIT nào khác
-  if (existing?.task_id && existing.task_id.startsWith('task-mit-')) {
+  // Chỉ xoá việc tự tạo bởi MIT (`task-mit-*`) khi không có keepTask=1, việc đó chưa hoàn thành, chưa được người dùng xếp lịch/sửa ghi chú/đổi hạn, và không gắn MIT nào khác
+  if (!keepTask && existing?.task_id && existing.task_id.startsWith('task-mit-')) {
     const [linkedTask, otherMitRef] = await Promise.all([
       c.env.DB.prepare(
         `SELECT id, title, notes, due_date_vn, scheduled_start, scheduled_end, status FROM tasks WHERE id = ?`
@@ -762,28 +779,23 @@ app.get('/api/wardrobe/items', async (c) => {
 
 app.post('/api/wardrobe/seed-demo', async (c) => {
   const nowIso = new Date().toISOString();
-  const enc = new TextEncoder();
+  const stmts = [];
 
   for (const seed of DANANG_STARTER_CLOSET) {
-    const svgText = renderStarterSvgGarment(seed);
-    const svgBytes = enc.encode(svgText);
-    const fileId = `file-${STARTER_SVG_VERSION}-${seed.id}`;
+    const fileId = starterPhotoFileId(seed.id);
+    const photoUrl = starterPhotoUrl(seed.id);
 
-    await c.env.DB.batch([
-      c.env.DB.prepare(
-        `INSERT OR REPLACE INTO local_media_blobs (file_id, mime_type, data, created_at)
-         VALUES (?, 'image/svg+xml', ?, ?)`
-      ).bind(fileId, svgBytes, nowIso),
+    stmts.push(
       c.env.DB.prepare(
         `INSERT OR IGNORE INTO wardrobe_items
          (id, name, category, image_url, image_file_id, bg_removed, color_primary, material,
           warmth_level, water_safe, hem_clearance, formality, climate_modes_json, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
       ).bind(
         seed.id,
         seed.name,
         seed.category,
-        `/api/media/${fileId}`,
+        photoUrl,
         fileId,
         seed.colorPrimary,
         seed.material,
@@ -796,22 +808,131 @@ app.post('/api/wardrobe/seed-demo', async (c) => {
       ),
       c.env.DB.prepare(
         `UPDATE wardrobe_items
-         SET image_url = ?, image_file_id = ?
-         WHERE id = ? AND image_file_id LIKE 'file-%seed-%'`
-      ).bind(`/api/media/${fileId}`, fileId, seed.id)
-    ]);
+         SET image_url = ?, image_file_id = ?, bg_removed = 0
+         WHERE id = ? AND (image_file_id LIKE 'file-%seed-%' OR image_file_id LIKE 'starter-%')`
+      ).bind(photoUrl, fileId, seed.id)
+    );
   }
 
   const { dateVn } = getVnDateParts();
-  await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
-    .bind(dateVn)
-    .run();
+  stmts.push(
+    c.env.DB.prepare(`DELETE FROM local_media_blobs WHERE file_id LIKE 'file-%seed-%'`),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  );
+  await c.env.DB.batch(stmts);
 
   return c.json({
     ok: true,
     count: DANANG_STARTER_CLOSET.length,
     seeded: DANANG_STARTER_CLOSET.length
   });
+});
+
+app.delete('/api/wardrobe/seed-demo', async (c) => {
+  const { dateVn } = getVnDateParts();
+  const countRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM wardrobe_items
+     WHERE id LIKE 'seed-%'
+       AND (image_file_id LIKE 'starter-%' OR image_file_id LIKE 'file-%seed-%')`
+  ).first<{ cnt: number }>();
+  const deletedCount = Number(countRow?.cnt ?? 0);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `DELETE FROM wardrobe_items
+       WHERE id LIKE 'seed-%'
+         AND (image_file_id LIKE 'starter-%' OR image_file_id LIKE 'file-%seed-%')`
+    ),
+    c.env.DB.prepare(`DELETE FROM local_media_blobs WHERE file_id LIKE 'file-%seed-%'`),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+
+  return c.json({ ok: true, deletedCount });
+});
+
+app.post('/api/wardrobe/extract-url', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(ExtractWardrobeUrlSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      { error: 'INVALID_URL', message: 'Vui lòng dán đường dẫn sản phẩm hoặc link ảnh hợp lệ.' },
+      400
+    );
+  }
+  const result = await extractGarmentFromProductUrl(parsed.output.url);
+  if (!result.ok) {
+    return c.json({ error: result.error, message: result.message }, result.status);
+  }
+  return c.json({ ok: true, ...result.data });
+});
+
+app.post('/api/wardrobe/items/quick', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CreateQuickWardrobeItemSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      { error: 'INVALID_QUICK_ITEM', message: 'Vui lòng nhập tên món đồ, phân loại và chọn màu hợp lệ.' },
+      400
+    );
+  }
+  const d = parsed.output;
+  const profile = deriveGarmentClimateProfile({
+    category: d.category,
+    material: d.material,
+    waterSafe: d.waterSafe,
+    hemClearance: d.hemClearance
+  });
+  const itemId = `item-${crypto.randomUUID().slice(0, 10)}`;
+  const swatchFileId = `swatch:${d.swatchHex.toUpperCase()}`;
+  const nowIso = new Date().toISOString();
+  const { dateVn } = getVnDateParts();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO wardrobe_items
+       (id, name, category, image_url, image_file_id, bg_removed, color_primary, material,
+        warmth_level, water_safe, hem_clearance, formality, climate_modes_json, status, created_at)
+       VALUES (?, ?, ?, '', ?, 0, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+    ).bind(
+      itemId,
+      d.name,
+      d.category,
+      swatchFileId,
+      d.colorPrimary,
+      d.material,
+      profile.warmthLevel,
+      d.waterSafe ? 1 : 0,
+      d.hemClearance,
+      profile.formality,
+      JSON.stringify(profile.climateModes),
+      nowIso
+    ),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
+
+  const item: WardrobeItem = {
+    id: itemId,
+    name: d.name,
+    category: d.category,
+    imageUrl: '',
+    imageFileId: swatchFileId,
+    bgRemoved: false,
+    colorPrimary: d.colorPrimary,
+    material: d.material,
+    warmthLevel: profile.warmthLevel,
+    waterSafe: d.waterSafe,
+    hemClearance: d.hemClearance,
+    formality: profile.formality,
+    climateModes: profile.climateModes,
+    status: 'active',
+    washUntilDateVn: null,
+    isCleanToday: true,
+    wearCount: 0,
+    lastWornDateVn: null,
+    createdAt: nowIso
+  };
+
+  return c.json({ ok: true, id: itemId, item }, 201);
 });
 
 app.post('/api/wardrobe/items', async (c) => {
@@ -1259,21 +1380,27 @@ app.patch('/api/wardrobe/items/:id', async (c) => {
 
 app.patch('/api/wardrobe/items/:id/clean', async (c) => {
   const id = c.req.param('id');
-  await c.env.DB.prepare(`UPDATE wardrobe_items SET wash_until_date_vn = NULL WHERE id = ?`)
-    .bind(id)
-    .run();
+  const { dateVn } = getVnDateParts();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE wardrobe_items SET wash_until_date_vn = NULL WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
   return c.json({ ok: true });
 });
 
 app.delete('/api/wardrobe/items/:id', async (c) => {
   const id = c.req.param('id');
+  const { dateVn } = getVnDateParts();
   const existing = await c.env.DB.prepare(
     `SELECT image_file_id, image_url FROM wardrobe_items WHERE id = ?`
   )
     .bind(id)
     .first<{ image_file_id: string; image_url: string }>();
 
-  await c.env.DB.prepare(`DELETE FROM wardrobe_items WHERE id = ?`).bind(id).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM wardrobe_items WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+  ]);
   if (existing?.image_file_id) {
     await deleteStoredMedia(c.env, existing.image_file_id, existing.image_url);
   }
@@ -1364,9 +1491,47 @@ app.patch('/api/cooling/:id', async (c) => {
 });
 
 app.delete('/api/cooling/:id', async (c) => {
-  await c.env.DB.prepare(`DELETE FROM cooling_vault_items WHERE id = ?`)
-    .bind(c.req.param('id'))
-    .run();
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(
+    `SELECT id, price_vnd, credited_to_fund_at FROM cooling_vault_items WHERE id = ?`
+  )
+    .bind(id)
+    .first<{ id: string; price_vnd: number; credited_to_fund_at: string | null }>();
+
+  if (existing?.credited_to_fund_at) {
+    const creditedDate = new Date(existing.credited_to_fund_at);
+    const creditedDateVn = Number.isNaN(creditedDate.getTime())
+      ? getVnDateParts().dateVn
+      : getVnDateParts(creditedDate).dateVn;
+    const docId = `d-${creditedDateVn}`;
+    const docRow = await c.env.DB.prepare(`SELECT data_json FROM tracker_docs WHERE id = ?`)
+      .bind(docId)
+      .first<{ data_json: string }>();
+
+    if (docRow?.data_json) {
+      try {
+        const parsedDoc = JSON.parse(docRow.data_json) as Record<string, unknown>;
+        if (parsedDoc && typeof parsedDoc === 'object' && !Array.isArray(parsedDoc)) {
+          const curMoney = Number(parsedDoc.money) || 0;
+          const curFundCredit = Number(parsedDoc.fundCredit) || 0;
+          const nextDoc = {
+            ...parsedDoc,
+            money: Math.max(0, Math.round(curMoney - existing.price_vnd)),
+            fundCredit: Math.max(0, Math.round(curFundCredit - existing.price_vnd))
+          };
+          await c.env.DB.prepare(
+            `UPDATE tracker_docs SET data_json = ?, updated_at = ? WHERE id = ?`
+          )
+            .bind(JSON.stringify(nextDoc), new Date().toISOString(), docId)
+            .run();
+        }
+      } catch {
+        // Bỏ qua nếu tracker doc cũ lỗi định dạng
+      }
+    }
+  }
+
+  await c.env.DB.prepare(`DELETE FROM cooling_vault_items WHERE id = ?`).bind(id).run();
   return c.json({ ok: true });
 });
 
@@ -1445,16 +1610,51 @@ app.post('/api/content/channels', async (c) => {
     return c.json(
       {
         error: 'INVALID_CHANNEL',
-        message: 'Vui lòng nhập mã Channel ID chuẩn (UC + 22 ký tự hoặc link youtube.com/channel/UC...).'
+        message: 'Vui lòng nhập mã Channel ID (UC...), @handle hoặc link kênh YouTube hợp lệ.'
       },
       400
     );
   }
-  const canonicalId = extractCanonicalYoutubeChannelId(parsed.output.channelId)!;
+  const rawInput = parsed.output.channelId.trim();
+  let canonicalId = extractCanonicalYoutubeChannelId(rawInput);
+  if (!canonicalId) {
+    const resolved = await resolveYoutubeChannelId(
+      rawInput,
+      rawInput.startsWith('http') ? rawInput : '',
+      c.env.YOUTUBE_API_KEY
+    );
+    canonicalId = resolved.channelId;
+  }
+  if (!canonicalId) {
+    return c.json(
+      {
+        error: 'CHANNEL_RESOLVE_FAILED',
+        message:
+          'Không tự phân giải được Channel ID từ @handle này. Hãy dán mã UC... (24 ký tự) hoặc link youtube.com/channel/UC...'
+      },
+      400
+    );
+  }
+
+  const existing = await c.env.DB.prepare(
+    `SELECT id FROM youtube_channels WHERE channel_id = ?`
+  )
+    .bind(canonicalId)
+    .first<{ id: string }>();
+  if (existing) {
+    return c.json(
+      {
+        error: 'CHANNEL_ALREADY_EXISTS',
+        message: 'Kênh YouTube này đã có trong danh sách theo dõi.'
+      },
+      409
+    );
+  }
+
   const id = `ytch-${crypto.randomUUID().slice(0, 8)}`;
   try {
     await c.env.DB.prepare(
-      `INSERT OR IGNORE INTO youtube_channels (id, channel_id, channel_title, niche_tag, created_at)
+      `INSERT INTO youtube_channels (id, channel_id, channel_title, niche_tag, created_at)
        VALUES (?, ?, ?, ?, ?)`
     )
       .bind(
@@ -1465,7 +1665,7 @@ app.post('/api/content/channels', async (c) => {
         new Date().toISOString()
       )
       .run();
-    return c.json({ ok: true, id });
+    return c.json({ ok: true, id, channelId: canonicalId });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('YOUTUBE_CHANNEL_LIMIT_EXCEEDED')) {
@@ -1542,6 +1742,20 @@ app.patch('/api/content/ideas/:id/copied', async (c) => {
   return c.json({ ok: true });
 });
 
+app.delete('/api/content/ideas/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM content_bridge_ideas WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete('/api/content/signals/:id', async (c) => {
+  await c.env.DB.prepare(`DELETE FROM youtube_pain_signals WHERE id = ?`)
+    .bind(c.req.param('id'))
+    .run();
+  return c.json({ ok: true });
+});
+
 // --- Phase 2C: Radar Săn Đáy Giá Game VND ---
 app.get('/api/games', async (c) => {
   const games = await loadGameWatchlist(c.env.DB);
@@ -1607,7 +1821,7 @@ app.patch('/api/games/:id', async (c) => {
     return c.json({ error: 'INVALID_GAME', message: 'Tên game hoặc Steam AppID không hợp lệ.' }, 400);
   }
   const existing = await c.env.DB.prepare(
-    `SELECT id, title, steam_appid, target_discount_pct, store_url, itad_uuid
+    `SELECT id, title, steam_appid, target_discount_pct, store_url, itad_uuid, status
      FROM game_watchlist WHERE id = ?`
   )
     .bind(id)
@@ -1618,6 +1832,7 @@ app.patch('/api/games/:id', async (c) => {
       target_discount_pct: number;
       store_url: string | null;
       itad_uuid: string | null;
+      status: 'watching' | 'purchased' | 'dropped';
     }>();
   if (!existing) {
     return c.notFound();
@@ -1627,6 +1842,7 @@ app.patch('/api/games/:id', async (c) => {
   const nextAppId =
     parsed.output.steamAppId !== undefined ? (parsed.output.steamAppId || null) : existing.steam_appid;
   const nextTarget = parsed.output.targetDiscountPct ?? existing.target_discount_pct;
+  const nextStatus = parsed.output.status ?? existing.status;
   const appIdChanged = nextAppId !== existing.steam_appid;
   const nextStoreUrl = appIdChanged
     ? nextAppId
@@ -1635,13 +1851,26 @@ app.patch('/api/games/:id', async (c) => {
     : existing.store_url;
   const nextItadUuid = appIdChanged ? null : existing.itad_uuid;
 
-  await c.env.DB.prepare(
-    `UPDATE game_watchlist
-     SET title = ?, steam_appid = ?, target_discount_pct = ?, store_url = ?, itad_uuid = ?
-     WHERE id = ?`
-  )
-    .bind(nextTitle, nextAppId, nextTarget, nextStoreUrl, nextItadUuid, id)
-    .run();
+  if (appIdChanged) {
+    await c.env.DB.prepare(
+      `UPDATE game_watchlist
+       SET title = ?, steam_appid = ?, target_discount_pct = ?, status = ?,
+           store_url = ?, itad_uuid = ?,
+           current_price_vnd = NULL, regular_price_vnd = NULL, discount_pct = 0,
+           historical_low_vnd = NULL, is_historical_low = 0, last_checked_at = NULL
+       WHERE id = ?`
+    )
+      .bind(nextTitle, nextAppId, nextTarget, nextStatus, nextStoreUrl, nextItadUuid, id)
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE game_watchlist
+       SET title = ?, steam_appid = ?, target_discount_pct = ?, status = ?, store_url = ?, itad_uuid = ?
+       WHERE id = ?`
+    )
+      .bind(nextTitle, nextAppId, nextTarget, nextStatus, nextStoreUrl, nextItadUuid, id)
+      .run();
+  }
 
   return c.json({ ok: true });
 });

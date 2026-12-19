@@ -177,7 +177,7 @@ export function SavedLinkEditDialog({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="saved-edit-note">Ghi chú</Label>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+              <span className="font-mono text-xs tabular-nums text-ink-muted">
                 {note.length}/{NOTE_MAX}
               </span>
             </div>
@@ -234,7 +234,7 @@ export function SavedLinkEditDialog({
                     PLATFORM_TONE[link.platform]
                   )}
                 >
-                  <span className="font-display text-base font-semibold">
+                  <span className="font-display text-base font-normal">
                     {SAVED_LINK_PLATFORM_LABEL[link.platform]}
                   </span>
                   <span className="text-xs">Dán ảnh bằng Ctrl+V</span>

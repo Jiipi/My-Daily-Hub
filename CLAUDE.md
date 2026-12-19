@@ -11,7 +11,7 @@
 
 ## 2. Quy chuẩn giao diện & chống "AI Slop"
 
-Mọi thay đổi UI bắt buộc tuân thủ [DESIGN.md](./DESIGN.md):
+> **BẮT BUỘC TUÂN THỦ `./DESIGN.md`**: Mọi thay đổi UI trong mọi phiên làm việc bắt buộc lấy [./DESIGN.md](./DESIGN.md) làm nguồn chân lý duy nhất về màu sắc, bề mặt, typography, border-radius, viền mảnh `1px` (không shadow dày trên card tĩnh, không gradient trang trí, không card lồng trong card) kết hợp kiểm định bằng `npx impeccable detect src/`.
 
 1. **Chỉ dùng design token**: Sử dụng biến/class từ `src/client/styles/globals.css` (`bg-bg`, `bg-surface`, `bg-surface-2`, `text-ink`, `text-ink-muted`, `border-border`, `bg-accent`, `text-accent-fg`, `ev-*`). Cấm hardcode màu Tailwind kiểu `bg-blue-500`, `text-gray-600`, `bg-slate-900` hay hex rời rạc trong component mới.
 2. **Không AI slop**:

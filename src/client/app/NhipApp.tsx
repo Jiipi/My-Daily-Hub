@@ -1,12 +1,21 @@
-import { lazy, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'sonner';
+import { useQueryClient } from '@tanstack/react-query';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { useAuth } from './providers/AuthProvider';
 import { useTheme } from './providers/ThemeProvider';
 import { AppShell } from './shell/AppShell';
-import { LoginPage } from './shell/LoginPage';
-import { usePreferences } from '@/features/preferences/queries';
+
+const LoginPage = lazy(() =>
+  import('./shell/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+import {
+  clearCachedPreferences,
+  usePreferences,
+  useUpdatePreferences
+} from '@/features/preferences/queries';
+import { recordCommandHabit } from './route-prefetch';
 
 const TodayPage = lazy(() =>
   import('@/features/today/TodayPage').then((m) => ({ default: m.TodayPage }))
@@ -62,24 +71,104 @@ const StyleguidePage = lazy(() =>
 
 function PreferencesSyncBridge() {
   const { authenticated } = useAuth();
-  const { setTheme, setAccent, setReducedMotion } = useTheme();
-  const { data } = usePreferences();
+  const {
+    theme,
+    accent,
+    customAccentHex,
+    density,
+    reducedMotion,
+    setTheme,
+    setAccent,
+    setCustomAccentHex,
+    setDensity,
+    setReducedMotion
+  } = useTheme();
+  const { data, isFetched } = usePreferences();
+  const updatePreferences = useUpdatePreferences();
   const syncedRef = useRef(false);
+  const lastPersistedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!authenticated || !data || syncedRef.current) return;
+    if (!authenticated || !data || !isFetched || syncedRef.current) return;
     syncedRef.current = true;
-    // Only apply server prefs if localStorage did not explicitly override in current browser
+    const serverHex = data.customAccentHex || '#cc785c';
+    const serverDensity = data.density || 'comfortable';
     try {
       if (!localStorage.getItem('nhip:theme')) setTheme(data.theme);
       if (!localStorage.getItem('nhip:accent')) setAccent(data.accent);
+      if (!localStorage.getItem('nhip:custom-accent') && data.customAccentHex) {
+        setCustomAccentHex(serverHex);
+      }
+      if (!localStorage.getItem('nhip:density') && data.density) {
+        setDensity(serverDensity);
+      }
       if (!localStorage.getItem('nhip:reduced-motion')) setReducedMotion(data.reducedMotion);
     } catch {
       setTheme(data.theme);
       setAccent(data.accent);
+      if (data.customAccentHex) setCustomAccentHex(serverHex);
+      if (data.density) setDensity(serverDensity);
       setReducedMotion(data.reducedMotion);
     }
-  }, [authenticated, data, setTheme, setAccent, setReducedMotion]);
+    lastPersistedKeyRef.current = `${data.theme}:${data.accent}:${serverHex}:${serverDensity}:${data.reducedMotion}`;
+  }, [
+    authenticated,
+    data,
+    isFetched,
+    setTheme,
+    setAccent,
+    setCustomAccentHex,
+    setDensity,
+    setReducedMotion
+  ]);
+
+  useEffect(() => {
+    if (!authenticated || !data || !isFetched || !syncedRef.current) return;
+    const nextKey = `${theme}:${accent}:${customAccentHex}:${density}:${reducedMotion}`;
+    if (lastPersistedKeyRef.current === nextKey) return;
+    const serverHex = data.customAccentHex || '#cc785c';
+    const serverDensity = data.density || 'comfortable';
+    if (
+      data.theme === theme &&
+      data.accent === accent &&
+      serverHex === customAccentHex &&
+      serverDensity === density &&
+      data.reducedMotion === reducedMotion
+    ) {
+      lastPersistedKeyRef.current = nextKey;
+      return;
+    }
+    lastPersistedKeyRef.current = nextKey;
+    const timer = window.setTimeout(() => {
+      updatePreferences.mutate({ theme, accent, customAccentHex, density, reducedMotion });
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [
+    authenticated,
+    data,
+    isFetched,
+    theme,
+    accent,
+    customAccentHex,
+    density,
+    reducedMotion,
+    updatePreferences
+  ]);
+
+  return null;
+}
+
+function AuthCacheHygieneBridge({ authenticated }: { authenticated: boolean }) {
+  const queryClient = useQueryClient();
+  const wasAuthenticatedRef = useRef(authenticated);
+
+  useEffect(() => {
+    if (wasAuthenticatedRef.current && !authenticated) {
+      clearCachedPreferences();
+      queryClient.clear();
+    }
+    wasAuthenticatedRef.current = authenticated;
+  }, [authenticated, queryClient]);
 
   return null;
 }
@@ -114,6 +203,12 @@ export function NhipApp() {
   const location = useLocation();
   const isMobile = useIsMobileViewport();
 
+  useEffect(() => {
+    if (authenticated) {
+      recordCommandHabit('route', location.pathname);
+    }
+  }, [authenticated, location.pathname]);
+
   const isPublicStyleguide = location.pathname === '/styleguide';
 
   return (
@@ -132,6 +227,7 @@ export function NhipApp() {
         }}
       />
 
+      <AuthCacheHygieneBridge authenticated={authenticated} />
       {authenticated && <PreferencesSyncBridge />}
 
       {!authChecked && !isPublicStyleguide ? (
@@ -139,13 +235,21 @@ export function NhipApp() {
           Đang khởi động Nhịp…
         </div>
       ) : !authenticated && !isPublicStyleguide ? (
-        <LoginPage
-          googleEnabled={googleEnabled}
-          passwordEnabled={passwordEnabled}
-          needsInitialSetup={needsInitialSetup}
-          localDevDemoAccount={localDevDemoAccount}
-          onAuthenticated={markAuthenticated}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-dvh bg-bg text-ink-muted flex items-center justify-center text-sm font-sans">
+              Đang tải trang đăng nhập…
+            </div>
+          }
+        >
+          <LoginPage
+            googleEnabled={googleEnabled}
+            passwordEnabled={passwordEnabled}
+            needsInitialSetup={needsInitialSetup}
+            localDevDemoAccount={localDevDemoAccount}
+            onAuthenticated={markAuthenticated}
+          />
+        </Suspense>
       ) : (
         <Routes>
           <Route element={<AppShell />}>

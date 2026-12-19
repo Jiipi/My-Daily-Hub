@@ -348,7 +348,7 @@ export async function refreshGoogleAccessToken(params: {
   clientId: string;
   clientSecret: string;
 }): Promise<
-  | { ok: true; accessToken: string; expiresAtIso: string }
+  | { ok: true; accessToken: string; rotatedRefreshToken: string | null; expiresAtIso: string }
   | { ok: false; status: GDriveSyncStatus; messageVi: string }
 > {
   const form = new URLSearchParams({
@@ -360,6 +360,7 @@ export async function refreshGoogleAccessToken(params: {
 
   const res = await fetchJsonWithTimeout<{
     access_token?: string;
+    refresh_token?: string;
     expires_in?: number;
   }>(GOOGLE_TOKEN_URL, {
     method: 'POST',
@@ -383,6 +384,7 @@ export async function refreshGoogleAccessToken(params: {
   return {
     ok: true,
     accessToken: res.data.access_token,
+    rotatedRefreshToken: res.data.refresh_token?.trim() || null,
     expiresAtIso
   };
 }
@@ -508,7 +510,7 @@ export async function listGoogleDriveFolderItems(params: {
   accountMeta: { id: string; email: string; label: string | null };
 }): Promise<
   | { ok: true; items: GDriveFileItem[]; nextPageToken: string | null }
-  | { ok: false; messageVi: string }
+  | { ok: false; status: number; messageVi: string }
 > {
   // Chỉ cho phép folderId an toàn ('root' hoặc chuỗi ID chữ/số/gạch chuẩn của Google Drive)
   const safeFolderId = /^[a-zA-Z0-9_-]{3,120}$/.test(params.folderId) ? params.folderId : 'root';
@@ -536,6 +538,7 @@ export async function listGoogleDriveFolderItems(params: {
   if (!res.ok) {
     return {
       ok: false,
+      status: res.status,
       messageVi: `Không đọc được danh sách thư mục từ Google Drive (HTTP ${res.status}).`
     };
   }
@@ -556,7 +559,7 @@ export async function listGoogleDriveTopHeavyFiles(params: {
   mode: 'heavy' | 'trash';
   limit?: number;
   accountMeta: { id: string; email: string; label: string | null };
-}): Promise<{ ok: true; items: GDriveFileItem[] } | { ok: false; messageVi: string }> {
+}): Promise<{ ok: true; items: GDriveFileItem[] } | { ok: false; status: number; messageVi: string }> {
   const q =
     params.mode === 'trash'
       ? `trashed = true and mimeType != '${FOLDER_MIME}'`
@@ -577,6 +580,7 @@ export async function listGoogleDriveTopHeavyFiles(params: {
   if (!res.ok) {
     return {
       ok: false,
+      status: res.status,
       messageVi: `Không lấy được danh sách tệp nặng từ ${params.accountMeta.email} (HTTP ${res.status}).`
     };
   }

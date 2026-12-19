@@ -62,7 +62,13 @@ export function useUpdateSavedLink() {
   return useMutation({
     mutationFn: (vars: {
       id: string;
-      patch: { title?: string; note?: string | null; isFavorite?: boolean; listIds?: string[] };
+      patch: {
+        title?: string;
+        note?: string | null;
+        isFavorite?: boolean;
+        listIds?: string[];
+        markUnread?: boolean;
+      };
     }) => api.updateSavedLink(vars.id, vars.patch),
     onMutate: async ({ id, patch }) => {
       await queryClient.cancelQueries({ queryKey: SAVED_LINK_KEYS.all });
@@ -78,7 +84,8 @@ export function useUpdateSavedLink() {
                       ...(patch.title !== undefined ? { title: patch.title } : {}),
                       ...(patch.note !== undefined ? { note: patch.note } : {}),
                       ...(patch.isFavorite !== undefined ? { isFavorite: patch.isFavorite } : {}),
-                      ...(patch.listIds !== undefined ? { listIds: patch.listIds } : {})
+                      ...(patch.listIds !== undefined ? { listIds: patch.listIds } : {}),
+                      ...(patch.markUnread ? { lastOpenedAt: null } : {})
                     }
                   : l
               )

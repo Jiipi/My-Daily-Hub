@@ -4,24 +4,66 @@ import { api } from '@/lib/api';
 import type { UserPreferences } from '../../../shared/types';
 
 export const PREFERENCES_KEY = ['preferences'] as const;
+const LS_PREFS_CACHE = 'nhip:prefs-cache:v1';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'system',
-  accent: 'cobalt',
+  accent: 'coral',
+  customAccentHex: '#cc785c',
+  density: 'comfortable',
+  pinnedNavIds: ['today', 'calendar', 'tasks', 'habits', 'wardrobe'],
   weekStartsOn: 1,
   timeFormat: '24h',
   defaultCalendarView: 'week',
   reducedMotion: 'system',
-  showTemplateSchedule: true,
+  showTemplateSchedule: false,
+  roadmapModeEnabled: false,
   wallpaperEnabled: false,
   wallpaperUrl: null,
   wallpaperOpacity: 0.3
 };
 
+function readCachedPreferences(): UserPreferences | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem(LS_PREFS_CACHE);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    return { ...DEFAULT_PREFERENCES, ...parsed };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedPreferences(prefs: UserPreferences): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(LS_PREFS_CACHE, JSON.stringify(prefs));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearCachedPreferences(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(LS_PREFS_CACHE);
+  } catch {
+    // ignore
+  }
+}
+
 export function usePreferences(options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: PREFERENCES_KEY,
-    queryFn: () => api.getPreferences(),
+    queryFn: async () => {
+      const prefs = await api.getPreferences();
+      writeCachedPreferences(prefs);
+      return prefs;
+    },
+    initialData: () => readCachedPreferences(),
+    initialDataUpdatedAt: 0,
     enabled: options?.enabled ?? true
   });
 
@@ -54,6 +96,7 @@ export function useUpdatePreferences() {
       }
     },
     onSuccess: (res) => {
+      writeCachedPreferences(res.preferences);
       queryClient.setQueryData<UserPreferences>(PREFERENCES_KEY, res.preferences);
     }
   });
@@ -65,6 +108,7 @@ export function useUploadWallpaper() {
   return useMutation({
     mutationFn: (image: Blob) => api.uploadWallpaper(image),
     onSuccess: (res) => {
+      writeCachedPreferences(res.preferences);
       queryClient.setQueryData<UserPreferences>(PREFERENCES_KEY, res.preferences);
       toast.success('Đã cập nhật ảnh nền.');
     },
@@ -82,6 +126,7 @@ export function useDeleteWallpaper() {
   return useMutation({
     mutationFn: () => api.deleteWallpaper(),
     onSuccess: (res) => {
+      writeCachedPreferences(res.preferences);
       queryClient.setQueryData<UserPreferences>(PREFERENCES_KEY, res.preferences);
       toast.success('Đã xoá ảnh nền.');
     },

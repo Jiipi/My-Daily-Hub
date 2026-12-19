@@ -13,6 +13,7 @@ import {
   Share2,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -33,6 +34,7 @@ import { formatDdMmVn } from '../../../shared/date-vn';
 import type { ContentBridgeIdea } from '../../../shared/types';
 import {
   useContentFeedback,
+  useDeleteContentIdea,
   useGenerateContentBridge,
   useMarkIdeaCopiedToStudio
 } from './queries';
@@ -60,7 +62,7 @@ function IdeaProgressPill({
   const step = hasRetro ? 3 : copied ? 2 : 1;
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted"
+      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-xs font-medium text-ink-muted"
       title="Tiến trình dàn ý: Nháp → Đã chép → Đã ghi 48h"
     >
       <span className={cn(step >= 1 && 'text-ink font-semibold')}>Nháp</span>
@@ -87,6 +89,7 @@ export function ContentBridgeSection({
   const navigate = useNavigate();
   const generateMutation = useGenerateContentBridge();
   const markCopiedMutation = useMarkIdeaCopiedToStudio();
+  const deleteIdeaMutation = useDeleteContentIdea();
   const feedbackMutation = useContentFeedback();
   const dnaQuery = useQuery({
     queryKey: ['profile-dna'],
@@ -200,7 +203,7 @@ export function ContentBridgeSection({
       <Card>
         <CardHeader>
           <CardTitle>
-            <h2 id="content-bridge-heading" className="font-display text-xl font-semibold text-ink">
+            <h2 id="content-bridge-heading" className="font-display text-xl font-normal text-ink">
               Dàn ý video
             </h2>
           </CardTitle>
@@ -382,7 +385,7 @@ export function ContentBridgeSection({
               }
             />
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-border/70 border-t border-border/70">
               {filteredIdeas.map((idea) => {
                 const isCopied = copiedId === idea.id;
                 const isOpen = expandedIds.has(idea.id);
@@ -392,9 +395,9 @@ export function ContentBridgeSection({
                 return (
                   <article
                     key={idea.id}
-                    className="rounded-[var(--radius-lg)] border border-border bg-bg overflow-hidden min-w-0"
+                    className="py-3.5 first:pt-3.5 last:pb-0 min-w-0"
                   >
-                    <div className="p-3.5 flex items-start justify-between gap-2.5">
+                    <div className="flex items-start justify-between gap-2.5">
                       <button
                         type="button"
                         onClick={() => toggleExpand(idea.id)}
@@ -402,7 +405,7 @@ export function ContentBridgeSection({
                         className="flex-1 min-w-0 text-left space-y-1.5 cursor-pointer"
                       >
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/20 text-[11px] max-w-full overflow-hidden">
+                          <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/20 text-xs max-w-full overflow-hidden">
                             <span className="truncate">{idea.pillar}</span>
                           </Badge>
                           <span className="text-xs font-mono tabular-nums text-ink-muted">
@@ -441,6 +444,18 @@ export function ContentBridgeSection({
                           type="button"
                           size="icon-xs"
                           variant="ghost"
+                          disabled={deleteIdeaMutation.isPending}
+                          onClick={() => deleteIdeaMutation.mutate(idea.id)}
+                          aria-label={`Xoá dàn ý ${idea.sourceSummary}`}
+                          title="Xoá dàn ý"
+                          className="text-ink-muted hover:text-status-danger-fg"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
                           onClick={() => toggleExpand(idea.id)}
                           aria-label={isOpen ? 'Thu gọn dàn ý' : 'Mở rộng dàn ý'}
                           aria-expanded={isOpen}
@@ -458,14 +473,14 @@ export function ContentBridgeSection({
                     </div>
 
                     {isOpen && (
-                      <div className="border-t border-border px-3.5 py-3.5 space-y-3 bg-surface/50">
+                      <div className="mt-3 pt-3 border-t border-border/65 space-y-3 surface-editorial rounded-lg p-3.5">
                         <div className="space-y-1.5">
                           <p className="text-xs font-medium text-ink-secondary">Mở bài (3s)</p>
-                          <ol className="space-y-1.5">
+                          <ol className="divide-y divide-border/65 rounded-md bg-surface/85 px-3">
                             {idea.hooks3s.map((hook, idx) => (
                               <li
                                 key={idx}
-                                className="rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-sm text-ink leading-relaxed break-words flex items-start gap-2"
+                                className="py-2 text-sm text-ink leading-relaxed break-words flex items-start gap-2"
                               >
                                 <span className="font-mono text-xs font-semibold text-accent shrink-0 pt-0.5 tabular-nums">
                                   #{idx + 1}
@@ -487,7 +502,7 @@ export function ContentBridgeSection({
                           </ul>
                         </div>
 
-                        <div className="pt-2 border-t border-border flex items-center justify-between gap-2 flex-wrap">
+                        <div className="pt-2.5 border-t border-border/65 flex items-center justify-between gap-2 flex-wrap">
                           <div className="flex flex-wrap items-center gap-2">
                             {onStartRetro && (
                               <Button
@@ -505,28 +520,27 @@ export function ContentBridgeSection({
                               type="button"
                               size="xs"
                               variant="outline"
-                              onClick={() =>
+                              onClick={() => {
+                                if (idea.status !== 'copied_to_studio') {
+                                  markCopiedMutation.mutate(idea.id);
+                                }
                                 startTransition(() =>
-                                  navigate('/socials', {
+                                  navigate('/socials?tab=posts', {
                                     state: {
                                       campaignPrefill: {
                                         title: idea.sourceSummary.slice(0, 180),
-                                        caption: [
-                                          idea.hooks3s[0] ?? '',
-                                          ...idea.outline3Points.map((pt) => `• ${pt}`)
-                                        ]
-                                          .filter(Boolean)
-                                          .join('\n'),
+                                        hook: idea.hooks3s[0] ?? '',
+                                        caption: formatIdeaForGeminiNotebook(idea),
                                         sourceIdeaId: idea.id
                                       }
                                     }
                                   })
-                                )
-                              }
+                                );
+                              }}
                               className="bg-surface text-ink min-h-10 sm:min-h-8"
                             >
                               <Share2 className="size-3 text-accent" aria-hidden="true" />
-                              <span>Phân phối 10 nền tảng</span>
+                              <span>Đẩy sang Chiến dịch MXH</span>
                             </Button>
                           </div>
 

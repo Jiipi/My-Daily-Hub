@@ -3,8 +3,9 @@ import type { HubDatabase } from './sqlite-adapter';
 import { getVnDateParts } from '../../shared/date-vn';
 import {
   DANANG_STARTER_CLOSET,
-  renderStarterSvgGarment,
-  STARTER_SVG_VERSION
+  STARTER_PHOTO_VERSION,
+  starterPhotoFileId,
+  starterPhotoUrl
 } from '../domain/danang-outfit';
 
 let schemaInitializedDbs = new WeakSet<HubDatabase>();
@@ -365,16 +366,30 @@ const SCHEMA_STATEMENTS: string[] = [
     status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo','done','archived')),
     sort_order REAL NOT NULL DEFAULT 0,
     completed_at TEXT,
+    recurrence_rule TEXT,
+    subtasks_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_date_vn)`,
   `CREATE INDEX IF NOT EXISTS idx_tasks_scheduled ON tasks(scheduled_start, scheduled_end)`,
+  `CREATE TABLE IF NOT EXISTS focus_sessions (
+    id TEXT PRIMARY KEY,
+    date_vn TEXT NOT NULL,
+    task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    label TEXT NOT NULL,
+    duration_min INTEGER NOT NULL CHECK (duration_min BETWEEN 1 AND 480),
+    completed_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_focus_sessions_date ON focus_sessions(date_vn)`,
+  `CREATE INDEX IF NOT EXISTS idx_focus_sessions_task ON focus_sessions(task_id)`,
   `CREATE TABLE IF NOT EXISTS habits (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT 'cobalt' CHECK(color IN ('cobalt','sage','amber','terracotta','plum','slate')),
     target_per_week INTEGER NOT NULL DEFAULT 5 CHECK(target_per_week BETWEEN 1 AND 7),
+    daily_target INTEGER NOT NULL DEFAULT 1 CHECK(daily_target BETWEEN 1 AND 100),
+    unit_label TEXT NOT NULL DEFAULT '',
     sort_order REAL NOT NULL DEFAULT 0,
     archived_at TEXT,
     created_at TEXT NOT NULL
@@ -462,10 +477,10 @@ const SCHEMA_STATEMENTS: string[] = [
   BEGIN
     SELECT RAISE(ABORT, 'LEARNED_RULES_LIMIT_EXCEEDED: Tối đa 20 quy tắc cá nhân hóa đang bật');
   END`,
-  // Đã lưu: kho link YouTube / Facebook / TikTok
+  // Đã lưu: kho link đa nền tảng (YT / FB / TikTok / IG / Threads / X / Reddit / Pinterest)
   `CREATE TABLE IF NOT EXISTS saved_links (
     id TEXT PRIMARY KEY,
-    platform TEXT NOT NULL CHECK (platform IN ('youtube', 'facebook', 'tiktok', 'other')),
+    platform TEXT NOT NULL CHECK (platform IN ('youtube', 'facebook', 'tiktok', 'instagram', 'threads', 'x', 'reddit', 'pinterest', 'other')),
     url TEXT NOT NULL,
     canonical_key TEXT NOT NULL UNIQUE,
     external_id TEXT,
@@ -624,6 +639,7 @@ const SCHEMA_STATEMENTS: string[] = [
     UNIQUE (account_id, date_vn)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_social_snapshots_account_date ON social_metric_snapshots(account_id, date_vn DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_social_snapshots_date ON social_metric_snapshots(date_vn DESC)`,
   `CREATE TABLE IF NOT EXISTS social_posts (
     id TEXT PRIMARY KEY,
     campaign_group_id TEXT,
@@ -639,6 +655,7 @@ const SCHEMA_STATEMENTS: string[] = [
     thumbnail_url TEXT,
     caption_draft TEXT NOT NULL DEFAULT '',
     tags_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(tags_json)),
+    details_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(details_json)),
     views INTEGER NOT NULL DEFAULT 0,
     likes INTEGER NOT NULL DEFAULT 0,
     comments INTEGER NOT NULL DEFAULT 0,
@@ -733,6 +750,90 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
     // Dọn các phiên PIN cũ không gắn user_id khi nâng cấp lên hệ thống Tài khoản
     await db.prepare(`DELETE FROM sessions WHERE user_id IS NULL`).run();
 
+    // Migration 0011: Cột lặp lại + checklist bước con cho tasks, và mục tiêu định lượng cho habits
+    const taskColumns = await db.prepare(`PRAGMA table_info(tasks)`).all<{ name: string }>();
+    const taskColSet = new Set(taskColumns.results.map((col) => col.name));
+    if (!taskColSet.has('recurrence_rule')) {
+      await db.prepare(`ALTER TABLE tasks ADD COLUMN recurrence_rule TEXT`).run();
+    }
+    if (!taskColSet.has('subtasks_json')) {
+      await db.prepare(`ALTER TABLE tasks ADD COLUMN subtasks_json TEXT NOT NULL DEFAULT '[]'`).run();
+    }
+
+    const habitColumns = await db.prepare(`PRAGMA table_info(habits)`).all<{ name: string }>();
+    const habitColSet = new Set(habitColumns.results.map((col) => col.name));
+    if (!habitColSet.has('daily_target')) {
+      await db.prepare(`ALTER TABLE habits ADD COLUMN daily_target INTEGER NOT NULL DEFAULT 1`).run();
+    }
+    if (!habitColSet.has('unit_label')) {
+      await db.prepare(`ALTER TABLE habits ADD COLUMN unit_label TEXT NOT NULL DEFAULT ''`).run();
+    }
+
+    // Migration 0012: Cột details_json (hook, kịch bản, checklist, ghi chú) cho social_posts
+    const socialPostColumns = await db.prepare(`PRAGMA table_info(social_posts)`).all<{ name: string }>();
+    const socialPostColSet = new Set(socialPostColumns.results.map((col) => col.name));
+    if (!socialPostColSet.has('details_json')) {
+      await db
+        .prepare(`ALTER TABLE social_posts ADD COLUMN details_json TEXT NOT NULL DEFAULT '{}'`)
+        .run();
+    }
+
+    // Nâng cấp an toàn ràng buộc CHECK của saved_links lên 9 nền tảng (giữ nguyên liên kết thể loại)
+    const savedLinksMaster = await db
+      .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'saved_links'`)
+      .first<{ sql: string }>();
+    if (savedLinksMaster?.sql && !savedLinksMaster.sql.includes("'instagram'")) {
+      await db.batch([
+        db.prepare(`DROP TABLE IF EXISTS _bak_saved_link_list_items`),
+        db.prepare(
+          `CREATE TABLE _bak_saved_link_list_items AS SELECT link_id, list_id FROM saved_link_list_items`
+        ),
+        db.prepare(`DELETE FROM saved_link_list_items`),
+        db.prepare(`DROP TABLE IF EXISTS saved_links_v2`),
+        db.prepare(
+          `CREATE TABLE saved_links_v2 (
+            id TEXT PRIMARY KEY,
+            platform TEXT NOT NULL CHECK (platform IN ('youtube', 'facebook', 'tiktok', 'instagram', 'threads', 'x', 'reddit', 'pinterest', 'other')),
+            url TEXT NOT NULL,
+            canonical_key TEXT NOT NULL UNIQUE,
+            external_id TEXT,
+            title TEXT NOT NULL,
+            title_custom INTEGER NOT NULL DEFAULT 0 CHECK (title_custom IN (0, 1)),
+            author_name TEXT,
+            note TEXT,
+            thumbnail_url TEXT,
+            thumbnail_file_id TEXT,
+            thumbnail_source TEXT NOT NULL DEFAULT 'none' CHECK (thumbnail_source IN ('auto', 'manual', 'none')),
+            is_favorite INTEGER NOT NULL DEFAULT 0 CHECK (is_favorite IN (0, 1)),
+            meta_status TEXT NOT NULL DEFAULT 'ok' CHECK (meta_status IN ('ok', 'partial', 'failed')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            last_opened_at TEXT,
+            deleted_at TEXT
+          )`
+        ),
+        db.prepare(
+          `INSERT INTO saved_links_v2
+           (id, platform, url, canonical_key, external_id, title, title_custom, author_name, note,
+            thumbnail_url, thumbnail_file_id, thumbnail_source, is_favorite, meta_status,
+            created_at, updated_at, last_opened_at, deleted_at)
+           SELECT id, platform, url, canonical_key, external_id, title, title_custom, author_name, note,
+                  thumbnail_url, thumbnail_file_id, thumbnail_source, is_favorite, meta_status,
+                  created_at, updated_at, last_opened_at, deleted_at
+           FROM saved_links`
+        ),
+        db.prepare(`DROP TABLE saved_links`),
+        db.prepare(`ALTER TABLE saved_links_v2 RENAME TO saved_links`),
+        db.prepare(
+          `CREATE INDEX IF NOT EXISTS idx_saved_links_created ON saved_links(deleted_at, created_at DESC)`
+        ),
+        db.prepare(
+          `INSERT OR IGNORE INTO saved_link_list_items (link_id, list_id) SELECT link_id, list_id FROM _bak_saved_link_list_items`
+        ),
+        db.prepare(`DROP TABLE _bak_saved_link_list_items`)
+      ]);
+    }
+
     await db
       .prepare(
         `INSERT OR IGNORE INTO profile_dna (
@@ -749,40 +850,39 @@ export async function ensureDatabaseReady(db: HubDatabase, seedDemo = false): Pr
       )
       .run();
 
-    // Tự động nâng cấp hình minh họa mẫu tủ đồ cũ (file-seed-* / file-v2-seed-*) sang bản trong suốt mới nhất
+    // Tự động nâng cấp toàn bộ món mẫu cũ (SVG vẽ tay file-*seed-*) sang ảnh chụp studio thật (/wardrobe-starter/*.webp)
     const legacySeedItems = await db
       .prepare(
         `SELECT id, image_file_id FROM wardrobe_items
          WHERE id LIKE 'seed-%'
-           AND image_file_id LIKE 'file-%seed-%'
-           AND image_file_id != ('file-' || ? || '-' || id)`
+           AND (image_file_id LIKE 'file-%seed-%' OR image_file_id LIKE 'starter-%')
+           AND image_file_id != ('starter-' || ? || '-' || id)`
       )
-      .bind(STARTER_SVG_VERSION)
+      .bind(STARTER_PHOTO_VERSION)
       .all<{ id: string; image_file_id: string }>();
 
     if (legacySeedItems.results.length > 0) {
-      const enc = new TextEncoder();
-      const seedById = new Map(DANANG_STARTER_CLOSET.map((s) => [s.id, s]));
+      const seedIds = new Set(DANANG_STARTER_CLOSET.map((s) => s.id));
+      const upgradeStmts = [];
       for (const row of legacySeedItems.results) {
-        const seed = seedById.get(row.id);
-        if (!seed) continue;
-        const nextFileId = `file-${STARTER_SVG_VERSION}-${seed.id}`;
-        const svgBytes = enc.encode(renderStarterSvgGarment(seed));
-        await db.batch([
+        if (!seedIds.has(row.id)) continue;
+        upgradeStmts.push(
           db
             .prepare(
-              `INSERT OR REPLACE INTO local_media_blobs (file_id, mime_type, data, created_at)
-               VALUES (?, 'image/svg+xml', ?, ?)`
+              `UPDATE wardrobe_items
+               SET image_url = ?, image_file_id = ?, bg_removed = 0
+               WHERE id = ?`
             )
-            .bind(nextFileId, svgBytes, nowIso),
-          db
-            .prepare(
-              `UPDATE wardrobe_items SET image_url = ?, image_file_id = ? WHERE id = ?`
-            )
-            .bind(`/api/media/${nextFileId}`, nextFileId, seed.id)
-        ]);
+            .bind(starterPhotoUrl(row.id), starterPhotoFileId(row.id), row.id)
+        );
       }
-      await db.prepare(`UPDATE daily_briefings SET status = 'stale'`).run();
+      if (upgradeStmts.length > 0) {
+        upgradeStmts.push(
+          db.prepare(`DELETE FROM local_media_blobs WHERE file_id LIKE 'file-%seed-%'`),
+          db.prepare(`UPDATE daily_briefings SET status = 'stale'`)
+        );
+        await db.batch(upgradeStmts);
+      }
     }
 
     schemaInitializedDbs.add(db);

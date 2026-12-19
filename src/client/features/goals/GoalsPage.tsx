@@ -1,15 +1,20 @@
 import { startTransition, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Filter, Plus, Settings } from 'lucide-react';
+import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Filter, Plus, Settings, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
+import { usePreferences, useUpdatePreferences } from '@/features/preferences/queries';
 import { useCreateTask } from '@/features/tasks/queries';
 import { usePutTrackerDoc, useTrackerDocs } from '@/features/tracker/queries';
 import { addDaysVn } from '../../../shared/date-vn';
@@ -30,7 +35,9 @@ import {
   startOffsetOf,
   weekOfPlanDay
 } from '../../../shared/roadmap/logic';
+import { WeeklyPulseSheet } from '@/features/today/WeeklyPulseSheet';
 import { FundsSection } from './FundsSection';
+import { RoadmapDailyWeeklyPanel } from './RoadmapDailyWeeklyPanel';
 import { RoadmapHeatmap } from './RoadmapHeatmap';
 
 type WeekTaskFilter = 'all' | 'IT' | 'Content' | 'Tiếng' | 'todo';
@@ -65,9 +72,13 @@ function tagToneClass(tag: string): string {
 export function GoalsPage() {
   const navigate = useNavigate();
   const todayVn = useTodayVn();
+  const { preferences } = usePreferences();
+  const updatePrefs = useUpdatePreferences();
   const tracker = useTrackerDocs();
   const putTrackerDoc = usePutTrackerDoc();
   const createTask = useCreateTask();
+  const [goalsTab, setGoalsTab] = useState<'plan' | 'journal'>('plan');
+  const [weeklyPulseOpen, setWeeklyPulseOpen] = useState(false);
 
   const state = tracker.state;
   const roadmapStartVn = getRoadmapStartVn(state);
@@ -76,14 +87,15 @@ export function GoalsPage() {
   const backboneGoal = getRoadmapBackbone(state);
 
   const planCompleted = isAfterPlan(todayVn, roadmapStartVn);
-  const currentStageId =
-    todayVn < '2027-02-06'
+  const stage2Start = addDaysVn(roadmapStartVn, 28);
+  const stage3Start = addDaysVn(roadmapStartVn, 56);
+  const currentStageId = planCompleted
+    ? -1
+    : todayVn < stage2Start
       ? 1
-      : todayVn < '2027-07-01'
+      : todayVn < stage3Start
         ? 2
-        : todayVn <= '2027-12-31'
-          ? 3
-          : -1;
+        : 3;
   const currentRoadWeek =
     idxOfPlanDay(todayVn, roadmapStartVn) >= 0
       ? roadWeekFor(weekOfPlanDay(todayVn, roadmapStartVn))
@@ -231,37 +243,80 @@ export function GoalsPage() {
   };
 
   return (
-    <div className="space-y-8">
-      {/* Hero Bento Masthead */}
-      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1.5 min-w-0 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-ink-muted tabular-nums">
-            <span>
-              {formatVnFullDate(roadmapStartVn)} → {formatVnFullDate(roadmapEndDate)}
-            </span>
+    <Tabs
+      value={goalsTab}
+      onValueChange={(v) => setGoalsTab(v as 'plan' | 'journal')}
+      className="space-y-4"
+    >
+      <PageHeader
+        title="Mục tiêu"
+        description={`Chu kỳ 90 ngày: ${formatVnFullDate(roadmapStartVn)} → ${formatVnFullDate(roadmapEndDate)}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-2/60 px-2.5 py-1.5">
+              <Switch
+                id="goals-roadmap-today-toggle"
+                checked={preferences.roadmapModeEnabled}
+                onCheckedChange={(checked) => {
+                  updatePrefs.mutate(
+                    { roadmapModeEnabled: Boolean(checked) },
+                    {
+                      onSuccess: () => {
+                        toast.success(
+                          checked
+                            ? 'Đã bật thẻ Nhật ký Lộ trình ở cuối trang Hôm nay'
+                            : 'Đã ẩn thẻ Lộ trình khỏi trang Hôm nay'
+                        );
+                      }
+                    }
+                  );
+                }}
+              />
+              <Label
+                htmlFor="goals-roadmap-today-toggle"
+                className="text-xs font-medium text-ink-secondary cursor-pointer whitespace-nowrap"
+              >
+                Hiện trên Hôm nay
+              </Label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+              {planCompleted && (
+                <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs">
+                  Hoàn tất 90 ngày
+                </Badge>
+              )}
+              <span className="rounded-lg border border-border bg-surface-2/75 px-3 py-1.5 text-ink">
+                <strong>
+                  {roadmapTotals.done}/{roadmapTotals.total}
+                </strong>{' '}
+                việc lộ trình
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => setWeeklyPulseOpen(true)}
+              className="bg-surface shrink-0"
+            >
+              <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
+              <span>Nhịp tuần</span>
+            </Button>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-            Mục tiêu
-          </h1>
-          <p className="text-sm text-ink-secondary leading-relaxed">
-            <strong className="font-semibold text-ink">Mục tiêu chính:</strong> {backboneGoal}
-          </p>
-        </div>
+        }
+      >
+        <TabsList className="w-fit">
+          <TabsTrigger value="plan">Kế hoạch &amp; Quỹ</TabsTrigger>
+          <TabsTrigger value="journal">Nhật ký &amp; Chỉ tiêu tuần</TabsTrigger>
+        </TabsList>
+      </PageHeader>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums shrink-0">
-          {planCompleted && (
-            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs">
-              Hoàn tất 90 ngày
-            </Badge>
-          )}
-          <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-ink">
-            <strong>
-              {roadmapTotals.done}/{roadmapTotals.total}
-            </strong>{' '}
-            việc lộ trình
-          </span>
-        </div>
-      </section>
+      <TabsContent value="plan" className="space-y-5">
+      <Card size="sm">
+        <CardContent className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+          <strong className="font-semibold text-ink">Mục tiêu chính:</strong> {backboneGoal}
+        </CardContent>
+      </Card>
 
       {planCompleted && (
         <Card className="border-status-success/40 bg-status-success-soft/35">
@@ -309,7 +364,7 @@ export function GoalsPage() {
           <section aria-labelledby="stage-goals-heading" className="space-y-3">
             <h2
               id="stage-goals-heading"
-              className="font-display text-2xl font-semibold text-ink"
+              className="font-display text-2xl font-normal text-ink"
             >
               Mục tiêu theo giai đoạn
             </h2>
@@ -383,7 +438,7 @@ export function GoalsPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2
                 id="roadmap-weeks-heading"
-                className="font-display text-2xl font-semibold text-ink"
+                className="font-display text-2xl font-normal text-ink"
               >
                 Việc từng tuần
               </h2>
@@ -461,7 +516,7 @@ export function GoalsPage() {
                 {phasesWithWeeks.map((phase) => (
                   <div key={phase.name} className="space-y-2.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="font-display text-lg font-semibold text-ink">{phase.name}</h3>
+                      <h3 className="font-display text-lg font-normal text-ink">{phase.name}</h3>
                       <span className="font-mono text-xs tabular-nums text-ink-muted">
                         {phase.phaseDone}/{phase.phaseTotal}
                       </span>
@@ -543,7 +598,7 @@ export function GoalsPage() {
                                         <span className="flex flex-wrap items-baseline gap-2 min-w-0 flex-1 text-sm leading-snug">
                                           <span
                                             className={cn(
-                                              'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-medium shrink-0',
+                                              'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-xs font-medium shrink-0',
                                               tagToneClass(tag)
                                             )}
                                           >
@@ -606,6 +661,13 @@ export function GoalsPage() {
           </section>
         </>
       )}
-    </div>
+        </TabsContent>
+
+        <TabsContent value="journal" className="space-y-5">
+          <RoadmapDailyWeeklyPanel />
+        </TabsContent>
+
+        <WeeklyPulseSheet open={weeklyPulseOpen} onOpenChange={setWeeklyPulseOpen} />
+    </Tabs>
   );
 }

@@ -142,9 +142,9 @@ export function TodayTimelineCard({
   }, [showAllTemplate, templateBlocks, isToday, activeTemplateIdx, nowHHmm, blockConflicts]);
 
   return (
-    <Card className="min-w-0">
-      <CardHeader className="flex flex-nowrap flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 min-w-0">
+    <Card className="min-w-0 py-0 gap-0 overflow-hidden">
+      <CardHeader className="flex flex-nowrap flex-row items-center justify-between gap-2 px-4 py-3 border-b border-border">
+        <CardTitle className="flex items-center gap-2 min-w-0 text-sm font-semibold">
           <CalendarDays className="size-4 text-accent shrink-0" aria-hidden="true" />
           <span className="truncate">
             {isToday ? 'Dòng thời gian hôm nay' : `Dòng thời gian ${formatDdMmVn(dateVn)}`}
@@ -158,26 +158,26 @@ export function TodayTimelineCard({
         <div className="flex items-center gap-1 shrink-0">
           <Button
             variant="ghost"
-            size="sm"
+            size="xs"
             onClick={onAddEvent}
             aria-label="Thêm sự kiện mới"
-            className="min-h-10 sm:min-h-8 px-2"
+            className="min-h-9 sm:min-h-7 px-2"
           >
-            <Plus className="size-4 sm:size-3.5" aria-hidden="true" />
+            <Plus className="size-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Sự kiện</span>
           </Button>
           <Button
             variant="outline"
-            size="sm"
+            size="xs"
             onClick={() => startTransition(() => navigate('/calendar'))}
-            className="min-h-10 sm:min-h-8 px-2.5"
+            className="min-h-9 sm:min-h-7 px-2.5"
           >
             Lịch
           </Button>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-3">
+      <CardContent className="p-3.5 space-y-3">
         {loading ? (
           <div className="space-y-2.5">
             <Skeleton className="h-12 w-full rounded-lg" />
@@ -236,7 +236,7 @@ export function TodayTimelineCard({
                             checked={isDone}
                             onCheckedChange={(v) =>
                               updateTask.mutate({
-                                id: ev.id,
+                                id: ev.taskId ?? ev.id,
                                 payload: { status: v ? 'done' : 'todo' }
                               })
                             }
@@ -255,14 +255,14 @@ export function TodayTimelineCard({
                               {ev.title}
                             </span>
                             {isLiveNow && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-surface/85 px-1.5 py-0.5 text-[10px] font-semibold text-accent shrink-0">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-surface/85 px-1.5 py-0.5 text-xs font-semibold text-accent shrink-0">
                                 <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
                                 Đang diễn ra
                               </span>
                             )}
                           </div>
                           {(ev.source === 'google' || ev.notes) && (
-                            <div className="text-[11px] opacity-85 truncate">
+                            <div className="text-xs opacity-85 truncate">
                               {ev.source === 'google' ? 'Google · Chỉ đọc' : ev.notes}
                             </div>
                           )}
@@ -276,12 +276,23 @@ export function TodayTimelineCard({
             )}
 
             {visibleItems.length === 0 && templateBlocks.length === 0 && (
-              <p className="text-xs text-ink-muted py-1">Chưa có sự kiện nào trong ngày.</p>
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-bg/50 px-3 py-2.5">
+                <p className="text-xs text-ink-muted">Hôm nay đang thoáng lịch.</p>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => startTransition(() => navigate('/calendar'))}
+                  className="bg-surface text-ink min-h-8 sm:min-h-7 shrink-0"
+                >
+                  + Thêm lịch
+                </Button>
+              </div>
             )}
 
             {templateBlocks.length > 0 && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-wider text-ink-muted pt-1 flex-wrap">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono uppercase tracking-wider text-ink-muted pt-1 flex-wrap">
                   <span>Khung mẫu</span>
                   <div className="flex items-center gap-2">
                     {hardConflictCount > 0 && (
@@ -347,7 +358,7 @@ export function TodayTimelineCard({
                             {b.hard && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-4 px-1.5"
+                                className="text-xs h-4 px-1.5"
                                 title="Khung giờ cố định, không nên dời"
                               >
                                 cố định
@@ -356,7 +367,7 @@ export function TodayTimelineCard({
                             {hasConflict && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-4 px-1.5 text-status-warning-fg bg-status-warning-soft border-status-warning/40 gap-1"
+                                className="text-xs h-4 px-1.5 text-status-warning-fg bg-status-warning-soft border-status-warning/40 gap-1"
                               >
                                 <AlertTriangle className="size-2.5" aria-hidden="true" />
                                 Trùng: {conflicts[0].title}
@@ -364,7 +375,7 @@ export function TodayTimelineCard({
                               </Badge>
                             )}
                           </div>
-                          {b.s && <p className="text-[11px] text-ink-muted mt-0.5">{b.s}</p>}
+                          {b.s && <p className="text-xs text-ink-muted mt-0.5">{b.s}</p>}
                         </div>
                       </li>
                     );

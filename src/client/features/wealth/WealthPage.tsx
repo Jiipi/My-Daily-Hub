@@ -10,6 +10,7 @@ import {
   Wrench
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
 import { StatTile } from '@/components/ui/stat-tile';
 import { ErrorState } from '@/components/ui/state-blocks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -150,41 +151,62 @@ export function WealthPage() {
     (activeTab === 'maintenance' && maintenance.length >= 25 && !maintenanceFormOpen);
 
   return (
-    <div className="space-y-6">
-      {/* Hero Bento Header */}
-      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
-            Ví &amp; Deal
-          </h1>
-          <p className="text-sm text-ink-secondary">
-            Chờ mua giữ ví, săn đáy Steam và bảo dưỡng định kỳ.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Làm mới dữ liệu"
-            title="Làm mới dữ liệu"
-            onClick={handleRefreshAll}
-            className="min-h-10 min-w-10 sm:min-h-9 sm:min-w-9 shrink-0"
-          >
-            <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            disabled={isAddDisabled}
-            onClick={handleContextualAdd}
-            className="min-h-10 sm:min-h-9"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{CONTEXTUAL_CTA_LABEL[activeTab]}</span>
-          </Button>
-        </div>
-      </section>
+    <Tabs
+      value={activeTab}
+      onValueChange={(val) => changeTab(val as WealthTab)}
+      className="space-y-4"
+    >
+      <PageHeader
+        title="Ví & Deal"
+        description="Chờ mua giữ ví, săn đáy Steam và bảo dưỡng định kỳ."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Làm mới dữ liệu"
+              title="Làm mới dữ liệu"
+              onClick={handleRefreshAll}
+            >
+              <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isAddDisabled}
+              onClick={handleContextualAdd}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{CONTEXTUAL_CTA_LABEL[activeTab]}</span>
+            </Button>
+          </div>
+        }
+      >
+        <TabsList className="w-full sm:w-fit grid grid-cols-3 sm:inline-flex">
+          <TabsTrigger value="cooling" className="gap-1.5 text-xs">
+            <ShieldAlert className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Chờ mua</span>
+            <span className="font-mono text-xs tabular-nums text-ink-muted shrink-0">
+              ({cooling?.items.length ?? 0})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="games" className="gap-1.5 text-xs">
+            <Gamepad2 className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Giá Steam</span>
+            <span className="font-mono text-xs tabular-nums text-ink-muted shrink-0">
+              ({games.length})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="maintenance" className="gap-1.5 text-xs">
+            <Wrench className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Bảo dưỡng</span>
+            <span className="font-mono text-xs tabular-nums text-ink-muted shrink-0">
+              ({maintenance.length})
+            </span>
+          </TabsTrigger>
+        </TabsList>
+      </PageHeader>
 
       {/* 4 Clickable Hero KPI StatTiles */}
       <section
@@ -243,7 +265,7 @@ export function WealthPage() {
           onRetry={handleRefreshAll}
         />
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-4">
           {(protectionQuery.isError || gamesQuery.isError) && (
             <ErrorState
               compact
@@ -257,77 +279,38 @@ export function WealthPage() {
             />
           )}
 
-          <Tabs
-            value={activeTab}
-            onValueChange={(val) => changeTab(val as WealthTab)}
-            className="space-y-5"
-          >
-            <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto grid grid-cols-3 w-full sm:w-fit gap-1 p-1 bg-surface-2">
-              <TabsTrigger
-                value="cooling"
-                className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
-              >
-                <ShieldAlert className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Chờ mua</span>
-                <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
-                  ({cooling?.items.length ?? 0})
-                </span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="games"
-                className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
-              >
-                <Gamepad2 className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Giá Steam</span>
-                <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
-                  ({games.length})
-                </span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="maintenance"
-                className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
-              >
-                <Wrench className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Bảo dưỡng</span>
-                <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
-                  ({maintenance.length})
-                </span>
-              </TabsTrigger>
-            </TabsList>
+          <TabsContent value="cooling" className="mt-0">
+            <CoolingVaultSection
+              cooling={cooling}
+              isLoading={protectionQuery.isLoading}
+              formOpen={coolingFormOpen}
+              onFormOpenChange={setCoolingFormOpen}
+              onSwitchToMaintenance={handleSwitchToMaintenance}
+            />
+          </TabsContent>
 
-            <TabsContent value="cooling" className="mt-0">
-              <CoolingVaultSection
-                cooling={cooling}
-                isLoading={protectionQuery.isLoading}
-                formOpen={coolingFormOpen}
-                onFormOpenChange={setCoolingFormOpen}
-                onSwitchToMaintenance={handleSwitchToMaintenance}
-              />
-            </TabsContent>
+          <TabsContent value="games" className="mt-0">
+            <GameRadarSection
+              games={games}
+              isLoading={gamesQuery.isLoading}
+              formOpen={gamesFormOpen}
+              onFormOpenChange={setGamesFormOpen}
+              onJumpToCooling={() => changeTab('cooling')}
+            />
+          </TabsContent>
 
-            <TabsContent value="games" className="mt-0">
-              <GameRadarSection
-                games={games}
-                isLoading={gamesQuery.isLoading}
-                formOpen={gamesFormOpen}
-                onFormOpenChange={setGamesFormOpen}
-                onJumpToCooling={() => changeTab('cooling')}
-              />
-            </TabsContent>
-
-            <TabsContent value="maintenance" className="mt-0">
-              <MaintenanceSection
-                maintenance={maintenance}
-                isLoading={protectionQuery.isLoading}
-                formOpen={maintenanceFormOpen}
-                onFormOpenChange={setMaintenanceFormOpen}
-                prefillName={maintenancePrefill}
-                onConsumePrefill={handleConsumeMaintenancePrefill}
-              />
-            </TabsContent>
-          </Tabs>
+          <TabsContent value="maintenance" className="mt-0">
+            <MaintenanceSection
+              maintenance={maintenance}
+              isLoading={protectionQuery.isLoading}
+              formOpen={maintenanceFormOpen}
+              onFormOpenChange={setMaintenanceFormOpen}
+              prefillName={maintenancePrefill}
+              onConsumePrefill={handleConsumeMaintenancePrefill}
+            />
+          </TabsContent>
         </div>
       )}
-    </div>
+    </Tabs>
   );
 }

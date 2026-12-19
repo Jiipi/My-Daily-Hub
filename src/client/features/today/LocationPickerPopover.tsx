@@ -129,7 +129,7 @@ export function LocationPickerPopover({
             <MapPin className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
             <span className="max-w-40 truncate">{currentName}</span>
             {currentSource === 'gps' && (
-              <span className="hidden rounded bg-surface px-1 font-mono text-[10px] text-ink-muted sm:inline">
+              <span className="hidden rounded bg-surface px-1 font-mono text-xs text-ink-muted sm:inline">
                 GPS
               </span>
             )}
@@ -170,7 +170,7 @@ export function LocationPickerPopover({
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-[11px] font-medium text-ink-muted">
+          <p className="text-xs font-medium text-ink-muted">
             {debouncedQuery.length >= 2
               ? searchQuery.isFetching
                 ? 'Đang tìm khu vực…'
@@ -194,7 +194,7 @@ export function LocationPickerPopover({
                     className="flex min-h-11 sm:min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-1.5 text-left text-xs text-ink hover:border-border hover:bg-surface-2"
                   >
                     <span className="truncate font-medium">{opt.name}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-ink-muted">
+                    <span className="shrink-0 font-mono text-xs text-ink-muted">
                       {opt.latitude.toFixed(2)}, {opt.longitude.toFixed(2)}
                     </span>
                   </button>

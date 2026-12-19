@@ -146,11 +146,12 @@ export async function syncYoutubeRssSignals(env: Env): Promise<{ syncedVideos: n
 
         for (const entry of parsedEntries.slice(0, 2)) {
           const existingSig = await env.DB.prepare(
-            `SELECT pain_question FROM youtube_pain_signals WHERE video_id = ?`
+            `SELECT id, pain_question FROM youtube_pain_signals WHERE video_id = ?`
           )
             .bind(entry.videoId)
-            .first<{ pain_question: string | null }>();
+            .first<{ id: string; pain_question: string | null }>();
 
+          const isNewVideo = !existingSig;
           const question = existingSig?.pain_question
             ? existingSig.pain_question
             : await fetchTopQuestionComment(entry.videoId, env.YOUTUBE_API_KEY);
@@ -175,7 +176,9 @@ export async function syncYoutubeRssSignals(env: Env): Promise<{ syncedVideos: n
               nowIso
             )
             .run();
-          syncedVideos++;
+          if (isNewVideo) {
+            syncedVideos++;
+          }
         }
       }
     } catch {
@@ -373,7 +376,7 @@ export async function loadContentWorkspaceData(db: HubDatabase): Promise<{
     db
       .prepare(
         `SELECT id, video_id, video_title, video_url, channel_title, published_at, pain_question, hook_analysis_json
-         FROM youtube_pain_signals ORDER BY published_at DESC LIMIT 15`
+         FROM youtube_pain_signals ORDER BY published_at DESC LIMIT 50`
       )
       .all<{
         id: string;
@@ -390,7 +393,7 @@ export async function loadContentWorkspaceData(db: HubDatabase): Promise<{
         `SELECT id, date_vn, source_type, source_ref_id, source_summary, pillar, hooks_json, outline_json, status, created_at
          FROM content_bridge_ideas
          WHERE status != 'archived'
-         ORDER BY created_at DESC LIMIT 15`
+         ORDER BY created_at DESC LIMIT 50`
       )
       .all<{
         id: string;

@@ -215,8 +215,16 @@ export async function creditCoolingItemToFund(
   }
 
   const currentMoney = Number(parsedDoc.money) || 0;
-  const nextMoneyVnd = Math.min(1_000_000_000, Math.max(0, Math.round(currentMoney + row.price_vnd)));
-  const mergedDoc = { ...parsedDoc, money: nextMoneyVnd };
+  const currentFundCredit = Number(parsedDoc.fundCredit) || 0;
+  const nextMoneyVnd = Math.min(
+    10_000_000_000,
+    Math.max(0, Math.round(currentMoney + row.price_vnd))
+  );
+  const nextFundCreditVnd = Math.min(
+    10_000_000_000,
+    Math.max(0, Math.round(currentFundCredit + row.price_vnd))
+  );
+  const mergedDoc = { ...parsedDoc, money: nextMoneyVnd, fundCredit: nextFundCreditVnd };
 
   await db
     .prepare(

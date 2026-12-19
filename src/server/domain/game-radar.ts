@@ -280,11 +280,17 @@ export async function refreshGameDealsVnd(
           currentVnd = steam.currentVnd;
           regularVnd = steam.regularVnd;
           discountPct = steam.discountPct;
+          if (g.steamAppId) {
+            storeUrl = `https://store.steampowered.com/app/${g.steamAppId}`;
+          }
         }
       } else if (steam) {
         currentVnd = steam.currentVnd;
         regularVnd = steam.regularVnd;
         discountPct = steam.discountPct;
+        if (g.steamAppId) {
+          storeUrl = `https://store.steampowered.com/app/${g.steamAppId}`;
+        }
       } else if (itad) {
         currentVnd = itad.currentVnd;
         regularVnd = itad.regularVnd;

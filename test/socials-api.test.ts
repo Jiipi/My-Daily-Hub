@@ -9,7 +9,13 @@ import {
   parseSocialProfileUrl,
   SOCIAL_PLATFORM_IDS
 } from '../src/shared/social-platforms';
-import type { SocialAccountView, SocialOverviewResponse, SocialPostItem } from '../src/shared/types';
+import { parseYoutubeSocialAtomFeed } from '../src/server/domain/social-sync';
+import type {
+  SocialAccountView,
+  SocialMetricSnapshot,
+  SocialOverviewResponse,
+  SocialPostItem
+} from '../src/shared/types';
 
 function jsonRes(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -235,5 +241,216 @@ describe('Mạng xã hội 10 nền tảng (/api/socials)', () => {
     const ttView = ov.accounts.find((a) => a.id === ttAcc.id)!;
     expect(ttView.metricPrimary).toBe(1350);
     expect(ttView.deltaPrimary7d).toBe(350);
+  });
+
+  it('hỗ trợ YouTube Atom views/likes, Channel Kit bền qua sync, thêm/xoá snapshot đơn lẻ và details/perPlatformOverrides', async () => {
+    // 1. Unit test parseYoutubeSocialAtomFeed extracting real views & likes
+    const sampleXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+        <entry>
+          <yt:videoId>dQw4w9WgXcQ</yt:videoId>
+          <title>Xây Hub Cá Nhân Trong 1 Tuần</title>
+          <published>2026-12-15T08:00:00+00:00</published>
+          <media:group>
+            <media:thumbnail url="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"/>
+            <media:community>
+              <media:starRating count="640" average="4.95"/>
+              <media:statistics views="12850"/>
+            </media:community>
+          </media:group>
+        </entry>
+      </feed>`;
+    const parsedVideos = parseYoutubeSocialAtomFeed(sampleXml, 'Hưng Builder');
+    expect(parsedVideos).toHaveLength(1);
+    expect(parsedVideos[0].videoId).toBe('dQw4w9WgXcQ');
+    expect(parsedVideos[0].viewsCount).toBe(12850);
+    expect(parsedVideos[0].likesCount).toBe(640);
+
+    // 2. Mock YouTube 0-key channel OG + Atom feed AND GitHub languagesPct/totalForks
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === 'https://www.youtube.com/@hungbuilder') {
+        return new Response(
+          `<html><head>
+            <meta property="og:title" content="Hưng Builder - YouTube" />
+            <meta property="og:image" content="https://yt3.googleusercontent.com/avatar.jpg" />
+            <meta property="og:description" content="Kênh chia sẻ lập trình & tối giản" />
+          </head><body>{"externalId":"UC1234567890123456789012"}</body></html>`,
+          { status: 200, headers: { 'Content-Type': 'text/html' } }
+        );
+      }
+      if (url === 'https://www.youtube.com/feeds/videos.xml?channel_id=UC1234567890123456789012') {
+        return new Response(sampleXml, { status: 200, headers: { 'Content-Type': 'application/atom+xml' } });
+      }
+      if (url === 'https://api.github.com/users/devkit') {
+        return jsonRes({
+          login: 'devkit',
+          name: 'Dev Kit',
+          avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
+          bio: 'TypeScript engineer',
+          followers: 50,
+          following: 12,
+          public_repos: 3,
+          blog: 'https://devkit.vn',
+          location: 'Da Nang',
+          created_at: '2022-01-10T00:00:00Z'
+        });
+      }
+      if (url.startsWith('https://api.github.com/users/devkit/repos')) {
+        return jsonRes([
+          {
+            name: 'repo-a',
+            html_url: 'https://github.com/devkit/repo-a',
+            description: 'Main app',
+            stargazers_count: 30,
+            forks_count: 7,
+            language: 'TypeScript',
+            pushed_at: '2026-12-14T10:00:00Z'
+          },
+          {
+            name: 'repo-b',
+            html_url: 'https://github.com/devkit/repo-b',
+            description: 'Tooling',
+            stargazers_count: 10,
+            forks_count: 3,
+            language: 'TypeScript',
+            pushed_at: '2026-12-11T10:00:00Z'
+          },
+          {
+            name: 'repo-c',
+            html_url: 'https://github.com/devkit/repo-c',
+            description: 'Scripts',
+            stargazers_count: 5,
+            forks_count: 2,
+            language: 'Python',
+            pushed_at: '2026-12-09T10:00:00Z'
+          }
+        ]);
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    // 3. Create YouTube channel & save Channel Kit -> verify sync preserves Channel Kit + populates OG avatar/feed views
+    const ytRes = await call('/api/socials/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        platform: 'youtube',
+        displayName: 'Hưng Builder',
+        handle: '@hungbuilder'
+      })
+    });
+    expect(ytRes.status).toBe(201);
+    const ytAcc = ((await ytRes.json()) as { account: SocialAccountView }).account;
+
+    const kitPatch = await call(`/api/socials/accounts/${ytAcc.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        extraKit: {
+          weeklyTargetPosts: 3,
+          bestPostTimes: ['11:30', '19:30'],
+          pillars: ['Build in public', 'DevOps'],
+          hashtagSets: [{ id: 'hs-1', name: 'Tech VN', tags: '#laptrinh #danang' }],
+          ctaTemplate: 'Đăng ký kênh để xem tập tiếp theo!',
+          quickLinks: [{ label: 'Canva Thumbnail', url: 'https://www.canva.com/' }]
+        }
+      })
+    });
+    expect(kitPatch.status).toBe(200);
+    const patchedYt = ((await kitPatch.json()) as { account: SocialAccountView }).account;
+    expect(patchedYt.extra.weeklyTargetPosts).toBe(3);
+    expect(patchedYt.extra.hashtagSets?.[0]?.name).toBe('Tech VN');
+
+    const ytSync = await call(`/api/socials/accounts/${ytAcc.id}/sync`, { method: 'POST' });
+    expect(ytSync.status).toBe(200);
+    const ytSynced = ((await ytSync.json()) as { ok: boolean; account: SocialAccountView }).account;
+    expect(ytSynced.avatarUrl).toBe('https://yt3.googleusercontent.com/avatar.jpg');
+    expect(ytSynced.extra.recentItems?.[0]?.viewsCount).toBe(12850);
+    expect(ytSynced.extra.recentItems?.[0]?.likesCount).toBe(640);
+    expect(ytSynced.extra.recentItems?.[0]?.metricLabel).toContain('xem');
+    // Crucial: extraKit MUST survive sync!
+    expect(ytSynced.extra.weeklyTargetPosts).toBe(3);
+    expect(ytSynced.extra.ctaTemplate).toBe('Đăng ký kênh để xem tập tiếp theo!');
+    expect(ytSynced.extra.hashtagSets).toHaveLength(1);
+
+    // 4. GitHub enriched languagesPct & totalForks
+    const gh2Res = await call('/api/socials/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ platform: 'github', displayName: 'Dev Kit', handle: 'devkit' })
+    });
+    const gh2Acc = ((await gh2Res.json()) as { account: SocialAccountView }).account;
+    const gh2Sync = await call(`/api/socials/accounts/${gh2Acc.id}/sync`, { method: 'POST' });
+    const gh2Synced = ((await gh2Sync.json()) as { account: SocialAccountView }).account;
+    expect(gh2Synced.extra.totalForks).toBe(12);
+    expect(gh2Synced.extra.languagesPct?.[0]?.name).toBe('TypeScript');
+    expect(gh2Synced.extra.languagesPct?.[0]?.pct).toBe(67);
+
+    // 5. Single snapshot upsert with note & delete
+    const snapRes = await call(`/api/socials/accounts/${ytAcc.id}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({
+        dateVn: '2026-12-10',
+        metricPrimary: 1500,
+        metricSecondary: 42000,
+        metricTertiary: 25,
+        note: 'Video lên đề xuất'
+      })
+    });
+    expect(snapRes.status).toBe(201);
+    const snapBody = (await snapRes.json()) as { ok: boolean; snapshot: SocialMetricSnapshot };
+    expect(snapBody.snapshot.note).toBe('Video lên đề xuất');
+
+    const delSnapRes = await call(`/api/socials/snapshots/${snapBody.snapshot.id}`, {
+      method: 'DELETE'
+    });
+    expect(delSnapRes.status).toBe(200);
+
+    // 6. Campaign with details (hook) + perPlatformOverrides + default 4-step checklist + PATCH details/shares
+    const camp2 = await call('/api/socials/campaigns', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Chiến dịch kiểm thử chi tiết',
+        captionDraft: 'Caption gốc chung',
+        platforms: ['youtube', 'threads'],
+        status: 'drafting',
+        details: {
+          hook: '3 giây mở đầu cực cuốn'
+        },
+        perPlatformOverrides: {
+          threads: {
+            captionDraft: 'Caption rút gọn riêng cho Threads dưới 500 ký tự',
+            format: 'thread'
+          }
+        }
+      })
+    });
+    expect(camp2.status).toBe(201);
+    const camp2Body = (await camp2.json()) as { posts: SocialPostItem[] };
+    const ytPost = camp2Body.posts.find((p) => p.platform === 'youtube')!;
+    const thPost = camp2Body.posts.find((p) => p.platform === 'threads')!;
+    expect(ytPost.captionDraft).toBe('Caption gốc chung');
+    expect(ytPost.details.hook).toBe('3 giây mở đầu cực cuốn');
+    expect(ytPost.details.checklist?.length).toBeGreaterThanOrEqual(4);
+    expect(thPost.captionDraft).toBe('Caption rút gọn riêng cho Threads dưới 500 ký tự');
+
+    const patchPost = await call(`/api/socials/posts/${ytPost.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        views: 2000,
+        likes: 120,
+        comments: 30,
+        shares: 50,
+        details: {
+          hook: 'Hook đã tinh chỉnh',
+          scriptOutline: '1. Intro\n2. Demo',
+          checklist: [{ id: 'c1', label: 'Quay xong', done: true }],
+          notes: 'Giữ chân tốt'
+        }
+      })
+    });
+    expect(patchPost.status).toBe(200);
+    const patchedPost = ((await patchPost.json()) as { post: SocialPostItem }).post;
+    expect(patchedPost.shares).toBe(50);
+    expect(patchedPost.details.hook).toBe('Hook đã tinh chỉnh');
+    expect(patchedPost.details.checklist?.[0]?.done).toBe(true);
   });
 });

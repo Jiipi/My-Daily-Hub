@@ -122,22 +122,51 @@ export function WardrobeGapsAndPreBuySection({
   useEffect(() => {
     if (initialCheckName) {
       setCandName(initialCheckName);
+      const lower = initialCheckName.toLowerCase();
+      if (/\b(quần|jean|jeans|kaki|short|trousers|chino)\b/i.test(lower)) {
+        setCandCategory('bottom');
+      } else if (/\b(khoác|jacket|hoodie|cardigan|blazer|áo mưa|windbreaker)\b/i.test(lower)) {
+        setCandCategory('outerwear');
+      } else if (/\b(giày|dép|sandal|sneaker|boot|loafer)\b/i.test(lower)) {
+        setCandCategory('shoes');
+      }
+      if (/\b(jean|denim)\b/i.test(lower)) setCandMaterial('denim');
+      else if (/\b(len|nỉ|knit|wool|fleece)\b/i.test(lower)) setCandMaterial('knit');
+      else if (/\b(da|leather)\b/i.test(lower)) setCandMaterial('leather');
+      else if (/\b(linen|đũi)\b/i.test(lower)) setCandMaterial('linen');
+      else if (/\b(dù|nylon|poly|gore)\b/i.test(lower)) {
+        setCandMaterial('nylon');
+        setCandWaterSafe(true);
+      }
+      if (/\b(trắng|white|kem)\b/i.test(lower)) setCandColor('Trắng');
+      else if (/\b(xanh|blue|navy)\b/i.test(lower)) setCandColor('Xanh navy');
+      else if (/\b(xám|grey|gray)\b/i.test(lower)) setCandColor('Xám');
+      else if (/\b(be|beige|nâu)\b/i.test(lower)) setCandColor('Be');
       setFormOpen(true);
       onConsumeInitialCheckName?.();
     }
   }, [initialCheckName, onConsumeInitialCheckName]);
 
   const checkMutation = useMutation({
-    mutationFn: () =>
-      api.checkWardrobePurchase({
+    mutationFn: () => {
+      const warmthByMaterial: Record<string, number> = {
+        linen: 1,
+        cotton: 2,
+        nylon: 2,
+        denim: 3,
+        knit: 4,
+        leather: 4
+      };
+      return api.checkWardrobePurchase({
         name: candName.trim(),
         category: candCategory,
         colorPrimary: candColor.trim(),
         material: candMaterial,
-        warmthLevel: candMaterial === 'linen' ? 1 : 2,
+        warmthLevel: warmthByMaterial[candMaterial] ?? 2,
         waterSafe: candWaterSafe,
         climateModes: candModes.length > 0 ? candModes : ['dry_warm']
-      }),
+      });
+    },
     onSuccess: (res) => {
       setCheckResult(res);
     },
@@ -215,10 +244,10 @@ export function WardrobeGapsAndPreBuySection({
                     <Badge
                       className={
                         cov.status === 'solid'
-                          ? 'bg-status-success-soft text-status-success-fg border border-status-success/25 text-[10px]'
+                          ? 'bg-status-success-soft text-status-success-fg border border-status-success/25 text-xs'
                           : cov.status === 'thin'
-                            ? 'bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]'
-                            : 'bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[10px]'
+                            ? 'bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs'
+                            : 'bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-xs'
                       }
                     >
                       {cov.status === 'solid'
@@ -228,7 +257,7 @@ export function WardrobeGapsAndPreBuySection({
                           : 'Thiếu'}
                     </Badge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums text-ink-secondary">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-ink-secondary">
                     <span>Áo {cov.tops}</span>
                     <span>Quần {cov.bottoms}</span>
                     <span>Khoác {cov.outerwear}</span>
@@ -272,7 +301,7 @@ export function WardrobeGapsAndPreBuySection({
                       <GarmentThumb item={matched} alt={u.name} />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium text-ink truncate">{u.name}</p>
-                        <p className="text-[11px] font-mono tabular-nums text-ink-muted truncate">
+                        <p className="text-xs font-mono tabular-nums text-ink-muted truncate">
                           {u.colorPrimary} · mặc {u.wearCount} lần
                           {u.daysUnworn !== null ? ` · ${u.daysUnworn}d` : ''}
                         </p>
@@ -454,7 +483,7 @@ export function WardrobeGapsAndPreBuySection({
 
                 {checkResult.similarOwnedItems.length > 0 && (
                   <div className="pt-2.5 border-t border-border space-y-2">
-                    <p className="text-[11px] font-semibold text-ink-secondary">
+                    <p className="text-xs font-semibold text-ink-secondary">
                       Món tương tự đã có trong tủ ({checkResult.similarOwnedItems.length}):
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -468,7 +497,7 @@ export function WardrobeGapsAndPreBuySection({
                             <GarmentThumb item={matched} alt={s.name} />
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-medium text-ink truncate">{s.name}</p>
-                              <p className="text-[11px] text-ink-muted truncate">
+                              <p className="text-xs text-ink-muted truncate">
                                 {s.colorPrimary} · {s.material} · mặc {s.wearCount} lần
                               </p>
                             </div>
@@ -515,7 +544,7 @@ export function WardrobeGapsAndPreBuySection({
               <h2 className="text-base font-semibold text-ink truncate">Điểm tin Xu hướng Tuần</h2>
             </CardTitle>
             {digest?.periodKey && (
-              <span className="hidden sm:inline font-mono text-[11px] text-ink-muted tabular-nums">
+              <span className="hidden sm:inline font-mono text-xs text-ink-muted tabular-nums">
                 {digest.periodKey}
               </span>
             )}
@@ -607,13 +636,13 @@ export function WardrobeGapsAndPreBuySection({
                               href={safeUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary hover:border-accent hover:text-accent shrink-0"
+                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-secondary hover:border-accent hover:text-accent shrink-0"
                             >
                               <span>{f.sourceLabel}</span>
                               <ExternalLink className="size-2.5" aria-hidden="true" />
                             </a>
                           ) : (
-                            <Badge variant="outline" className="text-[10px] shrink-0">
+                            <Badge variant="outline" className="text-xs shrink-0">
                               {f.sourceLabel}
                             </Badge>
                           )}
@@ -625,7 +654,7 @@ export function WardrobeGapsAndPreBuySection({
 
                         {f.matchedClosetItems.length > 0 && (
                           <div className="space-y-1.5 pt-1">
-                            <p className="text-[11px] font-medium text-ink-muted">
+                            <p className="text-xs font-medium text-ink-muted">
                               Phối ngay bằng đồ sẵn có:
                             </p>
                             <div className="flex flex-wrap gap-1.5">
@@ -634,7 +663,7 @@ export function WardrobeGapsAndPreBuySection({
                                 return (
                                   <span
                                     key={m.id}
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface pr-2 pl-1 py-0.5 text-[11px] text-ink max-w-full"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface pr-2 pl-1 py-0.5 text-xs text-ink max-w-full"
                                   >
                                     {owned?.imageUrl ? (
                                       <img
@@ -661,7 +690,7 @@ export function WardrobeGapsAndPreBuySection({
                         )}
                       </div>
 
-                      <p className="rounded-[var(--radius-sm)] border border-status-success/25 bg-status-success-soft/45 px-2.5 py-1.5 text-[11px] text-status-success-fg">
+                      <p className="rounded-[var(--radius-sm)] border border-status-success/25 bg-status-success-soft/45 px-2.5 py-1.5 text-xs text-status-success-fg">
                         <strong className="font-semibold">Giữ ví: </strong>
                         {f.antiShoppingTip}
                       </p>

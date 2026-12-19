@@ -197,11 +197,27 @@ export async function loadAuthUserById(
   return row ? mapAuthUserRow(row) : null;
 }
 
+function extractSessionToken(c: Context<{ Bindings: Env }>): {
+  token: string | null;
+  source: 'cookie' | 'bearer' | null;
+} {
+  const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
+  if (cookieToken && cookieToken.length >= 32) {
+    return { token: cookieToken, source: 'cookie' };
+  }
+  const authHeader = c.req.header('authorization')?.trim() ?? '';
+  const bearerMatch = authHeader.match(/^Bearer\s+([A-Za-z0-9_-]{32,128})$/i);
+  if (bearerMatch?.[1]) {
+    return { token: bearerMatch[1], source: 'bearer' };
+  }
+  return { token: null, source: null };
+}
+
 export async function createSessionForUser(
   c: Context<{ Bindings: Env }>,
   userId: string,
   loginMethod: AuthLoginMethod
-): Promise<{ sessionId: string; user: AuthUserView | null }> {
+): Promise<{ sessionId: string; user: AuthUserView | null; rawToken: string }> {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const rawToken = generateSessionToken();
@@ -244,7 +260,7 @@ export async function createSessionForUser(
   });
 
   const user = await loadAuthUserById(c.env.DB, userId);
-  return { sessionId, user };
+  return { sessionId, user, rawToken };
 }
 
 export async function validateSessionCookie(
@@ -253,7 +269,7 @@ export async function validateSessionCookie(
   const cached = requestSessionMap.get(c.req.raw);
   if (cached) return cached;
 
-  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+  const { token: rawToken, source } = extractSessionToken(c);
   if (!rawToken || rawToken.length < 32) return null;
 
   const tokenHash = await sha256Hex(rawToken);
@@ -299,14 +315,16 @@ export async function validateSessionCookie(
       .bind(new Date(now).toISOString(), nextExpiry, tokenHash)
       .run();
 
-    const isHttps = isHttpsRequest(c);
-    setCookie(c, SESSION_COOKIE_NAME, rawToken, {
-      httpOnly: true,
-      secure: isHttps,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: SESSION_TTL_SECONDS
-    });
+    if (source === 'cookie') {
+      const isHttps = isHttpsRequest(c);
+      setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: 'Lax',
+        path: '/',
+        maxAge: SESSION_TTL_SECONDS
+      });
+    }
   }
 
   const validated: ValidatedSession = {
@@ -371,7 +389,7 @@ export async function verifyPasswordLoginAndCreateSession(
   email: string,
   password: string
 ): Promise<
-  | { ok: true; user: AuthUserView }
+  | { ok: true; user: AuthUserView; rawToken: string }
   | { ok: false; status: 401 | 429; error: string }
 > {
   const db = c.env.DB;
@@ -430,7 +448,8 @@ export async function verifyPasswordLoginAndCreateSession(
   const created = await createSessionForUser(c, userRow.id, 'password');
   return {
     ok: true,
-    user: created.user ?? mapAuthUserRow(userRow)
+    user: created.user ?? mapAuthUserRow(userRow),
+    rawToken: created.rawToken
   };
 }
 
@@ -494,7 +513,7 @@ export async function setupInitialOwnerAndCreateSession(
 }
 
 export async function clearCurrentSession(c: Context<{ Bindings: Env }>): Promise<void> {
-  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+  const { token: rawToken } = extractSessionToken(c);
   if (rawToken) {
     const tokenHash = await sha256Hex(rawToken);
     await c.env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(tokenHash).run();

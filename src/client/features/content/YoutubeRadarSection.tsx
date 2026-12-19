@@ -29,6 +29,7 @@ import {
   useAddYoutubeChannel,
   useAnalyzeYoutubeVideo,
   useDeleteYoutubeChannel,
+  useDeleteYoutubeSignal,
   useGenerateContentBridge,
   useSyncYoutubeRss
 } from './queries';
@@ -75,6 +76,7 @@ export function YoutubeRadarSection({
   const deleteChannelMutation = useDeleteYoutubeChannel();
   const syncRssMutation = useSyncYoutubeRss();
   const analyzeVideoMutation = useAnalyzeYoutubeVideo();
+  const deleteSignalMutation = useDeleteYoutubeSignal();
   const generateBridgeMutation = useGenerateContentBridge();
 
   const [openTool, setOpenTool] = useState<ToolPanel>(() =>
@@ -240,7 +242,7 @@ export function YoutubeRadarSection({
           <div className="flex items-center gap-2 min-w-0">
             <Video className="size-4 text-accent shrink-0" aria-hidden="true" />
             <CardTitle>
-              <h2 className="font-display text-xl font-semibold text-ink">Video YouTube</h2>
+              <h2 className="font-display text-xl font-normal text-ink">Video YouTube</h2>
             </CardTitle>
             <span className="font-mono text-xs tabular-nums text-ink-muted">
               {signals.length}
@@ -409,7 +411,7 @@ export function YoutubeRadarSection({
                 </div>
               </form>
 
-              <p className="flex items-start gap-1.5 text-[11px] text-ink-muted leading-relaxed">
+              <p className="flex items-start gap-1.5 text-xs text-ink-muted leading-relaxed">
                 <Info className="size-3.5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   Mẹo lấy Channel ID: mở trang kênh YouTube → bấm{' '}
@@ -442,7 +444,7 @@ export function YoutubeRadarSection({
                           className={cn(
                             'rounded-full inline-flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0',
                             confirming
-                              ? 'min-h-9 sm:min-h-6 px-2 bg-status-danger-soft text-status-danger-fg border border-status-danger/35 text-[11px] font-medium'
+                              ? 'min-h-9 sm:min-h-6 px-2 bg-status-danger-soft text-status-danger-fg border border-status-danger/35 text-xs font-medium'
                               : 'min-h-10 min-w-10 sm:min-h-6 sm:min-w-6 text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft'
                           )}
                         >
@@ -547,7 +549,7 @@ export function YoutubeRadarSection({
                 return (
                   <article
                     key={sig.id}
-                    className="rounded-[var(--radius-lg)] border border-border bg-bg overflow-hidden min-w-0"
+                    className="rounded-xl border border-border bg-surface-2/45 overflow-hidden min-w-0"
                   >
                     <div className="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-start gap-3">
                       {/* 16:9 YouTube Thumbnail */}
@@ -599,7 +601,7 @@ export function YoutubeRadarSection({
                             {publishedLabel && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                                <span className="inline-flex items-center gap-1 font-mono text-xs tabular-nums">
                                   <Clock className="size-3" aria-hidden="true" />
                                   <span>{publishedLabel}</span>
                                 </span>
@@ -646,6 +648,18 @@ export function YoutubeRadarSection({
                               </Button>
                             )}
                           </div>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={deleteSignalMutation.isPending}
+                            onClick={() => deleteSignalMutation.mutate(sig.id)}
+                            aria-label={`Xoá video ${sig.videoTitle}`}
+                            title="Xoá video"
+                            className="text-ink-muted hover:text-status-danger-fg"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
                         </div>
                       </div>
                     </div>

@@ -96,7 +96,7 @@ export function MiniCalendar({
 
       <div className="grid grid-cols-7 gap-0.5 text-center">
         {headers.map((h) => (
-          <div key={h} className="text-[10px] font-mono text-ink-muted py-1">
+          <div key={h} className="text-xs font-mono text-ink-muted py-1">
             {h}
           </div>
         ))}

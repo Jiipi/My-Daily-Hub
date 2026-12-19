@@ -14,3 +14,10 @@ playwright-report/
 *.tsbuildinfo
 *.log
 *.tar.gz
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+vps-migration-backup-*/

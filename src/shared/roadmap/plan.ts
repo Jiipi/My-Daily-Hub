@@ -39,6 +39,7 @@ export const TRACKER_DAY_DEFAULT: Required<Omit<TrackerDayDoc, 'type'>> = {
   lang: false,
   gym: false,
   money: 0,
+  fundCredit: 0,
   sleep: false,
   r1: '',
   r2: '',

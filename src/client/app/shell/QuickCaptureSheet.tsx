@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookmarkPlus, CalendarPlus, CheckSquare, PiggyBank, Plus } from 'lucide-react';
+import { BookmarkPlus, CalendarPlus, CheckSquare, ClipboardPaste, PiggyBank, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -63,6 +63,33 @@ export function QuickCaptureSheet({
   const [saving, setSaving] = useState(false);
 
   const todayVn = useTodayVn();
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  const handlePasteCoolingUrl = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) {
+        toast.info('Clipboard đang trống.');
+        return;
+      }
+      const match = text.match(/https?:\/\/[^\s]+/);
+      setCoolUrl(match ? match[0] : text);
+      toast.success('Đã dán link từ Clipboard');
+    } catch {
+      toast.error('Trình duyệt chưa cấp quyền đọc Clipboard.');
+    }
+  };
 
   // Task fields — mặc định không gán hạn (vào Hộp thư)
   const [taskTitle, setTaskTitle] = useState('');
@@ -99,25 +126,25 @@ export function QuickCaptureSheet({
   useEffect(() => {
     if (open) {
       setTab(defaultTab);
-      setTaskTitle(defaultTab === 'task' ? (sharePrefill?.title ?? '') : '');
+      setTaskTitle(sharePrefill?.title ?? '');
       setTaskDue('');
-      setFallbackDue(defaultTab === 'task' ? (sharePrefill?.taskDueVn ?? '') : '');
+      setFallbackDue(sharePrefill?.taskDueVn ?? '');
       setForceInbox(false);
-      setTaskNotes('');
-      setShowTaskNotes(false);
+      setTaskNotes(sharePrefill?.url && defaultTab !== 'link' ? sharePrefill.url : '');
+      setShowTaskNotes(Boolean(sharePrefill?.url && defaultTab === 'task'));
 
-      setEvTitle(defaultTab === 'event' ? (sharePrefill?.title ?? '') : '');
-      setEvDate(defaultTab === 'event' ? (sharePrefill?.eventDateVn ?? todayVn) : todayVn);
+      setEvTitle(sharePrefill?.title ?? '');
+      setEvDate(sharePrefill?.eventDateVn ?? todayVn);
       setEvStart('09:00');
       setEvEnd('10:00');
-      setEvLocation(defaultTab === 'event' ? (sharePrefill?.locationMode ?? 'indoor') : 'indoor');
-      setEvFormality(defaultTab === 'event' ? (sharePrefill?.formality ?? 'casual') : 'casual');
-      setEvCategory(defaultTab === 'event' ? (sharePrefill?.eventCategory ?? 'general') : 'general');
+      setEvLocation(sharePrefill?.locationMode ?? 'indoor');
+      setEvFormality(sharePrefill?.formality ?? 'casual');
+      setEvCategory(sharePrefill?.eventCategory ?? 'general');
 
-      setCoolTitle(defaultTab === 'cooling' ? (sharePrefill?.title ?? '') : '');
+      setCoolTitle(sharePrefill?.title ?? '');
       setCoolPrice('');
-      setCoolUrl(defaultTab === 'cooling' ? (sharePrefill?.url ?? '') : '');
-      setCoolCategory(defaultTab === 'cooling' ? (sharePrefill?.coolingCategory ?? 'tech') : 'tech');
+      setCoolUrl(sharePrefill?.url ?? '');
+      setCoolCategory(sharePrefill?.coolingCategory ?? 'tech');
       setCoolPlanned(false);
     }
   }, [open, defaultTab, sharePrefill, todayVn]);
@@ -239,7 +266,19 @@ export function QuickCaptureSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
+      <SheetContent
+        side={isMobile ? 'bottom' : 'right'}
+        className={
+          isMobile
+            ? 'rounded-t-2xl max-h-[88dvh] overflow-y-auto pb-8 bg-surface'
+            : 'w-full sm:max-w-md overflow-y-auto'
+        }
+      >
+        {isMobile && (
+          <div className="flex justify-center pt-2 pb-1" aria-hidden="true">
+            <span className="h-1 w-10 rounded-full bg-border-strong" />
+          </div>
+        )}
         <SheetHeader>
           <SheetTitle className="font-display text-xl">Thêm nhanh</SheetTitle>
         </SheetHeader>
@@ -283,22 +322,22 @@ export function QuickCaptureSheet({
                     (effectiveTaskDue ||
                       (!forceInbox && parsedTaskPreview.hasExplicitTime) ||
                       parsedTaskPreview.priority > 0) && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs">
                         {effectiveTaskDue && (
-                          <Badge variant="outline" className="text-[10px] font-mono">
+                          <Badge variant="outline" className="text-xs font-mono">
                             {formatDdMmVn(effectiveTaskDue)}
                           </Badge>
                         )}
                         {!forceInbox &&
                           parsedTaskPreview.scheduledStart &&
                           parsedTaskPreview.scheduledEnd && (
-                            <Badge variant="outline" className="text-[10px] font-mono text-accent">
+                            <Badge variant="outline" className="text-xs font-mono text-accent">
                               {parsedTaskPreview.scheduledStart.slice(11, 16)}–
                               {parsedTaskPreview.scheduledEnd.slice(11, 16)}
                             </Badge>
                           )}
                         {parsedTaskPreview.priority > 0 && (
-                          <Badge variant="secondary" className="text-[10px]">
+                          <Badge variant="secondary" className="text-xs">
                             {formatTaskPriorityLabel(parsedTaskPreview.priority)}
                           </Badge>
                         )}
@@ -472,7 +511,7 @@ export function QuickCaptureSheet({
                     {(() => {
                       const n = Number(coolPrice.replace(/[^\d]/g, ''));
                       return n > 0 ? (
-                        <p className="text-[11px] font-mono tabular-nums text-accent">
+                        <p className="text-xs font-mono tabular-nums text-accent">
                           = {n.toLocaleString('vi-VN')}₫
                         </p>
                       ) : null;
@@ -493,7 +532,17 @@ export function QuickCaptureSheet({
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="qc-cool-url">Link sản phẩm</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="qc-cool-url">Link sản phẩm</Label>
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteCoolingUrl()}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline cursor-pointer"
+                    >
+                      <ClipboardPaste className="size-3.5" aria-hidden="true" />
+                      <span>Dán Clipboard</span>
+                    </button>
+                  </div>
                   <Input
                     id="qc-cool-url"
                     type="url"
@@ -517,9 +566,13 @@ export function QuickCaptureSheet({
             <TabsContent value="link" className="pt-4">
               <QuickSaveLinkForm
                 key={`${open}-${sharePrefill?.url ?? ''}`}
-                initialUrl={defaultTab === 'link' ? sharePrefill?.url : undefined}
-                titleHint={defaultTab === 'link' ? sharePrefill?.shareTitle : undefined}
+                initialUrl={sharePrefill?.url}
+                titleHint={sharePrefill?.shareTitle || sharePrefill?.title}
                 onDone={() => onOpenChange(false)}
+                onSwitchToCooling={(shoppingUrl) => {
+                  setCoolUrl(shoppingUrl);
+                  setTab('cooling');
+                }}
               />
             </TabsContent>
           </Tabs>

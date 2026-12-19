@@ -7,6 +7,7 @@ import { addDaysVn, getVnDateParts } from '../../shared/date-vn';
 import { SOCIAL_PLATFORMS } from '../../shared/social-platforms';
 import {
   BatchSocialSnapshotsSchema,
+  CreateSingleSocialSnapshotSchema,
   CreateSocialAccountSchema,
   CreateSocialCampaignSchema,
   CreateSocialPostSchema,
@@ -22,6 +23,8 @@ import type {
   SocialMetricSnapshot,
   SocialOverviewResponse,
   SocialPlatformId,
+  SocialPostChecklistItem,
+  SocialPostDetails,
   SocialPostFormat,
   SocialPostItem,
   SocialPostStatus,
@@ -94,6 +97,7 @@ interface SocialPostRow {
   thumbnail_url: string | null;
   caption_draft: string;
   tags_json: string;
+  details_json?: string | null;
   views: number;
   likes: number;
   comments: number;
@@ -113,14 +117,37 @@ function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+function isoToVnDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return getVnDateParts(d).dateVn;
+}
+
 function diffDaysIso(fromIso: string | null, todayVn: string): number | null {
-  if (!fromIso) return null;
-  const datePart = fromIso.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
+  const datePart = isoToVnDate(fromIso);
+  if (!datePart) return null;
   const a = Date.parse(`${datePart}T00:00:00Z`);
   const b = Date.parse(`${todayVn}T00:00:00Z`);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
+function computePostEventRange(
+  dateVn: string,
+  timeHHmm: string | null | undefined
+): { startAt: string; endAt: string } {
+  const startHH = timeHHmm && /^\d{2}:\d{2}$/.test(timeHHmm) ? timeHHmm : '19:00';
+  const [hh, mm] = startHH.split(':').map(Number);
+  const endTotalMin = hh * 60 + mm + 60;
+  const endDateVn = endTotalMin >= 1440 ? addDaysVn(dateVn, 1) : dateVn;
+  const normMin = endTotalMin % 1440;
+  const endHH = `${String(Math.floor(normMin / 60)).padStart(2, '0')}:${String(normMin % 60).padStart(2, '0')}`;
+  return {
+    startAt: `${dateVn}T${startHH}`,
+    endAt: `${endDateVn}T${endHH}`
+  };
 }
 
 function resolveSyncMode(platform: SocialPlatformId, hasCredential: boolean): SocialSyncMode {
@@ -151,6 +178,40 @@ function mapSnapshotRow(r: SocialSnapshotRow): SocialMetricSnapshot {
   };
 }
 
+function defaultPostChecklist(format: SocialPostFormat): SocialPostChecklistItem[] {
+  if (format === 'video' || format === 'short' || format === 'reel') {
+    return [
+      { id: 'chk-hook', label: 'Chốt Hook 3 giây đầu & tiêu đề', done: false },
+      { id: 'chk-thumb', label: 'Ảnh bìa / Thumbnail rõ chữ', done: false },
+      { id: 'chk-sub', label: 'Phụ đề & nhịp cắt gọn', done: false },
+      { id: 'chk-cta', label: 'Hashtag, CTA & ghim bình luận', done: false }
+    ];
+  }
+  return [
+    { id: 'chk-hook', label: 'Câu mở đầu hút mắt', done: false },
+    { id: 'chk-visual', label: 'Ảnh minh hoạ / liên kết sạch', done: false },
+    { id: 'chk-cta', label: 'Hashtag & lời kêu gọi (CTA)', done: false },
+    { id: 'chk-cross', label: 'Kiểm tra lại lịch & tái chế', done: false }
+  ];
+}
+
+function normalizePostDetails(
+  incoming: SocialPostDetails | undefined,
+  fallbackFormat: SocialPostFormat,
+  seedDefaultChecklist: boolean
+): SocialPostDetails {
+  const details: SocialPostDetails = {
+    ...(incoming ?? {})
+  };
+  if (details.referenceUrl !== undefined) {
+    details.referenceUrl = sanitizeHttpUrl(details.referenceUrl);
+  }
+  if (seedDefaultChecklist && (!details.checklist || details.checklist.length === 0)) {
+    details.checklist = defaultPostChecklist(fallbackFormat);
+  }
+  return details;
+}
+
 function mapPostRow(r: SocialPostRow): SocialPostItem {
   return {
     id: r.id,
@@ -167,6 +228,7 @@ function mapPostRow(r: SocialPostRow): SocialPostItem {
     thumbnailUrl: sanitizeHttpUrl(r.thumbnail_url),
     captionDraft: r.caption_draft,
     tags: safeParseJson<string[]>(r.tags_json, []),
+    details: safeParseJson<SocialPostDetails>(r.details_json, {}),
     views: r.views,
     likes: r.likes,
     comments: r.comments,
@@ -302,10 +364,7 @@ async function createCalendarBlockForPost(
   }
 ): Promise<string> {
   const eventId = `ev-soc-${crypto.randomUUID().slice(0, 12)}`;
-  const startHH = params.timeHHmm && /^\d{2}:\d{2}$/.test(params.timeHHmm) ? params.timeHHmm : '19:00';
-  const [hh, mm] = startHH.split(':').map(Number);
-  const endTotalMin = Math.min(23 * 60 + 55, hh * 60 + mm + 60);
-  const endHH = `${String(Math.floor(endTotalMin / 60)).padStart(2, '0')}:${String(endTotalMin % 60).padStart(2, '0')}`;
+  const { startAt, endAt } = computePostEventRange(params.dateVn, params.timeHHmm);
 
   await db
     .prepare(
@@ -317,12 +376,20 @@ async function createCalendarBlockForPost(
       eventId,
       `[${params.platformLabel}] ${params.title}`.slice(0, 180),
       'Lịch đăng bài từ tab Mạng xã hội',
-      `${params.dateVn}T${startHH}`,
-      `${params.dateVn}T${endHH}`,
+      startAt,
+      endAt,
       params.nowIso,
       params.nowIso
     )
     .run();
+
+  const { dateVn: todayVn } = getVnDateParts();
+  if (params.dateVn === todayVn) {
+    await db
+      .prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+      .bind(todayVn)
+      .run();
+  }
 
   return eventId;
 }
@@ -330,13 +397,19 @@ async function createCalendarBlockForPost(
 // ─── GET /api/socials/overview ───────────────────────────────────────────────
 socialRoutes.get('/socials/overview', async (c) => {
   const { dateVn: todayVn } = getVnDateParts();
+  const snapshotCutoff = addDaysVn(todayVn, -180);
   const [accRes, snapRes, postRes] = await Promise.all([
     c.env.DB.prepare(
       `SELECT * FROM social_accounts ORDER BY sort_order ASC, created_at ASC`
     ).all<SocialAccountRow>(),
     c.env.DB.prepare(
-      `SELECT * FROM social_metric_snapshots ORDER BY date_vn ASC`
-    ).all<SocialSnapshotRow>(),
+      `SELECT * FROM social_metric_snapshots
+       WHERE date_vn >= ?
+       ORDER BY date_vn ASC
+       LIMIT 2000`
+    )
+      .bind(snapshotCutoff)
+      .all<SocialSnapshotRow>(),
     c.env.DB.prepare(
       `SELECT * FROM social_posts ORDER BY
        CASE status WHEN 'scheduled' THEN 0 WHEN 'drafting' THEN 1 WHEN 'idea' THEN 2 WHEN 'published' THEN 3 ELSE 4 END,
@@ -352,8 +425,8 @@ socialRoutes.get('/socials/overview', async (c) => {
     (snapshotsByAccount[mapped.accountId] ??= []).push(mapped);
   }
   for (const id of Object.keys(snapshotsByAccount)) {
-    if (snapshotsByAccount[id].length > 60) {
-      snapshotsByAccount[id] = snapshotsByAccount[id].slice(-60);
+    if (snapshotsByAccount[id].length > 90) {
+      snapshotsByAccount[id] = snapshotsByAccount[id].slice(-90);
     }
   }
 
@@ -374,7 +447,7 @@ socialRoutes.get('/socials/overview', async (c) => {
     .reduce((sum, a) => sum + (a.deltaPrimary7d ?? 0), 0);
   const scheduledPostsCount = posts.filter((p) => p.status === 'scheduled').length;
   const publishedThisWeekCount = posts.filter(
-    (p) => p.status === 'published' && (p.publishedAt?.slice(0, 10) ?? '') >= weekStartVn
+    (p) => p.status === 'published' && (isoToVnDate(p.publishedAt) ?? '') >= weekStartVn
   ).length;
   const staleAccountsCount = accounts.filter((a) => a.isStaleToPost).length;
 
@@ -510,6 +583,28 @@ socialRoutes.patch('/socials/accounts/:id', async (c) => {
   const nextMetricSecondary = d.metricSecondary ?? existing.metric_secondary;
   const nextMetricTertiary = d.metricTertiary ?? existing.metric_tertiary;
   const nextSyncMode = resolveSyncMode(existing.platform, Boolean(nextCipher));
+  const prevExtra = safeParseJson<SocialAccountExtra>(existing.extra_json, {});
+  const nextExtra: SocialAccountExtra = d.extraKit
+    ? {
+        ...prevExtra,
+        ...(d.extraKit.weeklyTargetPosts !== undefined
+          ? { weeklyTargetPosts: d.extraKit.weeklyTargetPosts }
+          : {}),
+        ...(d.extraKit.bestPostTimes !== undefined
+          ? { bestPostTimes: d.extraKit.bestPostTimes }
+          : {}),
+        ...(d.extraKit.pillars !== undefined ? { pillars: d.extraKit.pillars } : {}),
+        ...(d.extraKit.hashtagSets !== undefined ? { hashtagSets: d.extraKit.hashtagSets } : {}),
+        ...(d.extraKit.ctaTemplate !== undefined ? { ctaTemplate: d.extraKit.ctaTemplate } : {}),
+        ...(d.extraKit.quickLinks !== undefined
+          ? {
+              quickLinks: d.extraKit.quickLinks
+                .map((ql) => ({ label: ql.label, url: sanitizeHttpUrl(ql.url) ?? '' }))
+                .filter((ql) => Boolean(ql.url))
+            }
+          : {})
+      }
+    : prevExtra;
 
   await c.env.DB.prepare(
     `UPDATE social_accounts
@@ -517,7 +612,7 @@ socialRoutes.patch('/socials/accounts/:id', async (c) => {
          role = ?, status = ?, bio_note = ?, posting_cadence_days = ?,
          monthly_goal_label = ?, monthly_goal_target = ?,
          metric_primary = ?, metric_secondary = ?, metric_tertiary = ?,
-         sync_mode = ?, credential_cipher = ?, credential_hint = ?, last_post_at = ?, updated_at = ?
+         extra_json = ?, sync_mode = ?, credential_cipher = ?, credential_hint = ?, last_post_at = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -535,6 +630,7 @@ socialRoutes.patch('/socials/accounts/:id', async (c) => {
       nextMetricPrimary,
       nextMetricSecondary,
       nextMetricTertiary,
+      JSON.stringify(nextExtra),
       nextSyncMode,
       nextCipher,
       nextHint,
@@ -714,6 +810,72 @@ socialRoutes.post('/socials/sync-all', async (c) => {
   });
 });
 
+// ─── POST /api/socials/accounts/:id/snapshots (Ghi 1 mốc số liệu kèm ghi chú) ─
+socialRoutes.post('/socials/accounts/:id/snapshots', async (c) => {
+  const accountId = c.req.param('id');
+  const existing = await c.env.DB.prepare(`SELECT * FROM social_accounts WHERE id = ?`)
+    .bind(accountId)
+    .first<SocialAccountRow>();
+  if (!existing) return c.json({ error: 'NOT_FOUND' }, 404);
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CreateSingleSocialSnapshotSchema, body);
+  if (!parsed.success) {
+    return c.json({ error: 'INVALID_SNAPSHOT', issues: parsed.issues }, 400);
+  }
+  const d = parsed.output;
+  const nowIso = new Date().toISOString();
+  const { dateVn: todayVn } = getVnDateParts();
+  const targetDateVn = d.dateVn ?? todayVn;
+  const nextSecondary = d.metricSecondary ?? existing.metric_secondary;
+  const nextTertiary = d.metricTertiary ?? existing.metric_tertiary;
+
+  await upsertDailySnapshot(c.env.DB, {
+    accountId,
+    dateVn: targetDateVn,
+    metricPrimary: d.metricPrimary,
+    metricSecondary: nextSecondary,
+    metricTertiary: nextTertiary,
+    source: 'manual',
+    note: d.note ?? null,
+    nowIso
+  });
+
+  // Nếu mốc ghi nhận là ngày mới nhất thì cập nhật luôn số hiện tại của tài khoản
+  const latestRow = await c.env.DB.prepare(
+    `SELECT MAX(date_vn) AS max_date FROM social_metric_snapshots WHERE account_id = ?`
+  )
+    .bind(accountId)
+    .first<{ max_date: string | null }>();
+  if (!latestRow?.max_date || targetDateVn >= latestRow.max_date) {
+    await c.env.DB.prepare(
+      `UPDATE social_accounts
+       SET metric_primary = ?, metric_secondary = ?, metric_tertiary = ?, updated_at = ?
+       WHERE id = ?`
+    )
+      .bind(d.metricPrimary, nextSecondary, nextTertiary, nowIso, accountId)
+      .run();
+  }
+
+  const snapRow = await c.env.DB.prepare(
+    `SELECT * FROM social_metric_snapshots WHERE account_id = ? AND date_vn = ?`
+  )
+    .bind(accountId, targetDateVn)
+    .first<SocialSnapshotRow>();
+  return c.json({ ok: true, snapshot: snapRow ? mapSnapshotRow(snapRow) : null }, 201);
+});
+
+// ─── DELETE /api/socials/snapshots/:id ───────────────────────────────────────
+socialRoutes.delete('/socials/snapshots/:id', async (c) => {
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(`SELECT id FROM social_metric_snapshots WHERE id = ?`)
+    .bind(id)
+    .first<{ id: string }>();
+  if (!existing) return c.json({ error: 'NOT_FOUND' }, 404);
+  await c.env.DB.prepare(`DELETE FROM social_metric_snapshots WHERE id = ?`).bind(id).run();
+  return c.json({ ok: true });
+});
+
 // ─── POST /api/socials/snapshots/batch (10-second Quick Check-in) ────────────
 socialRoutes.post('/socials/snapshots/batch', async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -723,36 +885,52 @@ socialRoutes.post('/socials/snapshots/batch', async (c) => {
   }
   const nowIso = new Date().toISOString();
   const dateVn = parsed.output.dateVn ?? getVnDateParts().dateVn;
+
+  const accRows = await c.env.DB.prepare(`SELECT * FROM social_accounts`).all<SocialAccountRow>();
+  const accMap = new Map(accRows.results.map((r) => [r.id, r]));
+  const stmts = [];
   let updatedCount = 0;
 
   for (const entry of parsed.output.entries) {
-    const existing = await c.env.DB.prepare(`SELECT * FROM social_accounts WHERE id = ?`)
-      .bind(entry.accountId)
-      .first<SocialAccountRow>();
+    const existing = accMap.get(entry.accountId);
     if (!existing) continue;
 
     const nextSecondary = entry.metricSecondary ?? existing.metric_secondary;
     const nextTertiary = entry.metricTertiary ?? existing.metric_tertiary;
+    const snapId = `ssnap-${crypto.randomUUID().slice(0, 12)}`;
 
-    await c.env.DB.prepare(
-      `UPDATE social_accounts
-       SET metric_primary = ?, metric_secondary = ?, metric_tertiary = ?, updated_at = ?
-       WHERE id = ?`
-    )
-      .bind(entry.metricPrimary, nextSecondary, nextTertiary, nowIso, existing.id)
-      .run();
-
-    await upsertDailySnapshot(c.env.DB, {
-      accountId: existing.id,
-      dateVn,
-      metricPrimary: entry.metricPrimary,
-      metricSecondary: nextSecondary,
-      metricTertiary: nextTertiary,
-      source: 'manual',
-      note: entry.note ?? null,
-      nowIso
-    });
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE social_accounts
+         SET metric_primary = ?, metric_secondary = ?, metric_tertiary = ?, updated_at = ?
+         WHERE id = ?`
+      ).bind(entry.metricPrimary, nextSecondary, nextTertiary, nowIso, existing.id),
+      c.env.DB.prepare(
+        `INSERT INTO social_metric_snapshots
+         (id, account_id, date_vn, metric_primary, metric_secondary, metric_tertiary, source, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?)
+         ON CONFLICT(account_id, date_vn) DO UPDATE SET
+           metric_primary = excluded.metric_primary,
+           metric_secondary = excluded.metric_secondary,
+           metric_tertiary = excluded.metric_tertiary,
+           source = excluded.source,
+           note = COALESCE(excluded.note, social_metric_snapshots.note)`
+      ).bind(
+        snapId,
+        existing.id,
+        dateVn,
+        entry.metricPrimary,
+        nextSecondary,
+        nextTertiary,
+        entry.note ?? null,
+        nowIso
+      )
+    );
     updatedCount++;
+  }
+
+  if (stmts.length > 0) {
+    await c.env.DB.batch(stmts);
   }
 
   return c.json({ ok: true, dateVn, updatedCount });
@@ -772,6 +950,7 @@ socialRoutes.post('/socials/posts', async (c) => {
   const cleanUrl = sanitizeHttpUrl(d.postUrl);
   const preview = cleanUrl ? await fetchSocialPostPreview(cleanUrl) : {};
   const publishedAt = d.status === 'published' ? nowIso : null;
+  const details = normalizePostDetails(d.details, format, true);
 
   let calendarEventId: string | null = null;
   if (d.pushToCalendar && d.scheduledDateVn) {
@@ -787,8 +966,8 @@ socialRoutes.post('/socials/posts', async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO social_posts
      (id, campaign_group_id, account_id, platform, title, format, status, scheduled_date_vn, scheduled_time,
-      published_at, post_url, thumbnail_url, caption_draft, tags_json, source_idea_id, calendar_event_id, created_at, updated_at)
-     VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      published_at, post_url, thumbnail_url, caption_draft, tags_json, details_json, source_idea_id, calendar_event_id, created_at, updated_at)
+     VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -804,6 +983,7 @@ socialRoutes.post('/socials/posts', async (c) => {
       preview.thumbnailUrl ?? null,
       d.captionDraft,
       JSON.stringify(d.tags),
+      JSON.stringify(details),
       d.sourceIdeaId ?? null,
       calendarEventId,
       nowIso,
@@ -857,20 +1037,27 @@ socialRoutes.post('/socials/campaigns', async (c) => {
     });
   }
 
-  const createdPosts: SocialPostItem[] = [];
+  const insertStmts = [];
+  const createdIds: string[] = [];
+  const publishedAccountIds = new Set<string>();
+
   for (const plat of uniquePlatforms) {
     const id = `spost-${crypto.randomUUID().slice(0, 12)}`;
+    createdIds.push(id);
     const accountId = primaryAccountByPlatform.get(plat) ?? null;
-    const format = SOCIAL_PLATFORMS[plat].defaultFormat;
+    const override = d.perPlatformOverrides?.[plat];
+    const format = override?.format ?? SOCIAL_PLATFORMS[plat].defaultFormat;
+    const caption = override?.captionDraft !== undefined ? override.captionDraft : d.captionDraft;
     const publishedAt = d.status === 'published' ? nowIso : null;
+    const details = normalizePostDetails(d.details, format, true);
 
-    await c.env.DB.prepare(
-      `INSERT INTO social_posts
-       (id, campaign_group_id, account_id, platform, title, format, status, scheduled_date_vn, scheduled_time,
-        published_at, post_url, thumbnail_url, caption_draft, tags_json, source_idea_id, calendar_event_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(
+    insertStmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO social_posts
+         (id, campaign_group_id, account_id, platform, title, format, status, scheduled_date_vn, scheduled_time,
+          published_at, post_url, thumbnail_url, caption_draft, tags_json, details_json, source_idea_id, calendar_event_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
         id,
         campaignGroupId,
         accountId,
@@ -881,20 +1068,42 @@ socialRoutes.post('/socials/campaigns', async (c) => {
         d.scheduledDateVn ?? null,
         d.scheduledTime?.trim() || null,
         publishedAt,
-        d.captionDraft,
+        caption,
         JSON.stringify(d.tags),
+        JSON.stringify(details),
         d.sourceIdeaId ?? null,
         sharedCalendarId,
         nowIso,
         nowIso
       )
-      .run();
-
-    const row = await c.env.DB.prepare(`SELECT * FROM social_posts WHERE id = ?`)
-      .bind(id)
-      .first<SocialPostRow>();
-    if (row) createdPosts.push(mapPostRow(row));
+    );
+    if (d.status === 'published' && accountId) {
+      publishedAccountIds.add(accountId);
+    }
   }
+
+  for (const accountId of publishedAccountIds) {
+    insertStmts.push(
+      c.env.DB.prepare(
+        `UPDATE social_accounts SET last_post_at = ?, updated_at = ? WHERE id = ?`
+      ).bind(nowIso, nowIso, accountId)
+    );
+  }
+
+  if (insertStmts.length > 0) {
+    await c.env.DB.batch(insertStmts);
+  }
+
+  const placeholders = createdIds.map(() => '?').join(',');
+  const fetched = await c.env.DB.prepare(
+    `SELECT * FROM social_posts WHERE id IN (${placeholders})`
+  )
+    .bind(...createdIds)
+    .all<SocialPostRow>();
+  const byId = new Map(fetched.results.map((r) => [r.id, mapPostRow(r)]));
+  const createdPosts = createdIds
+    .map((id) => byId.get(id))
+    .filter((p): p is SocialPostItem => Boolean(p));
 
   return c.json({ campaignGroupId, posts: createdPosts }, 201);
 });
@@ -926,26 +1135,39 @@ socialRoutes.patch('/socials/posts/:id', async (c) => {
     if (preview.thumbnailUrl) nextThumb = preview.thumbnailUrl;
   }
 
+  const nextPlatform = d.platform ?? existing.platform;
+  const nextFormat = d.format ?? existing.format;
+  const nextTitle = d.title ?? existing.title;
+  const nextScheduledDateVn =
+    d.scheduledDateVn !== undefined ? d.scheduledDateVn : existing.scheduled_date_vn;
+  const nextScheduledTime =
+    d.scheduledTime !== undefined ? (d.scheduledTime?.trim() || null) : existing.scheduled_time;
+  const prevDetails = safeParseJson<SocialPostDetails>(existing.details_json, {});
+  const nextDetails = d.details
+    ? normalizePostDetails({ ...prevDetails, ...d.details }, nextFormat, false)
+    : prevDetails;
+
   await c.env.DB.prepare(
     `UPDATE social_posts
      SET platform = ?, account_id = ?, title = ?, format = ?, status = ?, scheduled_date_vn = ?, scheduled_time = ?,
-         published_at = ?, post_url = ?, thumbnail_url = ?, caption_draft = ?, tags_json = ?,
+         published_at = ?, post_url = ?, thumbnail_url = ?, caption_draft = ?, tags_json = ?, details_json = ?,
          views = ?, likes = ?, comments = ?, shares = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
-      d.platform ?? existing.platform,
+      nextPlatform,
       d.accountId !== undefined ? d.accountId : existing.account_id,
-      d.title ?? existing.title,
-      d.format ?? existing.format,
+      nextTitle,
+      nextFormat,
       nextStatus,
-      d.scheduledDateVn !== undefined ? d.scheduledDateVn : existing.scheduled_date_vn,
-      d.scheduledTime !== undefined ? (d.scheduledTime?.trim() || null) : existing.scheduled_time,
+      nextScheduledDateVn,
+      nextScheduledTime,
       nextPublishedAt,
       nextPostUrl,
       nextThumb,
       d.captionDraft ?? existing.caption_draft,
       d.tags ? JSON.stringify(d.tags) : existing.tags_json,
+      JSON.stringify(nextDetails),
       d.views ?? existing.views,
       d.likes ?? existing.likes,
       d.comments ?? existing.comments,
@@ -954,6 +1176,66 @@ socialRoutes.patch('/socials/posts/:id', async (c) => {
       id
     )
     .run();
+
+  if (existing.calendar_event_id) {
+    const sharedCountRow = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM social_posts WHERE calendar_event_id = ? AND id != ? AND status != 'archived'`
+    )
+      .bind(existing.calendar_event_id, id)
+      .first<{ cnt: number }>();
+    const sharedByOthers = (sharedCountRow?.cnt ?? 0) > 0;
+
+    if (nextStatus === 'archived' || !nextScheduledDateVn) {
+      await c.env.DB.prepare(`UPDATE social_posts SET calendar_event_id = NULL WHERE id = ?`)
+        .bind(id)
+        .run();
+      if (!sharedByOthers) {
+        await c.env.DB.prepare(`DELETE FROM planner_events WHERE id = ?`)
+          .bind(existing.calendar_event_id)
+          .run();
+      }
+    } else if (sharedByOthers) {
+      const scheduleChanged =
+        nextScheduledDateVn !== existing.scheduled_date_vn ||
+        nextScheduledTime !== existing.scheduled_time ||
+        nextTitle !== existing.title;
+      if (scheduleChanged) {
+        // Tách thành block lịch riêng khi đổi giờ 1 bài thuộc chiến dịch nhiều nền tảng
+        const detachedEventId = await createCalendarBlockForPost(c.env.DB, {
+          title: nextTitle,
+          platformLabel: SOCIAL_PLATFORMS[nextPlatform].label,
+          dateVn: nextScheduledDateVn,
+          timeHHmm: nextScheduledTime || '19:00',
+          nowIso
+        });
+        await c.env.DB.prepare(
+          `UPDATE social_posts SET calendar_event_id = ?, updated_at = ? WHERE id = ?`
+        )
+          .bind(detachedEventId, nowIso, id)
+          .run();
+      }
+    } else {
+      const { startAt, endAt } = computePostEventRange(nextScheduledDateVn, nextScheduledTime);
+      await c.env.DB.prepare(
+        `UPDATE planner_events SET title = ?, start_at = ?, end_at = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(
+          `[${SOCIAL_PLATFORMS[nextPlatform].label}] ${nextTitle}`.slice(0, 180),
+          startAt,
+          endAt,
+          nowIso,
+          existing.calendar_event_id
+        )
+        .run();
+    }
+
+    const { dateVn: todayVn } = getVnDateParts();
+    if (existing.scheduled_date_vn === todayVn || nextScheduledDateVn === todayVn) {
+      await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+        .bind(todayVn)
+        .run();
+    }
+  }
 
   const effectiveAccountId = d.accountId !== undefined ? d.accountId : existing.account_id;
   if (nextStatus === 'published' && existing.status !== 'published' && effectiveAccountId) {
@@ -971,11 +1253,25 @@ socialRoutes.patch('/socials/posts/:id', async (c) => {
 // ─── DELETE /api/socials/posts/:id ───────────────────────────────────────────
 socialRoutes.delete('/socials/posts/:id', async (c) => {
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare(`SELECT id FROM social_posts WHERE id = ?`)
+  const existing = await c.env.DB.prepare(
+    `SELECT id, calendar_event_id FROM social_posts WHERE id = ?`
+  )
     .bind(id)
-    .first<{ id: string }>();
+    .first<{ id: string; calendar_event_id: string | null }>();
   if (!existing) return c.json({ error: 'NOT_FOUND' }, 404);
   await c.env.DB.prepare(`DELETE FROM social_posts WHERE id = ?`).bind(id).run();
+  if (existing.calendar_event_id) {
+    const remaining = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM social_posts WHERE calendar_event_id = ?`
+    )
+      .bind(existing.calendar_event_id)
+      .first<{ cnt: number }>();
+    if ((remaining?.cnt ?? 0) === 0) {
+      await c.env.DB.prepare(`DELETE FROM planner_events WHERE id = ?`)
+        .bind(existing.calendar_event_id)
+        .run();
+    }
+  }
   return c.json({ ok: true });
 });
 
@@ -988,14 +1284,52 @@ socialRoutes.post('/socials/posts/:id/push-calendar', async (c) => {
   if (!post) return c.json({ error: 'NOT_FOUND' }, 404);
 
   const nowIso = new Date().toISOString();
-  const dateVn = post.scheduled_date_vn ?? getVnDateParts().dateVn;
-  const eventId = await createCalendarBlockForPost(c.env.DB, {
-    title: post.title,
-    platformLabel: SOCIAL_PLATFORMS[post.platform].label,
-    dateVn,
-    timeHHmm: post.scheduled_time || '19:00',
-    nowIso
-  });
+  const { dateVn: todayVn } = getVnDateParts();
+  const dateVn = post.scheduled_date_vn ?? todayVn;
+  let eventId: string | null = null;
+
+  if (post.calendar_event_id) {
+    const [existingEv, sharedCountRow] = await Promise.all([
+      c.env.DB.prepare(`SELECT id FROM planner_events WHERE id = ?`)
+        .bind(post.calendar_event_id)
+        .first<{ id: string }>(),
+      c.env.DB.prepare(
+        `SELECT COUNT(*) AS cnt FROM social_posts WHERE calendar_event_id = ? AND id != ? AND status != 'archived'`
+      )
+        .bind(post.calendar_event_id, id)
+        .first<{ cnt: number }>()
+    ]);
+    if (existingEv && (sharedCountRow?.cnt ?? 0) === 0) {
+      const { startAt, endAt } = computePostEventRange(dateVn, post.scheduled_time);
+      await c.env.DB.prepare(
+        `UPDATE planner_events SET title = ?, start_at = ?, end_at = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(
+          `[${SOCIAL_PLATFORMS[post.platform].label}] ${post.title}`.slice(0, 180),
+          startAt,
+          endAt,
+          nowIso,
+          existingEv.id
+        )
+        .run();
+      eventId = existingEv.id;
+      if (dateVn === todayVn) {
+        await c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`)
+          .bind(todayVn)
+          .run();
+      }
+    }
+  }
+
+  if (!eventId) {
+    eventId = await createCalendarBlockForPost(c.env.DB, {
+      title: post.title,
+      platformLabel: SOCIAL_PLATFORMS[post.platform].label,
+      dateVn,
+      timeHHmm: post.scheduled_time || '19:00',
+      nowIso
+    });
+  }
 
   await c.env.DB.prepare(
     `UPDATE social_posts SET calendar_event_id = ?, scheduled_date_vn = ?, updated_at = ? WHERE id = ?`

@@ -94,10 +94,10 @@ export function useSyncAllSocialAccounts() {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: SOCIAL_KEYS.overview() });
       if (res.totalAttempted === 0) {
-        toast.info('Chưa có kênh GitHub, YouTube, Reddit hoặc Discord nào để đồng bộ tự động.');
+        toast.info('Chưa có kênh nào có thể đồng bộ tự động.');
       } else {
         toast.success(
-          `Đồng bộ xong ${res.syncedCount}/${res.totalAttempted} kênh tự động${res.failedCount > 0 ? ` (${res.failedCount} cần kiểm tra)` : ''}.`
+          `Đồng bộ xong ${res.syncedCount}/${res.totalAttempted} kênh${res.failedCount > 0 ? ` (${res.failedCount} cần kiểm tra)` : ''}.`
         );
       }
     },
@@ -117,6 +117,40 @@ export function useBatchSaveSocialSnapshots() {
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Không lưu được bảng Check-in.');
+    }
+  });
+}
+
+export function useUpsertSocialSnapshot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      accountId,
+      payload
+    }: {
+      accountId: string;
+      payload: Parameters<typeof api.upsertSocialSnapshot>[1];
+    }) => api.upsertSocialSnapshot(accountId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: SOCIAL_KEYS.overview() });
+      toast.success('Đã ghi nhận mốc số liệu.');
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Không lưu được mốc số liệu.');
+    }
+  });
+}
+
+export function useDeleteSocialSnapshot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.deleteSocialSnapshot,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: SOCIAL_KEYS.overview() });
+      toast.success('Đã xoá mốc số liệu.');
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Không xoá được mốc số liệu.');
     }
   });
 }
@@ -158,6 +192,7 @@ export function useUpdateSocialPost() {
       api.updateSocialPost(id, payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: SOCIAL_KEYS.overview() });
+      void qc.invalidateQueries({ queryKey: ['calendar'] });
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Không cập nhật được bài đăng.');
@@ -171,6 +206,7 @@ export function useDeleteSocialPost() {
     mutationFn: api.deleteSocialPost,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: SOCIAL_KEYS.overview() });
+      void qc.invalidateQueries({ queryKey: ['calendar'] });
       toast.success('Đã xoá bài đăng.');
     },
     onError: (err) => {

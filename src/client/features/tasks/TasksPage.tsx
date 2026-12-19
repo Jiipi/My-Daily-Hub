@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useLocation, useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  ArrowUpRight,
   CalendarClock,
   CalendarPlus,
   CheckCircle2,
@@ -15,18 +14,23 @@ import {
   FolderKanban,
   GripVertical,
   Inbox,
+  ListChecks,
   MoreHorizontal,
   PauseCircle,
   Pencil,
   PlayCircle,
   Plus,
+  Repeat,
   Search,
+  Star,
+  Timer,
   Trash2,
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { DragDropProvider, useSortable } from '@/lib/dnd-adapter';
+import { useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { api } from '@/lib/api';
+import { DragDropProvider, useSortable } from '@/lib/dnd-adapter';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -40,30 +44,70 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
 import { formatTaskPriorityLabel } from '../../../shared/nl-parse';
-import type { PlannerTask, ProjectDomain, TaskPriority } from '../../../shared/types';
-import { MitBlock } from './MitBlock';
+import type {
+  PlannerTask,
+  ProjectDomain,
+  TaskPriority,
+  TaskRecurrenceRule
+} from '../../../shared/types';
 import { QuickAddBar } from './QuickAddBar';
+import { TaskInspectorSheet } from './TaskInspectorSheet';
 import {
   useCreateProject,
+  useDeleteMit,
   useDeleteProject,
-  useDeleteTask,
+  useMitsByDate,
   useProjects,
   useReorderTasks,
   useTasks,
+  useToggleMit,
+  useToggleTaskFocus,
   useUpdateProject,
-  useUpdateTask,
-  useUpsertMit
+  useUpdateTask
 } from './queries';
+
+const RECURRENCE_LABELS: Record<TaskRecurrenceRule, string> = {
+  daily: 'Hằng ngày',
+  weekdays: 'T2–T6',
+  weekly: 'Hằng tuần',
+  monthly: 'Hằng tháng'
+};
+
+// Module-level pending delete registry: survives SPA route transitions so Undo stays reliable & cache always syncs
+interface PendingTaskDeleteEntry {
+  timerId: number;
+  commit: () => void;
+}
+const pendingTaskDeletes = new Map<string, PendingTaskDeleteEntry>();
+let pagehideFlushBound = false;
+
+function ensurePagehideTaskDeleteFlush() {
+  if (pagehideFlushBound || typeof window === 'undefined') return;
+  pagehideFlushBound = true;
+  window.addEventListener('pagehide', () => {
+    if (pendingTaskDeletes.size === 0) return;
+    const entries = Array.from(pendingTaskDeletes.entries());
+    pendingTaskDeletes.clear();
+    for (const [id, entry] of entries) {
+      window.clearTimeout(entry.timerId);
+      void fetch(`/api/tasks/${encodeURIComponent(id)}?clearMit=1`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        keepalive: true
+      }).catch(() => {});
+    }
+  });
+}
 
 type TasksTab = 'today' | 'inbox' | 'upcoming' | 'projects';
 
@@ -100,12 +144,17 @@ interface TaskRowBaseProps {
   task: PlannerTask;
   projectTitle?: string;
   todayVn: string;
-  canPromoteMit?: boolean;
+  isFocused?: boolean;
+  isFocusingNow?: boolean;
+  focusPending?: boolean;
   onToggleDone: (task: PlannerTask) => void;
+  onToggleSubtask?: (task: PlannerTask, subtaskId: string) => void;
+  onStartFocus?: (task: PlannerTask) => void;
+  onToggleFocus?: (task: PlannerTask) => void;
   onEditTask: (task: PlannerTask) => void;
   onQuickSetDueDate?: (task: PlannerTask, targetDateVn: string, label: string) => void;
-  onPromoteToMit?: (task: PlannerTask) => void;
   onSchedule: (task: PlannerTask, dateVn: string, startHHmm: string, endHHmm: string) => void;
+  onUnschedule?: (task: PlannerTask) => void;
   onChangePriority: (task: PlannerTask, priority: TaskPriority) => void;
   onRequestDelete: (task: PlannerTask) => void;
   containerRef?: (el: Element | null) => void;
@@ -118,12 +167,17 @@ function TaskRowInner({
   task,
   projectTitle,
   todayVn,
-  canPromoteMit = false,
+  isFocused = false,
+  isFocusingNow = false,
+  focusPending = false,
   onToggleDone,
+  onToggleSubtask,
+  onStartFocus,
+  onToggleFocus,
   onEditTask,
   onQuickSetDueDate,
-  onPromoteToMit,
   onSchedule,
+  onUnschedule,
   onChangePriority,
   onRequestDelete,
   containerRef,
@@ -131,15 +185,25 @@ function TaskRowInner({
   isDragging = false,
   sortable = false
 }: TaskRowBaseProps) {
-  const [schedDate, setSchedDate] = useState(task.dueDateVn || todayVn);
+  const [schedDate, setSchedDate] = useState(
+    task.scheduledStart?.slice(0, 10) || task.dueDateVn || todayVn
+  );
   const [schedStart, setSchedStart] = useState(task.scheduledStart?.slice(11, 16) || '09:00');
   const [schedEnd, setSchedEnd] = useState(task.scheduledEnd?.slice(11, 16) || '10:00');
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuView, setMenuView] = useState<'actions' | 'schedule'>('actions');
 
+  useEffect(() => {
+    setSchedDate(task.scheduledStart?.slice(0, 10) || task.dueDateVn || todayVn);
+    setSchedStart(task.scheduledStart?.slice(11, 16) || '09:00');
+    setSchedEnd(task.scheduledEnd?.slice(11, 16) || '10:00');
+  }, [task.dueDateVn, task.scheduledStart, task.scheduledEnd, todayVn]);
+
   const isDone = task.status === 'done';
   const isOverdue = isTaskOverdue(task, todayVn);
   const prio = PRIORITY_META[task.priority];
+  const subtasks = task.subtasks ?? [];
+  const subtasksDone = subtasks.filter((s) => s.done).length;
 
   const handleMenuOpenChange = (open: boolean) => {
     setMenuOpen(open);
@@ -151,9 +215,10 @@ function TaskRowInner({
       ref={containerRef}
       data-testid={`task-row-${task.id}`}
       className={cn(
-        'rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2.5 flex items-start gap-2.5 transition-colors duration-180',
-        isDragging && 'opacity-50 ring-2 ring-accent',
-        isDone && 'bg-surface-2/50'
+        'px-3.5 py-2.5 flex items-start gap-2.5 transition-colors duration-150 hover:bg-surface-2/50',
+        isFocused && !isDone && 'border-l-2 border-l-accent bg-accent-soft/18 pl-3 hover:bg-accent-soft/28',
+        isDragging && 'opacity-50 ring-2 ring-inset ring-accent bg-surface',
+        isDone && 'bg-surface-2/25'
       )}
     >
       {sortable && (
@@ -175,98 +240,180 @@ function TaskRowInner({
         />
       </div>
 
-      <button
-        type="button"
-        onClick={() => onEditTask(task)}
-        className="flex-1 min-w-0 text-left py-0.5 cursor-pointer group"
-      >
-        <span
-          className={cn(
-            'text-sm font-medium block line-clamp-2 break-words leading-snug transition-colors group-hover:text-accent',
-            isDone ? 'line-through text-ink-muted' : 'text-ink'
-          )}
+      <div className="flex-1 min-w-0">
+        <button
+          type="button"
+          onClick={() => onEditTask(task)}
+          className="w-full text-left py-0.5 cursor-pointer group"
         >
-          {task.title}
-        </span>
-        {task.notes && (
-          <span className="block text-xs text-ink-muted line-clamp-1 mt-0.5">{task.notes}</span>
-        )}
-        {(task.priority > 0 ||
-          isOverdue ||
-          task.mitSlot ||
-          projectTitle ||
-          task.dueDateVn ||
-          task.scheduledStart) && (
-          <span className="flex items-center gap-1.5 text-[11px] text-ink-muted mt-1 flex-wrap">
-            {task.priority > 0 && (
-              <Badge
-                variant="outline"
-                className={cn('text-[10px] h-5 px-1.5 font-medium', prio.cls)}
-              >
-                {prio.label}
-              </Badge>
+          <span
+            className={cn(
+              'text-sm font-medium block line-clamp-2 break-words leading-snug transition-colors group-hover:text-accent',
+              isDone ? 'line-through text-ink-muted' : 'text-ink'
             )}
-            {isOverdue && (
-              <Badge
-                variant="outline"
-                className="text-[10px] h-5 px-1.5 text-status-danger-fg bg-status-danger-soft border-status-danger/35"
-              >
-                Quá hạn
-              </Badge>
-            )}
-            {task.mitSlot && (
-              <Badge variant="secondary" className="text-[10px] font-mono h-5 px-1.5">
-                MIT #{task.mitSlot}
-              </Badge>
-            )}
-            {projectTitle && (
-              <Badge variant="outline" className="text-[10px] h-5 px-1.5">
-                {projectTitle}
-              </Badge>
-            )}
-            {task.dueDateVn ? (
-              <span
-                className={cn('font-mono', isOverdue && 'text-status-danger-fg font-semibold')}
-              >
-                {formatDdMmVn(task.dueDateVn)}
-              </span>
-            ) : task.scheduledStart ? (
-              <span className="font-mono">{formatDdMmVn(task.scheduledStart.slice(0, 10))}</span>
-            ) : null}
-            {task.scheduledStart && task.scheduledEnd && (
-              <span className="inline-flex items-center gap-1 font-mono text-accent">
-                <Clock className="size-3" aria-hidden="true" />
-                {task.scheduledStart.slice(11, 16)}–{task.scheduledEnd.slice(11, 16)}
-              </span>
-            )}
+          >
+            {task.title}
           </span>
-        )}
-      </button>
-
-      {/* Nút 1 chạm: Hôm nay / Mai trực tiếp trên hàng việc (không cần mở menu) */}
-      {!isDone && onQuickSetDueDate && (
-        <div className="flex items-center gap-1 shrink-0 pt-0.5">
-          {!task.dueDateVn || isOverdue || task.dueDateVn > todayVn ? (
-            <button
-              type="button"
-              onClick={() => onQuickSetDueDate(task, todayVn, 'hôm nay')}
-              className="relative min-h-8 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-secondary before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg cursor-pointer transition-colors"
-              title="Đưa vào danh sách Hôm nay"
-            >
-              Hôm nay
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onQuickSetDueDate(task, addDaysVn(todayVn, 1), 'ngày mai')}
-              className="relative min-h-8 px-2.5 rounded-md border border-border bg-bg text-[11px] font-medium text-ink-muted before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden hover:text-ink hover:bg-surface-2 cursor-pointer transition-colors"
-              title="Dời sang ngày mai"
-            >
-              Dời mai
-            </button>
+          {task.notes && (
+            <span className="block text-xs text-ink-muted line-clamp-1 mt-0.5">{task.notes}</span>
           )}
-        </div>
-      )}
+          {(task.priority > 0 ||
+            isOverdue ||
+            isFocused ||
+            projectTitle ||
+            task.dueDateVn ||
+            task.scheduledStart ||
+            task.recurrenceRule ||
+            subtasks.length > 0) && (
+            <span className="flex items-center gap-1.5 text-xs text-ink-muted mt-1 flex-wrap">
+              {isFocused && (
+                <Badge
+                  variant="outline"
+                  className="text-xs h-5 px-1.5 font-medium border-accent/40 bg-accent-soft/70 text-accent-soft-fg"
+                >
+                  Trọng tâm
+                </Badge>
+              )}
+              {task.priority > 0 && (
+                <Badge
+                  variant="outline"
+                  className={cn('text-xs h-5 px-1.5 font-medium', prio.cls)}
+                >
+                  {prio.label}
+                </Badge>
+              )}
+              {isOverdue && (
+                <Badge
+                  variant="outline"
+                  className="text-xs h-5 px-1.5 text-status-danger-fg bg-status-danger-soft border-status-danger/35"
+                >
+                  Quá hạn
+                </Badge>
+              )}
+              {task.recurrenceRule && (
+                <Badge
+                  variant="outline"
+                  className="text-xs h-5 px-1.5 gap-1 border-border bg-surface-2 text-ink-secondary"
+                >
+                  <Repeat className="size-2.5" aria-hidden="true" />
+                  <span>{RECURRENCE_LABELS[task.recurrenceRule]}</span>
+                </Badge>
+              )}
+              {subtasks.length > 0 && (
+                <span className="inline-flex items-center gap-1 font-mono tabular-nums text-xs text-ink-secondary">
+                  <ListChecks className="size-3" aria-hidden="true" />
+                  {subtasksDone}/{subtasks.length}
+                </span>
+              )}
+              {projectTitle && (
+                <Badge variant="outline" className="text-xs h-5 px-1.5">
+                  {projectTitle}
+                </Badge>
+              )}
+              {task.dueDateVn ? (
+                <span
+                  className={cn('font-mono', isOverdue && 'text-status-danger-fg font-semibold')}
+                >
+                  {formatDdMmVn(task.dueDateVn)}
+                </span>
+              ) : task.scheduledStart ? (
+                <span className="font-mono">{formatDdMmVn(task.scheduledStart.slice(0, 10))}</span>
+              ) : null}
+              {task.scheduledStart && task.scheduledEnd && (
+                <span className="inline-flex items-center gap-1 font-mono text-accent">
+                  <Clock className="size-3" aria-hidden="true" />
+                  {task.scheduledStart.slice(11, 16)}–{task.scheduledEnd.slice(11, 16)}
+                </span>
+              )}
+            </span>
+          )}
+        </button>
+
+        {!isDone && subtasks.length > 0 && onToggleSubtask && (
+          <div className="mt-1.5 space-y-1 pl-0.5">
+            {subtasks.map((st) => (
+              <div key={st.id} className="flex items-center gap-2 text-xs">
+                <Checkbox
+                  aria-label={`Bước con: ${st.title}`}
+                  checked={st.done}
+                  onCheckedChange={() => onToggleSubtask(task, st.id)}
+                />
+                <span
+                  className={cn(
+                    'min-w-0 truncate',
+                    st.done ? 'line-through text-ink-muted' : 'text-ink-secondary'
+                  )}
+                >
+                  {st.title}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Nút 1 chạm: Tập trung (⏱) + Gắn/bỏ Trọng tâm (★) + Hôm nay/Mai */}
+      <div className="flex items-center gap-1 shrink-0 pt-0.5">
+        {!isDone && onStartFocus && (
+          <button
+            type="button"
+            onClick={() => onStartFocus(task)}
+            aria-label={`Tập trung làm: ${task.title}`}
+            title="Bắt đầu 25 phút tập trung cho việc này"
+            className={cn(
+              'min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -my-1.5 sm:-my-1 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer shrink-0',
+              isFocusingNow
+                ? 'text-accent bg-accent-soft/85'
+                : 'text-ink-muted hover:text-accent hover:bg-surface-2'
+            )}
+          >
+            <Timer className="size-4" aria-hidden="true" />
+          </button>
+        )}
+        {onToggleFocus && (!isDone || isFocused) && (
+          <button
+            type="button"
+            disabled={focusPending}
+            onClick={() => onToggleFocus(task)}
+            aria-pressed={isFocused}
+            aria-label={isFocused ? `Bỏ Trọng tâm: ${task.title}` : `Gắn Trọng tâm: ${task.title}`}
+            title={isFocused ? 'Bỏ khỏi Trọng tâm hôm nay' : 'Gắn Trọng tâm hôm nay (tối đa 3)'}
+            data-testid={`task-focus-btn-${task.id}`}
+            className={cn(
+              'min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 -my-1.5 sm:-my-1 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer shrink-0',
+              isFocused
+                ? 'text-accent bg-accent-soft/75 hover:bg-accent-soft'
+                : 'text-ink-muted hover:text-accent hover:bg-surface-2'
+            )}
+          >
+            <Star className={cn('size-4', isFocused && 'fill-current')} aria-hidden="true" />
+          </button>
+        )}
+
+        {!isDone && onQuickSetDueDate && (
+          <>
+            {!task.dueDateVn || isOverdue || task.dueDateVn > todayVn ? (
+              <button
+                type="button"
+                onClick={() => onQuickSetDueDate(task, todayVn, 'hôm nay')}
+                className="relative min-h-8 px-2.5 rounded-md border border-border bg-bg text-xs font-medium text-ink-secondary before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden hover:border-accent hover:bg-accent-soft hover:text-accent-soft-fg cursor-pointer transition-colors"
+                title="Đưa vào danh sách Hôm nay"
+              >
+                Hôm nay
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onQuickSetDueDate(task, addDaysVn(todayVn, 1), 'ngày mai')}
+                className="relative min-h-8 px-2.5 rounded-md border border-border bg-bg text-xs font-medium text-ink-muted before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden hover:text-ink hover:bg-surface-2 cursor-pointer transition-colors"
+                title="Dời sang ngày mai"
+              >
+                Dời mai
+              </button>
+            )}
+          </>
+        )}
+      </div>
 
       <Popover open={menuOpen} onOpenChange={handleMenuOpenChange}>
         <PopoverTrigger
@@ -288,7 +435,7 @@ function TaskRowInner({
           {menuView === 'actions' ? (
             <>
               <div className="space-y-1.5 px-1">
-                <p className="text-[11px] font-medium text-ink-muted flex items-center gap-1.5">
+                <p className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
                   <Flag className="size-3" aria-hidden="true" />
                   <span>Mức ưu tiên</span>
                 </p>
@@ -335,19 +482,6 @@ function TaskRowInner({
                   <Pencil className="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
                   <span>Sửa</span>
                 </button>
-                {!isDone && canPromoteMit && !task.mitSlot && onPromoteToMit && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onPromoteToMit(task);
-                    }}
-                    className="w-full min-h-10 sm:min-h-8 px-2 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left"
-                  >
-                    <ArrowUpRight className="size-3.5 text-accent shrink-0" aria-hidden="true" />
-                    <span>Đưa lên việc trọng tâm (MIT)</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setMenuView('schedule')}
@@ -402,7 +536,7 @@ function TaskRowInner({
                         setSchedEnd(en);
                       }}
                       className={cn(
-                        'min-h-8 rounded-md border text-[11px] font-medium cursor-pointer transition-colors',
+                        'min-h-8 rounded-md border text-xs font-medium cursor-pointer transition-colors',
                         schedStart === st
                           ? 'border-accent bg-accent-soft text-accent-soft-fg'
                           : 'border-border bg-bg text-ink-secondary hover:text-ink'
@@ -450,16 +584,31 @@ function TaskRowInner({
                     />
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  className="w-full"
-                  onClick={() => {
-                    onSchedule(task, schedDate, schedStart, schedEnd);
-                    handleMenuOpenChange(false);
-                  }}
-                >
-                  Lưu lịch
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    onClick={() => {
+                      onSchedule(task, schedDate, schedStart, schedEnd);
+                      handleMenuOpenChange(false);
+                    }}
+                  >
+                    Lưu lịch
+                  </Button>
+                  {task.scheduledStart && onUnschedule && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        onUnschedule(task);
+                        handleMenuOpenChange(false);
+                      }}
+                    >
+                      Bỏ khung giờ
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -492,24 +641,31 @@ function SortableTaskRow({ index, ...rest }: SortableTaskRowProps) {
 }
 
 export function TasksPage() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const { session: focusSession, startFocus } = useFocusTimer();
   const todayVn = useTodayVn();
   const tomorrowVn = addDaysVn(todayVn, 1);
   const weekEndVn = addDaysVn(todayVn, 7);
 
-  const [tab, setTab] = useState<TasksTab>('today');
-  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [tab, setTab] = useState<TasksTab>(() => {
+    const p = searchParams.get('tab');
+    return p === 'today' || p === 'inbox' || p === 'upcoming' || p === 'projects' ? p : 'today';
+  });
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | 'all'>(() => {
+    const p = searchParams.get('priority');
+    if (p === '0' || p === '1' || p === '2' || p === '3') return Number(p) as TaskPriority;
+    return 'all';
+  });
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [showCompleted, setShowCompleted] = useState(false);
 
+  const lastLocationKeyRef = useRef(location.key);
   useEffect(() => {
-    const qParam = searchParams.get('q');
+    if (location.key === lastLocationKeyRef.current) return;
+    lastLocationKeyRef.current = location.key;
     const tabParam = searchParams.get('tab');
-    if (!qParam && !tabParam) return;
-    if (qParam !== null) {
-      setPriorityFilter('all');
-      setSearchQuery(qParam);
-    }
     if (
       tabParam === 'today' ||
       tabParam === 'inbox' ||
@@ -517,55 +673,58 @@ export function TasksPage() {
       tabParam === 'projects'
     ) {
       setTab(tabParam);
+    } else {
+      setTab('today');
     }
-    const next = new URLSearchParams(searchParams);
-    next.delete('q');
-    next.delete('tab');
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+    const qParam = searchParams.get('q');
+    setSearchQuery(qParam ?? '');
+    const pParam = searchParams.get('priority');
+    if (pParam === '0' || pParam === '1' || pParam === '2' || pParam === '3') {
+      setPriorityFilter(Number(pParam) as TaskPriority);
+    } else {
+      setPriorityFilter('all');
+    }
+  }, [location.key, searchParams]);
 
-  // Delayed 5s delete with Undo + keepalive flush on tab close/unmount
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(new Set());
-  const deleteTimersRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (tab !== 'today') next.set('tab', tab);
+          else next.delete('tab');
+          if (priorityFilter !== 'all') next.set('priority', String(priorityFilter));
+          else next.delete('priority');
+          if (searchQuery.trim()) next.set('q', searchQuery.trim());
+          else next.delete('q');
+          return next.toString() === prev.toString() ? prev : next;
+        },
+        { replace: true }
+      );
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [tab, priorityFilter, searchQuery, setSearchParams]);
+
+  // Delayed 5s delete with Undo — survives SPA route changes, only raw keepalive on real tab close
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(
+    () => new Set(pendingTaskDeletes.keys())
+  );
 
   // 2-step arm delete for Projects
   const [armedDeleteProjId, setArmedDeleteProjId] = useState<string | null>(null);
   const projDeleteTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const flushPendingDeletes = () => {
-      if (deleteTimersRef.current.size === 0) return;
-      const ids = Array.from(deleteTimersRef.current.keys());
-      for (const timerId of deleteTimersRef.current.values()) {
-        window.clearTimeout(timerId);
-      }
-      deleteTimersRef.current.clear();
-      for (const id of ids) {
-        void fetch(`/api/tasks/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          credentials: 'same-origin',
-          keepalive: true
-        }).catch(() => {});
-      }
-    };
-
-    window.addEventListener('pagehide', flushPendingDeletes);
+    ensurePagehideTaskDeleteFlush();
     return () => {
-      window.removeEventListener('pagehide', flushPendingDeletes);
-      flushPendingDeletes();
       if (projDeleteTimerRef.current !== null) {
         window.clearTimeout(projDeleteTimerRef.current);
       }
     };
   }, []);
 
-  // Edit Task Dialog state
-  const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editNotes, setEditNotes] = useState('');
-  const [editDueDate, setEditDueDate] = useState('');
-  const [editPriority, setEditPriority] = useState<TaskPriority>(0);
-  const [editProjectId, setEditProjectId] = useState<string>('');
+  // Live Slide-over Task Inspector state
+  const [inspectingTaskId, setInspectingTaskId] = useState<string | null>(null);
 
   // New project dialog
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
@@ -575,15 +734,15 @@ export function TasksPage() {
 
   const tasksQuery = useTasks();
   const projectsQuery = useProjects();
-  const briefingQuery = useQuery({
-    queryKey: ['briefing', 'today', todayVn],
-    queryFn: () => api.getTodayBriefing()
-  });
+  const mitsQuery = useMitsByDate(todayVn);
+
+  const mitsToday = useMemo(() => mitsQuery.data?.mits ?? [], [mitsQuery.data?.mits]);
 
   const updateTask = useUpdateTask();
-  const deleteTask = useDeleteTask();
   const reorderTasks = useReorderTasks();
-  const upsertMit = useUpsertMit();
+  const toggleTaskFocus = useToggleTaskFocus(todayVn, mitsToday);
+  const toggleMit = useToggleMit();
+  const deleteMit = useDeleteMit();
   const createProject = useCreateProject();
   const updateProject = useUpdateProject();
   const deleteProject = useDeleteProject();
@@ -603,27 +762,35 @@ export function TasksPage() {
     [projects]
   );
 
-  const todayMitTaskIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const m of briefingQuery.data?.mits ?? []) {
-      if (m.taskId) ids.add(m.taskId);
+  const todayMitByTaskId = useMemo(() => {
+    const map = new Map<string, (typeof mitsToday)[number]>();
+    for (const m of mitsToday) {
+      if (m.taskId) map.set(m.taskId, m);
     }
-    return ids;
-  }, [briefingQuery.data?.mits]);
+    return map;
+  }, [mitsToday]);
+
+  const isTaskFocusedToday = (task: PlannerTask): boolean =>
+    todayMitByTaskId.has(task.id) || task.mitSlot != null;
 
   // Live pending counts per tab
   const tabCounts = useMemo(() => {
     let today = 0;
     let inbox = 0;
     let upcoming = 0;
+    const activeTaskIds = new Set(allTasks.map((t) => t.id));
     for (const t of allTasks) {
       if (t.status !== 'todo') continue;
       if (!t.dueDateVn && !t.projectId && !t.scheduledStart) {
         inbox++;
       }
-      const isTodayMatch = t.dueDateVn === todayVn || t.scheduledStart?.startsWith(todayVn);
+      const isTodayMatch =
+        t.dueDateVn === todayVn ||
+        t.scheduledStart?.startsWith(todayVn) ||
+        todayMitByTaskId.has(t.id) ||
+        t.mitSlot != null;
       const overdue = isTaskOverdue(t, todayVn);
-      if ((isTodayMatch || overdue) && !todayMitTaskIds.has(t.id)) {
+      if (isTodayMatch || overdue) {
         today++;
       }
       if (
@@ -633,8 +800,13 @@ export function TasksPage() {
         upcoming++;
       }
     }
+    for (const m of mitsToday) {
+      if (m.status !== 'done' && (!m.taskId || !activeTaskIds.has(m.taskId))) {
+        today++;
+      }
+    }
     return { today, inbox, upcoming };
-  }, [allTasks, todayVn, todayMitTaskIds]);
+  }, [allTasks, todayVn, todayMitByTaskId, mitsToday]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const hasActiveFilter = priorityFilter !== 'all' || normalizedSearch.length > 0;
@@ -658,7 +830,11 @@ export function TasksPage() {
     }
     if (tab === 'today') {
       return bySearch.filter((t) => {
-        const isTodayMatch = t.dueDateVn === todayVn || t.scheduledStart?.startsWith(todayVn);
+        const isTodayMatch =
+          t.dueDateVn === todayVn ||
+          t.scheduledStart?.startsWith(todayVn) ||
+          todayMitByTaskId.has(t.id) ||
+          t.mitSlot != null;
         return isTodayMatch || isTaskOverdue(t, todayVn);
       });
     }
@@ -672,27 +848,68 @@ export function TasksPage() {
       });
     }
     return bySearch;
-  }, [allTasks, priorityFilter, normalizedSearch, tab, todayVn]);
+  }, [allTasks, priorityFilter, normalizedSearch, tab, todayVn, todayMitByTaskId]);
 
   const todoTasks = useMemo(
-    () =>
-      filteredByTab.filter(
-        (t) => t.status === 'todo' && !(tab === 'today' && todayMitTaskIds.has(t.id))
-      ),
-    [filteredByTab, tab, todayMitTaskIds]
+    () => filteredByTab.filter((t) => t.status === 'todo'),
+    [filteredByTab]
   );
   const doneTasks = useMemo(
     () => filteredByTab.filter((t) => t.status === 'done'),
     [filteredByTab]
   );
 
+  const focusedTodayTasks = useMemo(
+    () =>
+      tab === 'today'
+        ? todoTasks
+            .filter((t) => todayMitByTaskId.has(t.id) || t.mitSlot != null)
+            .sort((a, b) => {
+              const sa = todayMitByTaskId.get(a.id)?.slot ?? a.mitSlot ?? 99;
+              const sb = todayMitByTaskId.get(b.id)?.slot ?? b.mitSlot ?? 99;
+              return sa - sb;
+            })
+        : [],
+    [tab, todoTasks, todayMitByTaskId]
+  );
+
+  const orphanMitsToday = useMemo(() => {
+    if (tab !== 'today' || priorityFilter !== 'all') return [];
+    const activeIds = new Set(allTasks.map((t) => t.id));
+    return mitsToday.filter((m) => {
+      const isOrphan = !m.taskId || !activeIds.has(m.taskId);
+      if (!isOrphan) return false;
+      if (normalizedSearch && !m.title.toLowerCase().includes(normalizedSearch)) return false;
+      return true;
+    });
+  }, [tab, priorityFilter, allTasks, mitsToday, normalizedSearch]);
+
+  const orphanTodoMits = useMemo(
+    () => orphanMitsToday.filter((m) => m.status !== 'done'),
+    [orphanMitsToday]
+  );
+  const orphanDoneMits = useMemo(
+    () => orphanMitsToday.filter((m) => m.status === 'done'),
+    [orphanMitsToday]
+  );
+
   const overdueTodayTasks = useMemo(
-    () => (tab === 'today' ? todoTasks.filter((t) => isTaskOverdue(t, todayVn)) : []),
-    [tab, todoTasks, todayVn]
+    () =>
+      tab === 'today'
+        ? todoTasks.filter(
+            (t) => !(todayMitByTaskId.has(t.id) || t.mitSlot != null) && isTaskOverdue(t, todayVn)
+          )
+        : [],
+    [tab, todoTasks, todayVn, todayMitByTaskId]
   );
   const currentTodayTasks = useMemo(
-    () => (tab === 'today' ? todoTasks.filter((t) => !isTaskOverdue(t, todayVn)) : []),
-    [tab, todoTasks, todayVn]
+    () =>
+      tab === 'today'
+        ? todoTasks.filter(
+            (t) => !(todayMitByTaskId.has(t.id) || t.mitSlot != null) && !isTaskOverdue(t, todayVn)
+          )
+        : [],
+    [tab, todoTasks, todayVn, todayMitByTaskId]
   );
 
   const upcomingGroups = useMemo(() => {
@@ -721,52 +938,27 @@ export function TasksPage() {
     ].filter((g) => g.tasks.length > 0);
   }, [tab, todoTasks, tomorrowVn, weekEndVn]);
 
-  const openEditTaskDialog = (task: PlannerTask) => {
-    setEditingTask(task);
-    setEditTitle(task.title);
-    setEditNotes(task.notes ?? '');
-    setEditDueDate(task.dueDateVn ?? '');
-    setEditPriority(task.priority);
-    setEditProjectId(task.projectId ?? '');
-  };
+  const inspectingTask = useMemo(
+    () => (inspectingTaskId ? allTasks.find((t) => t.id === inspectingTaskId) ?? null : null),
+    [allTasks, inspectingTaskId]
+  );
 
-  const handleSaveTaskEdit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTask) return;
-    const trimmed = editTitle.trim();
-    if (!trimmed) return;
-
-    const nextDue = editDueDate || null;
-    const clearStaleSched = Boolean(
-      editingTask.scheduledStart &&
-        nextDue !== editingTask.dueDateVn &&
-        editingTask.scheduledStart.slice(0, 10) !== nextDue
-    );
-
-    updateTask.mutate(
-      {
-        id: editingTask.id,
-        payload: {
-          title: trimmed.slice(0, 200),
-          notes: editNotes.trim().slice(0, 4000),
-          dueDateVn: nextDue,
-          priority: editPriority,
-          projectId: editProjectId || null,
-          ...(clearStaleSched ? { scheduledStart: null, scheduledEnd: null } : {})
-        }
-      },
-      {
-        onSuccess: () => {
-          toast.success(`Đã cập nhật "${trimmed}"`);
-          setEditingTask(null);
-        }
-      }
-    );
+  const openTaskInspector = (task: PlannerTask) => {
+    setInspectingTaskId(task.id);
   };
 
   const handleToggleDone = (task: PlannerTask) => {
     const nextStatus = task.status === 'done' ? 'todo' : 'done';
-    updateTask.mutate({ id: task.id, payload: { status: nextStatus } });
+    updateTask.mutate(
+      { id: task.id, payload: { status: nextStatus } },
+      {
+        onSuccess: (res) => {
+          if (nextStatus === 'done' && res.spawnedNextDueDateVn) {
+            toast.info(`Đã tạo kỳ lặp tiếp theo vào ${formatDdMmVn(res.spawnedNextDueDateVn)}`);
+          }
+        }
+      }
+    );
     if (nextStatus === 'done') {
       toast.success(`Đã xong "${task.title}"`, {
         action: {
@@ -775,6 +967,24 @@ export function TasksPage() {
         }
       });
     }
+  };
+
+  const handleToggleSubtask = (task: PlannerTask, subtaskId: string) => {
+    const nextSubtasks = (task.subtasks ?? []).map((s) =>
+      s.id === subtaskId ? { ...s, done: !s.done } : s
+    );
+    updateTask.mutate({ id: task.id, payload: { subtasks: nextSubtasks } });
+  };
+
+  const handleStartFocus = (task: PlannerTask) => {
+    startFocus({ label: task.title, minutes: 25, targetId: task.id });
+  };
+
+  const handleUnschedule = (task: PlannerTask) => {
+    updateTask.mutate(
+      { id: task.id, payload: { scheduledStart: null, scheduledEnd: null } },
+      { onSuccess: () => toast.success(`Đã gỡ khung giờ của "${task.title}"`) }
+    );
   };
 
   const handleRescheduleAllOverdueToday = () => {
@@ -795,27 +1005,47 @@ export function TasksPage() {
   };
 
   const handleRequestDelete = (task: PlannerTask) => {
+    const existingEntry = pendingTaskDeletes.get(task.id);
+    if (existingEntry) {
+      window.clearTimeout(existingEntry.timerId);
+    }
+
     setPendingDeleteIds((prev) => new Set(prev).add(task.id));
-    const timerId = window.setTimeout(() => {
-      deleteTimersRef.current.delete(task.id);
-      deleteTask.mutate(task.id);
-      setPendingDeleteIds((prev) => {
-        const next = new Set(prev);
-        next.delete(task.id);
-        return next;
-      });
-    }, 5000);
-    deleteTimersRef.current.set(task.id, timerId);
+    const commit = () => {
+      pendingTaskDeletes.delete(task.id);
+      void api
+        .deleteTask(task.id, { clearMit: true })
+        .catch((err) => {
+          if ((err as { status?: number })?.status !== 401) {
+            toast.error(err instanceof Error ? err.message : 'Không thể xoá việc');
+          }
+        })
+        .finally(() => {
+          setPendingDeleteIds((prev) => {
+            const next = new Set(prev);
+            next.delete(task.id);
+            return next;
+          });
+          void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+          void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+          void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+          void queryClient.invalidateQueries({ queryKey: ['mits'] });
+          void queryClient.invalidateQueries({ queryKey: ['habits'] });
+        });
+    };
+
+    const timerId = window.setTimeout(commit, 5000);
+    pendingTaskDeletes.set(task.id, { timerId, commit });
 
     toast(`Đã xoá "${task.title}"`, {
       duration: 5000,
       action: {
         label: 'Hoàn tác',
         onClick: () => {
-          const existing = deleteTimersRef.current.get(task.id);
-          if (existing) {
-            window.clearTimeout(existing);
-            deleteTimersRef.current.delete(task.id);
+          const entry = pendingTaskDeletes.get(task.id);
+          if (entry) {
+            window.clearTimeout(entry.timerId);
+            pendingTaskDeletes.delete(task.id);
           }
           setPendingDeleteIds((prev) => {
             const next = new Set(prev);
@@ -860,22 +1090,8 @@ export function TasksPage() {
     );
   };
 
-  const handlePromoteTaskToMit = (task: PlannerTask) => {
-    const existingMits = briefingQuery.data?.mits ?? [];
-    const usedSlots = new Set(existingMits.map((m) => m.slot));
-    const freeSlot = ([1, 2, 3] as const).find((s) => !usedSlots.has(s));
-    if (!freeSlot) {
-      toast.info('Đã đủ 3 việc trọng tâm (MIT) hôm nay.');
-      return;
-    }
-    upsertMit.mutate({
-      slot: freeSlot,
-      title: task.title.slice(0, 160),
-      dateVn: todayVn,
-      projectId: task.projectId,
-      taskId: task.id,
-      autoCreateTask: false
-    });
+  const handleToggleFocus = (task: PlannerTask) => {
+    toggleTaskFocus.mutate(task);
   };
 
   const handleSchedule = (
@@ -884,20 +1100,28 @@ export function TasksPage() {
     startHHmm: string,
     endHHmm: string
   ) => {
-    const endDateVn = endHHmm <= startHHmm ? addDaysVn(dateVn, 1) : dateVn;
+    let resolvedEndHHmm = endHHmm;
+    let endDateVn = dateVn;
+    if (endHHmm === startHHmm) {
+      const [h, m] = startHHmm.split(':').map(Number);
+      const plus60 = Math.min(23 * 60 + 55, (h || 0) * 60 + (m || 0) + 60);
+      resolvedEndHHmm = `${String(Math.floor(plus60 / 60)).padStart(2, '0')}:${String(plus60 % 60).padStart(2, '0')}`;
+    } else if (endHHmm < startHHmm) {
+      endDateVn = addDaysVn(dateVn, 1);
+    }
     updateTask.mutate(
       {
         id: task.id,
         payload: {
           dueDateVn: dateVn,
           scheduledStart: `${dateVn}T${startHHmm}`,
-          scheduledEnd: `${endDateVn}T${endHHmm}`
+          scheduledEnd: `${endDateVn}T${resolvedEndHHmm}`
         }
       },
       {
         onSuccess: () => {
           toast.success(
-            `Đã xếp "${task.title}" vào ${formatDdMmVn(dateVn)} ${startHHmm}–${endHHmm}`
+            `Đã xếp "${task.title}" vào ${formatDdMmVn(dateVn)} ${startHHmm}–${resolvedEndHHmm}`
           );
         }
       }
@@ -971,51 +1195,51 @@ export function TasksPage() {
 
   const rowSharedProps = {
     todayVn,
-    canPromoteMit: (briefingQuery.data?.mits?.length ?? 0) < 3,
+    focusPending: toggleTaskFocus.isPending,
     onToggleDone: handleToggleDone,
-    onEditTask: openEditTaskDialog,
+    onToggleSubtask: handleToggleSubtask,
+    onStartFocus: handleStartFocus,
+    onToggleFocus: handleToggleFocus,
+    onEditTask: openTaskInspector,
     onQuickSetDueDate: handleQuickSetDueDate,
-    onPromoteToMit: handlePromoteTaskToMit,
     onSchedule: handleSchedule,
+    onUnschedule: handleUnschedule,
     onChangePriority: (t: PlannerTask, p: TaskPriority) =>
       updateTask.mutate({ id: t.id, payload: { priority: p } }),
     onRequestDelete: handleRequestDelete
   };
 
-  return (
-    <div className="space-y-5">
-      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-4 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1.5 min-w-0">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
-            Việc &amp; Dự án
-          </h1>
-          <p className="hidden sm:block text-sm text-ink-secondary">
-            Gõ tiếng Việt tự nhiên (VD: &ldquo;mai 9h họp dự án gấp&rdquo;) · Đồng bộ hai chiều với Việc trọng tâm &amp; Lịch.
-          </p>
-        </div>
-        {/* Số đếm đã có ngay trên từng tab bên dưới → ẩn trên mobile để không lặp lại */}
-        <div className="hidden sm:flex flex-wrap items-center gap-1.5 font-mono text-xs tabular-nums shrink-0">
-          <span className="rounded-full bg-surface/85 dark:bg-surface-2/75 border border-border/80 px-2.5 py-1 text-ink font-medium">
-            {tabCounts.today} hôm nay
-          </span>
-          <span className="rounded-full bg-surface/80 dark:bg-surface-2/65 border border-border/75 px-2.5 py-1 text-ink-secondary">
-            {tabCounts.inbox} hộp thư
-          </span>
-          <span className="rounded-full bg-surface/80 dark:bg-surface-2/65 border border-border/75 px-2.5 py-1 text-ink-secondary">
-            {tabCounts.upcoming} sắp tới
-          </span>
-        </div>
-      </header>
+  const isTaskFocusingNow = (taskId: string) =>
+    focusSession.active && focusSession.targetId === taskId;
 
+  return (
+    <div className="space-y-4">
       <Tabs value={tab} onValueChange={(v) => setTab(v as TasksTab)} className="space-y-4">
-        {/* View Tabs FIRST right below header, with live pending counts */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <PageHeader
+        title="Việc & Dự án"
+        description="Gõ tiếng Việt tự nhiên (VD: “mai 9h họp dự án gấp”) · Bấm ★ để ghim tối đa 3 việc Trọng tâm lên đầu ngày."
+        actions={
+          tab === 'projects' ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setProjectDialogOpen(true)}
+              className="shrink-0"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Dự án mới</span>
+            </Button>
+          ) : undefined
+        }
+      >
+        {/* 1 thanh công cụ thống nhất: View Tabs bên trái · Lọc tìm kiếm & Ưu tiên bên phải */}
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="overflow-x-auto scrollbar-none scroll-fade-x -mx-1 px-1">
             <TabsList className="w-max sm:w-fit">
               <TabsTrigger value="today" className="gap-1.5 px-2.5 sm:px-3">
                 <span>Hôm nay</span>
                 {tabCounts.today > 0 && (
-                  <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-[10px] tabular-nums text-ink-secondary">
+                  <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-xs tabular-nums text-ink-secondary">
                     {tabCounts.today}
                   </span>
                 )}
@@ -1023,7 +1247,7 @@ export function TasksPage() {
               <TabsTrigger value="inbox" className="gap-1.5 px-2.5 sm:px-3">
                 <span>Hộp thư</span>
                 {tabCounts.inbox > 0 && (
-                  <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-[10px] tabular-nums text-ink-secondary">
+                  <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-xs tabular-nums text-ink-secondary">
                     {tabCounts.inbox}
                   </span>
                 )}
@@ -1031,35 +1255,25 @@ export function TasksPage() {
               <TabsTrigger value="upcoming" className="gap-1.5 px-2.5 sm:px-3">
                 <span>Sắp tới</span>
                 {tabCounts.upcoming > 0 && (
-                  <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-[10px] tabular-nums text-ink-secondary">
+                  <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-xs tabular-nums text-ink-secondary">
                     {tabCounts.upcoming}
                   </span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="projects" className="gap-1.5 px-2.5 sm:px-3">
                 <span>Dự án</span>
-                <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-[10px] tabular-nums text-ink-secondary">
+                <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-xs tabular-nums text-ink-secondary">
                   {activeProjects.length}/3
                 </span>
               </TabsTrigger>
             </TabsList>
           </div>
-        </div>
 
-        {/* Cohesive Composer Box (hidden on Dự án tab) */}
-        {tab !== 'projects' && (
-          <div className="space-y-3">
-            <QuickAddBar
-              defaultDueDateVn={
-                tab === 'today' ? todayVn : tab === 'upcoming' ? tomorrowVn : null
-              }
-            />
-
-            {/* Single compact Search + Priority Select row */}
+          {tab !== 'projects' && (
             <div className="flex flex-row items-center gap-2">
-              <div className="relative flex-1 min-w-0">
+              <div className="relative flex-1 sm:w-60 min-w-0">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-muted"
                   aria-hidden="true"
                 />
                 <Input
@@ -1067,14 +1281,14 @@ export function TasksPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Tìm việc theo tên, ghi chú…"
-                  className="pl-8 pr-10 sm:pr-8 h-11 sm:h-8 bg-surface text-base sm:text-xs"
+                  className="pl-8 pr-8 h-10 sm:h-8 bg-surface text-base sm:text-xs"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Xoá từ khoá tìm kiếm"
-                    className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 size-10 sm:size-6 rounded flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                    className="absolute right-0.5 sm:right-1 top-1/2 -translate-y-1/2 size-9 sm:size-7 rounded flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -1084,7 +1298,7 @@ export function TasksPage() {
               <Select
                 selectSize="sm"
                 aria-label="Lọc theo mức ưu tiên"
-                wrapperClassName="w-32 sm:w-44 shrink-0"
+                wrapperClassName="w-32 sm:w-42 shrink-0"
                 value={String(priorityFilter)}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1098,25 +1312,22 @@ export function TasksPage() {
                 <option value="0">Ưu tiên: Thường</option>
               </Select>
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      </PageHeader>
+
+      {/* Slim Inline Composer (hidden on Dự án tab) */}
+      {tab !== 'projects' && (
+        <QuickAddBar
+          defaultDueDateVn={
+            tab === 'today' ? todayVn : tab === 'upcoming' ? tomorrowVn : null
+          }
+        />
+      )}
 
         {/* Today, Inbox, Upcoming */}
         {(['today', 'inbox', 'upcoming'] as const).map((tKey) => (
           <TabsContent key={tKey} value={tKey} className="pt-1 space-y-5">
-            {tKey === 'today' && (
-              <MitBlock
-                dateVn={todayVn}
-                isToday
-                loading={briefingQuery.isLoading}
-                isError={briefingQuery.isError}
-                onRetry={() => void briefingQuery.refetch()}
-                mits={briefingQuery.data?.mits ?? []}
-                tasks={allTasks}
-                activeProjects={activeProjects}
-              />
-            )}
-
             {tasksQuery.isLoading ? (
               <div className="space-y-2.5">
                 <Skeleton className="h-14 w-full rounded-lg" />
@@ -1130,7 +1341,7 @@ export function TasksPage() {
               />
             ) : (
               <div className="space-y-4">
-                {todoTasks.length === 0 ? (
+                {todoTasks.length === 0 && (tKey !== 'today' || orphanTodoMits.length === 0) ? (
                   hasActiveFilter ? (
                     <EmptyState
                       compact
@@ -1151,7 +1362,7 @@ export function TasksPage() {
                         </Button>
                       }
                     />
-                  ) : tKey === 'today' && (briefingQuery.data?.mits?.length ?? 0) > 0 ? null : (
+                  ) : (
                     <EmptyState
                       compact
                       icon={<Inbox className="size-4" />}
@@ -1167,6 +1378,85 @@ export function TasksPage() {
                   )
                 ) : tKey === 'today' ? (
                   <div className="space-y-4">
+                    {/* Nhóm Trọng tâm hôm nay hợp nhất (1 chạm gắn ★, tối đa 3 việc) */}
+                    {focusedTodayTasks.length > 0 || orphanTodoMits.length > 0 ? (
+                      <section aria-label="Trọng tâm hôm nay" className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                          <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-accent">
+                            <Star className="size-3.5 fill-current shrink-0" aria-hidden="true" />
+                            <span>Trọng tâm hôm nay</span>
+                          </h2>
+                          <span className="font-mono text-xs tabular-nums text-ink-muted">
+                            {mitsToday.length}/3
+                          </span>
+                        </div>
+                        <div className="rounded-xl border border-border bg-surface/92 shadow-elevated divide-y divide-border/65 overflow-hidden">
+                          {focusedTodayTasks.map((task) => (
+                            <TaskRowInner
+                              key={task.id}
+                              task={task}
+                              isFocused
+                              isFocusingNow={isTaskFocusingNow(task.id)}
+                              projectTitle={
+                                task.projectId ? projectMap.get(task.projectId) : undefined
+                              }
+                              {...rowSharedProps}
+                            />
+                          ))}
+                          {orphanTodoMits.map((mit) => (
+                            <div
+                              key={mit.id}
+                              data-testid={`mit-orphan-row-${mit.slot}`}
+                              className="border-l-2 border-l-accent bg-accent-soft/18 pl-3 pr-3.5 py-2.5 flex items-center gap-2.5"
+                            >
+                              <Checkbox
+                                aria-label={`Hoàn thành việc ${mit.title}`}
+                                checked={mit.status === 'done'}
+                                onCheckedChange={(val) =>
+                                  toggleMit.mutate({
+                                    id: mit.id,
+                                    status: val ? 'done' : 'todo'
+                                  })
+                                }
+                              />
+                              <div className="flex-1 min-w-0">
+                                <span className="text-sm font-medium text-ink block truncate">
+                                  {mit.title}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 mt-0.5">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-xs h-5 px-1.5 font-medium border-accent/40 bg-accent-soft/70 text-accent-soft-fg"
+                                  >
+                                    Trọng tâm
+                                  </Badge>
+                                  {mit.projectTitle && (
+                                    <Badge variant="outline" className="text-xs h-5 px-1.5">
+                                      {mit.projectTitle}
+                                    </Badge>
+                                  )}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => deleteMit.mutate({ id: mit.id, keepTask: true })}
+                                aria-label={`Bỏ Trọng tâm: ${mit.title}`}
+                                title="Bỏ khỏi Trọng tâm hôm nay"
+                                className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 rounded-md inline-flex items-center justify-center text-accent bg-accent-soft/75 hover:bg-accent-soft cursor-pointer shrink-0"
+                              >
+                                <Star className="size-4 fill-current" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    ) : (
+                      <p className="text-xs text-ink-muted px-1 flex items-center gap-1.5">
+                        <Star className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+                        <span>Bấm ★ ở tối đa 3 việc quan trọng nhất để ghim lên đầu ngày.</span>
+                      </p>
+                    )}
+
                     {/* Overdue section with 1-tap reschedule all */}
                     {overdueTodayTasks.length > 0 && (
                       <div className="space-y-2">
@@ -1187,11 +1477,13 @@ export function TasksPage() {
                             <span>Dời hết sang hôm nay</span>
                           </Button>
                         </div>
-                        <div className="space-y-2">
+                        <div className="rounded-xl border border-border bg-surface/92 shadow-elevated divide-y divide-border/65 overflow-hidden">
                           {overdueTodayTasks.map((task) => (
                             <TaskRowInner
                               key={task.id}
                               task={task}
+                              isFocused={isTaskFocusedToday(task)}
+                              isFocusingNow={isTaskFocusingNow(task.id)}
                               projectTitle={
                                 task.projectId ? projectMap.get(task.projectId) : undefined
                               }
@@ -1207,12 +1499,14 @@ export function TasksPage() {
                       <DragDropProvider
                         onDragEnd={(ev) => handleDragEnd(currentTodayTasks, ev)}
                       >
-                        <div className="space-y-2">
+                        <div className="rounded-xl border border-border bg-surface/92 shadow-elevated divide-y divide-border/65 overflow-hidden">
                           {currentTodayTasks.map((task, idx) => (
                             <SortableTaskRow
                               key={task.id}
                               task={task}
                               index={idx}
+                              isFocused={isTaskFocusedToday(task)}
+                              isFocusingNow={isTaskFocusingNow(task.id)}
                               projectTitle={
                                 task.projectId ? projectMap.get(task.projectId) : undefined
                               }
@@ -1226,20 +1520,22 @@ export function TasksPage() {
                 ) : tKey === 'upcoming' ? (
                   <div className="space-y-4">
                     {upcomingGroups.map((group) => (
-                      <div key={group.key} className="space-y-2">
+                      <div key={group.key} className="space-y-1.5">
                         <div className="flex items-center gap-2 px-0.5">
                           <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-muted">
                             {group.label}
                           </h2>
-                          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                          <span className="font-mono text-xs text-ink-muted tabular-nums">
                             ({group.tasks.length})
                           </span>
                         </div>
-                        <div className="space-y-2">
+                        <div className="rounded-xl border border-border bg-surface/92 shadow-elevated divide-y divide-border/65 overflow-hidden">
                           {group.tasks.map((task) => (
                             <TaskRowInner
                               key={task.id}
                               task={task}
+                              isFocused={isTaskFocusedToday(task)}
+                              isFocusingNow={isTaskFocusingNow(task.id)}
                               projectTitle={
                                 task.projectId ? projectMap.get(task.projectId) : undefined
                               }
@@ -1252,12 +1548,14 @@ export function TasksPage() {
                   </div>
                 ) : (
                   <DragDropProvider onDragEnd={(ev) => handleDragEnd(todoTasks, ev)}>
-                    <div className="space-y-2">
+                    <div className="rounded-xl border border-border bg-surface/92 shadow-elevated divide-y divide-border/65 overflow-hidden">
                       {todoTasks.map((task, idx) => (
                         <SortableTaskRow
                           key={task.id}
                           task={task}
                           index={idx}
+                          isFocused={isTaskFocusedToday(task)}
+                          isFocusingNow={isTaskFocusingNow(task.id)}
                           projectTitle={
                             task.projectId ? projectMap.get(task.projectId) : undefined
                           }
@@ -1268,7 +1566,7 @@ export function TasksPage() {
                   </DragDropProvider>
                 )}
 
-                {doneTasks.length > 0 && (
+                {(doneTasks.length > 0 || (tKey === 'today' && orphanDoneMits.length > 0)) && (
                   <div className="pt-1">
                     <button
                       type="button"
@@ -1280,20 +1578,48 @@ export function TasksPage() {
                       ) : (
                         <ChevronRight className="size-3.5" aria-hidden="true" />
                       )}
-                      <span>Đã hoàn thành ({doneTasks.length})</span>
+                      <span>
+                        Đã hoàn thành (
+                        {doneTasks.length + (tKey === 'today' ? orphanDoneMits.length : 0)})
+                      </span>
                     </button>
                     {showCompleted && (
-                      <div className="space-y-2 mt-2">
+                      <div className="rounded-xl border border-border bg-surface/85 divide-y divide-border/65 overflow-hidden mt-1.5">
                         {doneTasks.map((task) => (
                           <TaskRowInner
                             key={task.id}
                             task={task}
+                            isFocused={isTaskFocusedToday(task)}
                             projectTitle={
                               task.projectId ? projectMap.get(task.projectId) : undefined
                             }
                             {...rowSharedProps}
                           />
                         ))}
+                        {tKey === 'today' &&
+                          orphanDoneMits.map((mit) => (
+                            <div
+                              key={mit.id}
+                              className="bg-surface-2/25 px-3.5 py-2.5 flex items-center gap-2.5"
+                            >
+                              <Checkbox
+                                aria-label={`Hoàn thành việc ${mit.title}`}
+                                checked
+                                onCheckedChange={() =>
+                                  toggleMit.mutate({ id: mit.id, status: 'todo' })
+                                }
+                              />
+                              <span className="flex-1 min-w-0 text-sm font-medium line-through text-ink-muted truncate">
+                                {mit.title}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className="text-xs h-5 px-1.5 border-accent/35 text-accent-soft-fg bg-accent-soft/50 shrink-0"
+                              >
+                                Trọng tâm
+                              </Badge>
+                            </div>
+                          ))}
                       </div>
                     )}
                   </div>
@@ -1305,24 +1631,13 @@ export function TasksPage() {
 
         {/* Projects (WIP <= 3) */}
         <TabsContent value="projects" className="pt-1 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-lg font-semibold text-ink">
-                Dự án đang chạy ({activeProjects.length}/3)
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Giới hạn tối đa 3 dự án chạy song song để giữ tập trung.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setProjectDialogOpen(true)}
-              className="min-h-10 sm:min-h-9 shrink-0"
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              <span>Dự án mới</span>
-            </Button>
+          <div>
+            <h2 className="font-display text-lg font-normal text-ink">
+              Dự án đang chạy ({activeProjects.length}/3)
+            </h2>
+            <p className="text-xs text-ink-muted">
+              Giới hạn tối đa 3 dự án chạy song song để giữ tập trung.
+            </p>
           </div>
 
           {projectsQuery.isLoading ? (
@@ -1367,7 +1682,7 @@ export function TasksPage() {
                             <span className="text-sm font-semibold text-ink">{p.title}</span>
                             <Badge
                               variant={p.status === 'active' ? 'default' : 'secondary'}
-                              className="text-[11px]"
+                              className="text-xs"
                             >
                               {p.status === 'active'
                                 ? 'Đang chạy'
@@ -1377,7 +1692,7 @@ export function TasksPage() {
                                     ? 'Hoàn thành'
                                     : 'Lưu trữ'}
                             </Badge>
-                            <Badge variant="outline" className="text-[11px]">
+                            <Badge variant="outline" className="text-xs">
                               {p.domain === 'work'
                                 ? 'Công việc'
                                 : p.domain === 'content'
@@ -1447,7 +1762,7 @@ export function TasksPage() {
                       {/* Progress bar per project */}
                       {linkedTasks.length > 0 && (
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-ink-muted">
+                          <div className="flex items-center justify-between text-xs font-mono tabular-nums text-ink-muted">
                             <span>
                               {doneCount}/{linkedTasks.length} việc xong
                             </span>
@@ -1463,7 +1778,7 @@ export function TasksPage() {
                           >
                             <div
                               className={cn(
-                                'h-full rounded-full transition-all duration-180',
+                                'h-full rounded-full transition-[width] duration-180 ease-[var(--ease-spring-out)]',
                                 progressPct === 100 ? 'bg-status-success' : 'bg-accent'
                               )}
                               style={{ width: `${progressPct}%` }}
@@ -1473,13 +1788,13 @@ export function TasksPage() {
                       )}
 
                       {linkedTasks.length > 0 && (
-                        <div className="border-t border-border pt-2.5 space-y-1.5">
+                        <div className="border-t border-border divide-y divide-border/60">
                           {linkedTasks.map((t) => {
                             const done = t.status === 'done';
                             return (
                               <div
                                 key={t.id}
-                                className="flex items-center justify-between gap-2 text-xs rounded-md bg-bg px-2.5 py-1.5 border border-border/70"
+                                className="flex items-center justify-between gap-2 text-xs py-2 hover:bg-surface-2/40 px-1 rounded-sm transition-colors"
                               >
                                 <div className="flex items-center gap-2 min-w-0 flex-1">
                                   <Checkbox
@@ -1489,7 +1804,7 @@ export function TasksPage() {
                                   />
                                   <button
                                     type="button"
-                                    onClick={() => openEditTaskDialog(t)}
+                                    onClick={() => openTaskInspector(t)}
                                     className={cn(
                                       'truncate font-medium text-left hover:text-accent cursor-pointer',
                                       done ? 'line-through text-ink-muted' : 'text-ink'
@@ -1499,7 +1814,7 @@ export function TasksPage() {
                                   </button>
                                 </div>
                                 {t.dueDateVn && (
-                                  <span className="font-mono text-[11px] text-ink-muted shrink-0">
+                                  <span className="font-mono text-xs text-ink-muted shrink-0">
                                     {formatDdMmVn(t.dueDateVn)}
                                   </span>
                                 )}
@@ -1529,120 +1844,21 @@ export function TasksPage() {
         </TabsContent>
       </Tabs>
 
-      {/* Edit Task Dialog */}
-      <Dialog
-        open={Boolean(editingTask)}
+      {/* Slide-over Task Inspector Sheet */}
+      <TaskInspectorSheet
+        task={inspectingTask}
+        open={Boolean(inspectingTask)}
         onOpenChange={(open) => {
-          if (!open) setEditingTask(null);
+          if (!open) setInspectingTaskId(null);
         }}
-      >
-        <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
-          <DialogHeader>
-            <DialogTitle className="font-display text-lg font-semibold text-ink">
-              Chỉnh sửa công việc
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveTaskEdit} className="space-y-3.5">
-            <div className="space-y-1">
-              <Label htmlFor="edit-task-title">Tiêu đề</Label>
-              <Input
-                id="edit-task-title"
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                maxLength={200}
-                autoFocus
-                className="bg-bg"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="edit-task-notes">Ghi chú</Label>
-              <Textarea
-                id="edit-task-notes"
-                rows={3}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="Chi tiết, link tài liệu, checklist nhỏ…"
-                className="bg-bg"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="edit-task-due">Ngày hạn</Label>
-                  {editDueDate && (
-                    <button
-                      type="button"
-                      onClick={() => setEditDueDate('')}
-                      className="text-[11px] text-ink-muted hover:text-ink cursor-pointer"
-                    >
-                      Xoá ngày
-                    </button>
-                  )}
-                </div>
-                <Input
-                  id="edit-task-due"
-                  type="date"
-                  value={editDueDate}
-                  onChange={(e) => setEditDueDate(e.target.value)}
-                  className="bg-bg font-mono tabular-nums"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="edit-task-prio">Mức ưu tiên</Label>
-                <Select
-                  id="edit-task-prio"
-                  value={String(editPriority)}
-                  onChange={(e) => setEditPriority(Number(e.target.value) as TaskPriority)}
-                >
-                  <option value="0">Thường</option>
-                  <option value="1">Trung bình</option>
-                  <option value="2">Cao</option>
-                  <option value="3">Gấp</option>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="edit-task-project">Dự án</Label>
-              <Select
-                id="edit-task-project"
-                value={editProjectId}
-                onChange={(e) => setEditProjectId(e.target.value)}
-              >
-                <option value="">Không thuộc dự án</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditingTask(null)}
-                disabled={updateTask.isPending}
-              >
-                Huỷ
-              </Button>
-              <Button type="submit" disabled={updateTask.isPending || !editTitle.trim()}>
-                {updateTask.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        onRequestDelete={handleRequestDelete}
+      />
 
       {/* Create Project Dialog */}
       <Dialog open={projectDialogOpen} onOpenChange={setProjectDialogOpen}>
         <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
           <DialogHeader>
-            <DialogTitle className="font-display text-lg font-semibold text-ink">
+            <DialogTitle className="font-display text-lg font-normal text-ink">
               Dự án mới ({activeProjects.length}/3)
             </DialogTitle>
           </DialogHeader>

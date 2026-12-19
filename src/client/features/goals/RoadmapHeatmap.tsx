@@ -115,7 +115,7 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
           <CardTitle>
             <h2
               id="goals-heatmap-heading"
-              className="font-display text-xl font-semibold text-ink"
+              className="font-display text-xl font-normal text-ink"
             >
               Bản đồ 90 ngày ({totalWeeks} tuần)
             </h2>
@@ -153,7 +153,7 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
                   <span
                     key={`wh-${i + 1}`}
                     aria-hidden="true"
-                    className="text-center font-mono text-[10px] sm:text-xs tabular-nums text-ink-muted select-none"
+                    className="text-center font-mono text-xs sm:text-xs tabular-nums text-ink-muted select-none"
                   >
                     {i + 1}
                   </span>
@@ -163,7 +163,7 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
                   <div key={`row-${dowIdx}`} className="contents">
                     <span
                       aria-hidden="true"
-                      className="font-mono text-[10px] sm:text-xs text-ink-muted pr-1 select-none"
+                      className="font-mono text-xs sm:text-xs text-ink-muted pr-1 select-none"
                     >
                       {WD_SHORT[dowIdx]}
                     </span>
@@ -220,15 +220,15 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
                 className="grid gap-[3px] sm:gap-1.5 pt-1"
               >
                 <span aria-hidden="true" />
-                <div className="col-span-4 border-t-2 border-border-strong pt-1 text-center text-[11px] font-medium text-ink-secondary truncate">
+                <div className="col-span-4 border-t-2 border-border-strong pt-1 text-center text-xs font-medium text-ink-secondary truncate">
                   Nền móng
                 </div>
-                <div className="col-span-4 border-t-2 border-accent/55 pt-1 text-center text-[11px] font-medium text-ink-secondary truncate">
+                <div className="col-span-4 border-t-2 border-accent/55 pt-1 text-center text-xs font-medium text-ink-secondary truncate">
                   Tăng tốc
                 </div>
                 <div
                   style={{ gridColumn: `span ${finalPhaseSpan} / span ${finalPhaseSpan}` }}
-                  className="border-t-2 border-status-success/55 pt-1 text-center text-[11px] font-medium text-ink-secondary truncate"
+                  className="border-t-2 border-status-success/55 pt-1 text-center text-xs font-medium text-ink-secondary truncate"
                 >
                   Về đích
                 </div>
@@ -242,7 +242,7 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
                   {WD_SHORT[previewDow]} {formatVnShortDate(previewDateKey)} ·{' '}
                   {STATE_LABEL[previewState]}
                 </p>
-                <p className="text-[11px] text-ink-muted truncate">
+                <p className="text-xs text-ink-muted truncate">
                   {previewGrab ? 'Ngày Grab' : 'Ngày tự do'}
                   {previewDateKey === todayVn ? ' · Hôm nay' : ''}
                 </p>
@@ -314,7 +314,7 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
                 <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
                   Nhịp 90 ngày
                 </p>
-                <p className="font-display text-xl font-semibold tabular-nums text-ink leading-tight">
+                <p className="font-display text-xl font-normal tabular-nums text-ink leading-tight">
                   {stats.counted}/{ROADMAP_DAYS} ngày
                 </p>
                 <p className="text-xs text-ink-secondary font-mono tabular-nums">
@@ -325,25 +325,25 @@ export function RoadmapHeatmap({ state, todayVn }: RoadmapHeatmapProps) {
 
             <dl className="grid grid-cols-2 gap-2 pt-2 border-t border-border text-xs">
               <div className="rounded-md border border-border bg-surface px-2.5 py-2">
-                <dt className="text-[11px] text-ink-muted">Ngày đủ</dt>
+                <dt className="text-xs text-ink-muted">Ngày đủ</dt>
                 <dd className="font-mono text-base font-semibold tabular-nums text-accent">
                   {stats.full}
                 </dd>
               </div>
               <div className="rounded-md border border-border bg-surface px-2.5 py-2">
-                <dt className="text-[11px] text-ink-muted">Giữ chuỗi</dt>
+                <dt className="text-xs text-ink-muted">Giữ chuỗi</dt>
                 <dd className="font-mono text-base font-semibold tabular-nums text-ink">
                   {stats.min}
                 </dd>
               </div>
               <div className="rounded-md border border-border bg-surface px-2.5 py-2">
-                <dt className="text-[11px] text-ink-muted">Bỏ lỡ</dt>
+                <dt className="text-xs text-ink-muted">Bỏ lỡ</dt>
                 <dd className="font-mono text-base font-semibold tabular-nums text-ink-secondary">
                   {stats.miss}
                 </dd>
               </div>
               <div className="rounded-md border border-border bg-surface px-2.5 py-2">
-                <dt className="text-[11px] text-ink-muted">Ngày còn lại</dt>
+                <dt className="text-xs text-ink-muted">Ngày còn lại</dt>
                 <dd className="font-mono text-base font-semibold tabular-nums text-ink">
                   {stats.fut}
                 </dd>

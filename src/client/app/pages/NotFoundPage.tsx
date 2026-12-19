@@ -12,15 +12,15 @@ export function NotFoundPage() {
     <div className="py-12 flex items-center justify-center">
       <Card className="w-full max-w-lg">
         <CardContent className="p-8 space-y-5 text-center">
-          <div className="mx-auto size-12 rounded-xl bg-accent-soft text-accent-soft-fg flex items-center justify-center">
-            <Compass className="size-6" aria-hidden="true" />
+          <div className="mx-auto size-11 rounded-full bg-surface-2 text-ink border border-border flex items-center justify-center">
+            <Compass className="size-5" aria-hidden="true" />
           </div>
 
           <div className="space-y-1.5">
-            <p className="font-mono text-xs uppercase tracking-widest text-accent font-semibold">
+            <p className="font-mono text-xs uppercase tracking-widest text-accent font-medium">
               404 · Không tìm thấy trang
             </p>
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">
+            <h1 className="font-display text-[28px] font-normal tracking-tight text-ink">
               Đường dẫn này không tồn tại trong Nhịp
             </h1>
             <p className="text-sm text-ink-secondary">

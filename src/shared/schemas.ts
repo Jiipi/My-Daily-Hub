@@ -117,6 +117,20 @@ export const UpdateWardrobeItemSchema = v.object({
   )
 });
 
+export const ExtractWardrobeUrlSchema = v.object({
+  url: v.pipe(v.string(), v.trim(), v.minLength(8), v.maxLength(2048))
+});
+
+export const CreateQuickWardrobeItemSchema = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
+  category: v.picklist(['top', 'bottom', 'outerwear', 'shoes', 'onepiece', 'accessory']),
+  colorPrimary: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)),
+  swatchHex: v.pipe(v.string(), v.trim(), v.regex(/^#[0-9a-fA-F]{6}$/)),
+  material: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)), 'cotton'),
+  waterSafe: v.optional(v.boolean(), false),
+  hemClearance: v.optional(v.picklist(['high', 'normal', 'floor_drag']), 'normal')
+});
+
 export const FeedbackSchema = v.object({
   domain: v.picklist(['outfit', 'content', 'entertainment', 'briefing']),
   targetRefId: v.optional(v.nullable(v.string())),
@@ -268,16 +282,22 @@ export const AddGameWatchSchema = v.object({
 export const UpdateGameWatchSchema = v.object({
   title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(140))),
   steamAppId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.regex(/^\d{1,10}$/)))),
-  targetDiscountPct: v.optional(v.pipe(v.number(), v.integer(), v.minValue(10), v.maxValue(95)))
+  targetDiscountPct: v.optional(v.pipe(v.number(), v.integer(), v.minValue(10), v.maxValue(95))),
+  status: v.optional(v.picklist(['watching', 'purchased', 'dropped']))
 });
 
 export const AddYoutubeChannelSchema = v.object({
   channelId: v.pipe(
     v.string(),
     v.trim(),
+    v.minLength(2),
+    v.maxLength(240),
     v.check(
-      (val) => extractCanonicalYoutubeChannelId(val) !== null,
-      'Vui lòng nhập mã Channel ID chuẩn (bắt đầu bằng UC + 22 ký tự, hoặc link youtube.com/channel/UC...).'
+      (val) =>
+        extractCanonicalYoutubeChannelId(val) !== null ||
+        /^@[A-Za-z0-9._-]{2,60}$/.test(val) ||
+        /youtube\.com\/@[A-Za-z0-9._-]{2,60}/i.test(val),
+      'Vui lòng nhập mã Channel ID (UC...) hoặc link/handle YouTube dạng @tenkenh.'
     )
   ),
   channelTitle: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
@@ -379,6 +399,14 @@ export const UpdatePlannerEventSchema = v.pipe(
   }, 'Thời gian kết thúc phải sau thời gian bắt đầu.')
 );
 
+export const TaskRecurrenceRuleSchema = v.picklist(['daily', 'weekdays', 'weekly', 'monthly']);
+
+export const TaskSubtaskSchema = v.object({
+  id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  done: v.boolean()
+});
+
 export const CreateTaskSchema = v.pipe(
   v.object({
     title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
@@ -389,7 +417,10 @@ export const CreateTaskSchema = v.pipe(
     scheduledEnd: v.optional(v.nullable(VnLocalDateTimeSchema), null),
     priority: v.optional(v.picklist([0, 1, 2, 3]), 0),
     status: v.optional(v.picklist(['todo', 'done', 'archived']), 'todo'),
-    sortOrder: v.optional(v.pipe(v.number(), v.finite()))
+    sortOrder: v.optional(v.pipe(v.number(), v.finite())),
+    recurrenceRule: v.optional(v.nullable(TaskRecurrenceRuleSchema), null),
+    subtasks: v.optional(v.pipe(v.array(TaskSubtaskSchema), v.maxLength(30)), []),
+    parseNaturalLanguage: v.optional(v.boolean(), false)
   }),
   v.check((t) => {
     const hasStart = t.scheduledStart !== null && t.scheduledStart !== undefined;
@@ -412,7 +443,9 @@ export const UpdateTaskSchema = v.pipe(
     scheduledEnd: v.optional(v.nullable(VnLocalDateTimeSchema)),
     priority: v.optional(v.picklist([0, 1, 2, 3])),
     status: v.optional(v.picklist(['todo', 'done', 'archived'])),
-    sortOrder: v.optional(v.pipe(v.number(), v.finite()))
+    sortOrder: v.optional(v.pipe(v.number(), v.finite())),
+    recurrenceRule: v.optional(v.nullable(TaskRecurrenceRuleSchema)),
+    subtasks: v.optional(v.pipe(v.array(TaskSubtaskSchema), v.maxLength(30)))
   }),
   v.check((t) => {
     if (typeof t.scheduledStart === 'string' && typeof t.scheduledEnd === 'string') {
@@ -446,6 +479,8 @@ export const CreateHabitSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
   color: v.optional(EventColorSchema, 'cobalt'),
   targetPerWeek: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(7)), 5),
+  dailyTarget: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)), 1),
+  unitLabel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(24)), ''),
   sortOrder: v.optional(v.pipe(v.number(), v.finite()))
 });
 
@@ -453,6 +488,8 @@ export const UpdateHabitSchema = v.object({
   name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
   color: v.optional(EventColorSchema),
   targetPerWeek: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(7))),
+  dailyTarget: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+  unitLabel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(24))),
   sortOrder: v.optional(v.pipe(v.number(), v.finite())),
   archivedAt: v.optional(v.nullable(v.string()))
 });
@@ -463,14 +500,29 @@ export const PutHabitLogSchema = v.object({
 
 export const UserPreferencesSchema = v.object({
   theme: v.optional(v.picklist(['system', 'light', 'dark'])),
-  accent: v.optional(v.picklist(['cobalt', 'emerald', 'amber', 'rose', 'graphite'])),
+  accent: v.optional(v.picklist(['coral', 'cobalt', 'emerald', 'amber', 'rose', 'graphite', 'custom'])),
+  customAccentHex: v.optional(
+    v.nullable(v.pipe(v.string(), v.trim(), v.regex(/^#[0-9a-fA-F]{6}$/)))
+  ),
+  density: v.optional(v.picklist(['comfortable', 'compact'])),
+  pinnedNavIds: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(32))), v.maxLength(12))
+  ),
   weekStartsOn: v.optional(v.picklist([0, 1])),
   timeFormat: v.optional(v.picklist(['24h', '12h'])),
   defaultCalendarView: v.optional(v.picklist(['day', 'week', 'month', 'agenda'])),
   reducedMotion: v.optional(v.picklist(['system', 'always', 'never'])),
   showTemplateSchedule: v.optional(v.boolean()),
+  roadmapModeEnabled: v.optional(v.boolean()),
   wallpaperEnabled: v.optional(v.boolean()),
   wallpaperOpacity: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0.1), v.maxValue(0.65)))
+});
+
+export const CreateFocusSessionSchema = v.object({
+  label: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  durationMin: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(480)),
+  taskId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80))), null),
+  dateVn: v.optional(IsoDateSchema)
 });
 
 const TrackerDayDocEntries = {
@@ -486,6 +538,7 @@ const TrackerDayDocEntries = {
   lang: v.optional(v.boolean()),
   gym: v.optional(v.boolean()),
   money: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(10_000_000_000))),
+  fundCredit: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(10_000_000_000))),
   sleep: v.optional(v.boolean()),
   r1: v.optional(v.pipe(v.string(), v.maxLength(1000))),
   r2: v.optional(v.pipe(v.string(), v.maxLength(1000))),
@@ -506,7 +559,8 @@ const TrackerAppItemEntries = {
   role: v.optional(v.pipe(v.string(), v.maxLength(160)), ''),
   track: v.picklist(['web', 'devops', 'data', 'ai']),
   date: IsoDateSchema,
-  status: v.picklist(['sent', 'reply', 'interview', 'offer', 'reject'])
+  status: v.picklist(['sent', 'reply', 'interview', 'offer', 'reject']),
+  note: v.optional(v.pipe(v.string(), v.maxLength(300)))
 };
 
 export const TrackerAppItemSchema = v.strictObject(TrackerAppItemEntries);
@@ -635,7 +689,10 @@ export const UpdateBacklogStatusSchema = v.object({
 export const PickBacklogSchema = v.object({
   durationBucket: EntertainmentDurationBucketSchema,
   moodTag: EntertainmentMoodTagSchema,
-  excludeIds: v.optional(v.pipe(v.array(v.string()), v.maxLength(25)), [])
+  excludeIds: v.optional(v.pipe(v.array(v.string()), v.maxLength(25)), []),
+  mediaTypes: v.optional(
+    v.pipe(v.array(v.picklist(['movie', 'anime', 'game'])), v.maxLength(3))
+  )
 });
 
 export const PurchaseCheckSchema = v.object({
@@ -679,7 +736,8 @@ export const UpdateSavedLinkSchema = v.object({
   title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))),
   note: v.optional(SavedLinkNoteSchema),
   isFavorite: v.optional(v.boolean()),
-  listIds: v.optional(SavedLinkListIdsSchema)
+  listIds: v.optional(SavedLinkListIdsSchema),
+  markUnread: v.optional(v.boolean())
 });
 
 export const SavedLinkListNameSchema = v.object({
@@ -787,18 +845,18 @@ const OptionalMovieYearSchema = v.optional(
   v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1900), v.maxValue(2100)))
 );
 const OptionalMovieNoteSchema = v.optional(
-  v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(300)))
+  v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(400)))
 );
 
 export const CreateSavedMovieSchema = v.object({
   externalSource: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)), 'manual'),
   externalId: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(80)))),
-  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180)),
-  originalTitle: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(180)))),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  originalTitle: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200)))),
   year: OptionalMovieYearSchema,
   kind: v.optional(MovieKindSchema, 'series'),
   region: v.optional(MovieRegionSchema, 'khac'),
-  network: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)), 'Khác'),
+  network: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)), 'Khác'),
   posterUrl: SafeOptionalHttpUrlSchema,
   watchStatus: v.optional(MovieWatchStatusSchema, 'want'),
   isFavorite: v.optional(v.boolean(), false),
@@ -806,12 +864,12 @@ export const CreateSavedMovieSchema = v.object({
 });
 
 export const UpdateSavedMovieSchema = v.object({
-  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180))),
-  originalTitle: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(180)))),
+  title: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))),
+  originalTitle: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200)))),
   year: OptionalMovieYearSchema,
   kind: v.optional(MovieKindSchema),
   region: v.optional(MovieRegionSchema),
-  network: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),
+  network: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))),
   watchStatus: v.optional(MovieWatchStatusSchema),
   isFavorite: v.optional(v.boolean()),
   note: OptionalMovieNoteSchema
@@ -921,6 +979,62 @@ export const CreateSocialAccountSchema = v.object({
   credential: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(1024))))
 });
 
+export const SocialChannelKitSchema = v.object({
+  weeklyTargetPosts: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(50)))),
+  bestPostTimes: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.string(), v.trim(), v.regex(/^([01]\d|2[0-3]):[0-5]\d$/))),
+      v.maxLength(8)
+    )
+  ),
+  pillars: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80))), v.maxLength(10))
+  ),
+  hashtagSets: v.optional(
+    v.pipe(
+      v.array(
+        v.object({
+          id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+          name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+          tags: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(600))
+        })
+      ),
+      v.maxLength(15)
+    )
+  ),
+  ctaTemplate: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(600)))),
+  quickLinks: v.optional(
+    v.pipe(
+      v.array(
+        v.object({
+          label: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+          url: v.pipe(
+            v.string(),
+            v.trim(),
+            v.maxLength(500),
+            v.check((val) => /^https?:\/\//i.test(val), 'Link phải bắt đầu bằng http:// hoặc https://')
+          )
+        })
+      ),
+      v.maxLength(10)
+    )
+  )
+});
+
+export const SocialPostChecklistItemSchema = v.object({
+  id: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+  label: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(140)),
+  done: v.boolean()
+});
+
+export const SocialPostDetailsSchema = v.object({
+  hook: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(400))),
+  scriptOutline: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(4000))),
+  checklist: v.optional(v.pipe(v.array(SocialPostChecklistItemSchema), v.maxLength(20))),
+  referenceUrl: SafeOptionalHttpUrlSchema,
+  notes: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000)))
+});
+
 export const UpdateSocialAccountSchema = v.object({
   displayName: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
   handle: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120))),
@@ -938,7 +1052,16 @@ export const UpdateSocialAccountSchema = v.object({
   metricTertiary: v.optional(NonNegIntSchema),
   credential: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(1024)))),
   clearCredential: v.optional(v.boolean()),
-  lastPostAt: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(40))))
+  lastPostAt: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(40)))),
+  extraKit: v.optional(SocialChannelKitSchema)
+});
+
+export const CreateSingleSocialSnapshotSchema = v.object({
+  dateVn: v.optional(IsoDateSchema),
+  metricPrimary: NonNegIntSchema,
+  metricSecondary: v.optional(NonNegIntSchema),
+  metricTertiary: v.optional(NonNegIntSchema),
+  note: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(200))))
 });
 
 export const BatchSocialSnapshotsSchema = v.object({
@@ -967,20 +1090,31 @@ export const CreateSocialPostSchema = v.object({
   scheduledDateVn: v.optional(v.nullable(IsoDateSchema)),
   scheduledTime: OptionalSocialTimeSchema,
   postUrl: SafeOptionalHttpUrlSchema,
-  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000)), ''),
-  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(10)), []),
+  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(5000)), ''),
+  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(15)), []),
+  details: v.optional(SocialPostDetailsSchema),
   sourceIdeaId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
   pushToCalendar: v.optional(v.boolean(), false)
 });
 
 export const CreateSocialCampaignSchema = v.object({
   title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(180)),
-  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000)), ''),
+  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(5000)), ''),
   scheduledDateVn: v.optional(v.nullable(IsoDateSchema)),
   scheduledTime: OptionalSocialTimeSchema,
   status: v.optional(SocialPostStatusSchema, 'idea'),
   platforms: v.pipe(v.array(SocialPlatformIdSchema), v.minLength(1), v.maxLength(10)),
-  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(10)), []),
+  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(15)), []),
+  details: v.optional(SocialPostDetailsSchema),
+  perPlatformOverrides: v.optional(
+    v.record(
+      SocialPlatformIdSchema,
+      v.object({
+        captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(5000))),
+        format: v.optional(SocialPostFormatSchema)
+      })
+    )
+  ),
   sourceIdeaId: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(80)))),
   pushToCalendar: v.optional(v.boolean(), false)
 });
@@ -994,8 +1128,9 @@ export const UpdateSocialPostSchema = v.object({
   scheduledDateVn: v.optional(v.nullable(IsoDateSchema)),
   scheduledTime: OptionalSocialTimeSchema,
   postUrl: SafeOptionalHttpUrlSchema,
-  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(2000))),
-  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(10))),
+  captionDraft: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(5000))),
+  tags: v.optional(v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(32))), v.maxLength(15))),
+  details: v.optional(SocialPostDetailsSchema),
   views: v.optional(NonNegIntSchema),
   likes: v.optional(NonNegIntSchema),
   comments: v.optional(NonNegIntSchema),

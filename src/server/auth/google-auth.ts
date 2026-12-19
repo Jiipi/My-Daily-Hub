@@ -12,7 +12,9 @@ const GOOGLE_LOGIN_SCOPE = 'openid email profile';
 
 const KV_GDRIVE_OAUTH_CLIENT_KEY = 'gdrive_oauth_client';
 const KV_AUTH_GOOGLE_STATES_KEY = 'auth_google_states';
+const KV_AUTH_MOBILE_TICKETS_KEY = 'auth_mobile_tickets';
 const STATE_TTL_MS = 15 * 60 * 1000;
+const MOBILE_TICKET_TTL_MS = 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
 
 export interface ResolvedGoogleLoginCreds {
@@ -29,6 +31,13 @@ interface PendingGoogleLoginState {
   codeVerifier: string;
   redirectUri: string;
   clientOrigin: string;
+  mobileHandoff?: boolean;
+  expiresAt: string;
+}
+
+interface PendingMobileAuthTicket {
+  ticketHash: string;
+  userId: string;
   expiresAt: string;
 }
 
@@ -167,7 +176,8 @@ async function savePendingStates(env: Env, states: PendingGoogleLoginState[]): P
 export async function createGoogleLoginAuthUrl(
   env: Env,
   requestUrl: string,
-  referer?: string | null
+  referer?: string | null,
+  options?: { mobileHandoff?: boolean }
 ): Promise<
   | { ok: true; authUrl: string; state: string; clientOrigin: string }
   | { ok: false; errorCode: GoogleLoginErrorCode; message: string; clientOrigin: string }
@@ -209,6 +219,7 @@ export async function createGoogleLoginAuthUrl(
     codeVerifier,
     redirectUri: creds.redirectUri,
     clientOrigin: creds.clientOrigin,
+    mobileHandoff: Boolean(options?.mobileHandoff),
     expiresAt
   });
   await savePendingStates(env, existingStates);
@@ -252,8 +263,8 @@ export async function exchangeGoogleLoginCallback(
   code: string,
   state: string
 ): Promise<
-  | { ok: true; userId: string; clientOrigin: string }
-  | { ok: false; errorCode: GoogleLoginErrorCode; clientOrigin: string }
+  | { ok: true; userId: string; clientOrigin: string; mobileHandoff: boolean }
+  | { ok: false; errorCode: GoogleLoginErrorCode; clientOrigin: string; mobileHandoff?: boolean }
 > {
   const fallbackOrigin = resolveClientOrigin(env, requestUrl);
   const states = await loadPendingStates(env);
@@ -263,12 +274,18 @@ export async function exchangeGoogleLoginCallback(
   }
 
   const matched = states[matchedIdx]!;
+  const isMobile = Boolean(matched.mobileHandoff);
   states.splice(matchedIdx, 1);
   await savePendingStates(env, states);
 
   const creds = await resolveGoogleLoginCreds(env, requestUrl);
   if (!creds.configured) {
-    return { ok: false, errorCode: 'google_not_configured', clientOrigin: matched.clientOrigin };
+    return {
+      ok: false,
+      errorCode: 'google_not_configured',
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
 
   // 1. Đổi authorization code + PKCE code_verifier lấy access_token
@@ -287,15 +304,30 @@ export async function exchangeGoogleLoginCallback(
       })
     });
     if (!tokenRes.ok) {
-      return { ok: false, errorCode: 'oauth_failed', clientOrigin: matched.clientOrigin };
+      return {
+        ok: false,
+        errorCode: 'oauth_failed',
+        clientOrigin: matched.clientOrigin,
+        mobileHandoff: isMobile
+      };
     }
     tokenData = (await tokenRes.json()) as GoogleTokenResponse;
   } catch {
-    return { ok: false, errorCode: 'oauth_failed', clientOrigin: matched.clientOrigin };
+    return {
+      ok: false,
+      errorCode: 'oauth_failed',
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
 
   if (!tokenData.access_token) {
-    return { ok: false, errorCode: 'oauth_failed', clientOrigin: matched.clientOrigin };
+    return {
+      ok: false,
+      errorCode: 'oauth_failed',
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
 
   // 2. Lấy hồ sơ chuẩn từ Google OIDC UserInfo
@@ -305,20 +337,40 @@ export async function exchangeGoogleLoginCallback(
       headers: { Authorization: `Bearer ${tokenData.access_token}` }
     });
     if (!infoRes.ok) {
-      return { ok: false, errorCode: 'oauth_failed', clientOrigin: matched.clientOrigin };
+      return {
+        ok: false,
+        errorCode: 'oauth_failed',
+        clientOrigin: matched.clientOrigin,
+        mobileHandoff: isMobile
+      };
     }
     userInfo = (await infoRes.json()) as GoogleUserInfoResponse;
   } catch {
-    return { ok: false, errorCode: 'oauth_failed', clientOrigin: matched.clientOrigin };
+    return {
+      ok: false,
+      errorCode: 'oauth_failed',
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
 
   const sub = userInfo.sub?.trim() ?? '';
   const normalizedEmail = userInfo.email?.trim().toLowerCase() ?? '';
   if (!sub || !normalizedEmail || !normalizedEmail.includes('@')) {
-    return { ok: false, errorCode: 'oauth_failed', clientOrigin: matched.clientOrigin };
+    return {
+      ok: false,
+      errorCode: 'oauth_failed',
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
   if (userInfo.email_verified !== true) {
-    return { ok: false, errorCode: 'email_unverified', clientOrigin: matched.clientOrigin };
+    return {
+      ok: false,
+      errorCode: 'email_unverified',
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
 
   // 3. Kiểm tra chính sách Single-Owner Allowlist
@@ -336,20 +388,31 @@ export async function exchangeGoogleLoginCallback(
 
   if (allowlist.length > 0) {
     if (!allowlist.includes(normalizedEmail)) {
-      return { ok: false, errorCode: 'email_not_allowed', clientOrigin: matched.clientOrigin };
+      return {
+        ok: false,
+        errorCode: 'email_not_allowed',
+        clientOrigin: matched.clientOrigin,
+        mobileHandoff: isMobile
+      };
     }
   } else if (existingUsers.results.length > 0) {
     const matchesExisting = existingUsers.results.some(
       (u) => u.google_sub === sub || u.email.toLowerCase() === normalizedEmail
     );
     if (!matchesExisting) {
-      return { ok: false, errorCode: 'email_not_allowed', clientOrigin: matched.clientOrigin };
+      return {
+        ok: false,
+        errorCode: 'email_not_allowed',
+        clientOrigin: matched.clientOrigin,
+        mobileHandoff: isMobile
+      };
     }
   } else if (!isLocalDevRequest(env, requestUrl)) {
     return {
       ok: false,
       errorCode: 'owner_allowlist_required',
-      clientOrigin: matched.clientOrigin
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
     };
   }
 
@@ -386,7 +449,12 @@ export async function exchangeGoogleLoginCallback(
       )
       .run();
 
-    return { ok: true, userId: existingMatch.id, clientOrigin: matched.clientOrigin };
+    return {
+      ok: true,
+      userId: existingMatch.id,
+      clientOrigin: matched.clientOrigin,
+      mobileHandoff: isMobile
+    };
   }
 
   const newUserId = `owner-${crypto.randomUUID().slice(0, 8)}`;
@@ -398,5 +466,69 @@ export async function exchangeGoogleLoginCallback(
     .bind(newUserId, normalizedEmail, googleName, safeAvatar, sub, nowIso, nowIso, nowIso)
     .run();
 
-  return { ok: true, userId: newUserId, clientOrigin: matched.clientOrigin };
+  return {
+    ok: true,
+    userId: newUserId,
+    clientOrigin: matched.clientOrigin,
+    mobileHandoff: isMobile
+  };
+}
+
+async function loadMobileTickets(env: Env): Promise<PendingMobileAuthTicket[]> {
+  const row = await env.DB.prepare(`SELECT value_json FROM app_settings_kv WHERE key = ?`)
+    .bind(KV_AUTH_MOBILE_TICKETS_KEY)
+    .first<{ value_json: string }>();
+  if (!row?.value_json) return [];
+  try {
+    const arr = JSON.parse(row.value_json);
+    if (!Array.isArray(arr)) return [];
+    const nowIso = new Date().toISOString();
+    return arr.filter(
+      (item): item is PendingMobileAuthTicket =>
+        Boolean(item) &&
+        typeof item.ticketHash === 'string' &&
+        typeof item.userId === 'string' &&
+        typeof item.expiresAt === 'string' &&
+        item.expiresAt > nowIso
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function saveMobileTickets(env: Env, tickets: PendingMobileAuthTicket[]): Promise<void> {
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO app_settings_kv (key, value_json, updated_at)
+     VALUES (?, ?, ?)`
+  )
+    .bind(KV_AUTH_MOBILE_TICKETS_KEY, JSON.stringify(tickets.slice(-10)), new Date().toISOString())
+    .run();
+}
+
+/** Cấp mã handoff dùng 1 lần (60 giây) để ứng dụng Android hoàn tất đăng nhập Google qua Chrome Custom Tabs */
+export async function issueMobileAuthTicket(env: Env, userId: string): Promise<string> {
+  const rawTicket = randomBytes(32).toString('hex');
+  const ticketHash = createHash('sha256').update(rawTicket).digest('hex');
+  const expiresAt = new Date(Date.now() + MOBILE_TICKET_TTL_MS).toISOString();
+  const tickets = await loadMobileTickets(env);
+  tickets.push({ ticketHash, userId, expiresAt });
+  await saveMobileTickets(env, tickets);
+  return rawTicket;
+}
+
+/** Đổi và tiêu huỷ ngay mã handoff 1 lần từ ứng dụng Android */
+export async function consumeMobileAuthTicket(
+  env: Env,
+  rawTicket: string
+): Promise<string | null> {
+  const clean = rawTicket.trim();
+  if (clean.length < 32 || clean.length > 128) return null;
+  const ticketHash = createHash('sha256').update(clean).digest('hex');
+  const tickets = await loadMobileTickets(env);
+  const idx = tickets.findIndex((t) => t.ticketHash === ticketHash);
+  if (idx < 0) return null;
+  const matched = tickets[idx]!;
+  tickets.splice(idx, 1);
+  await saveMobileTickets(env, tickets);
+  return matched.userId;
 }

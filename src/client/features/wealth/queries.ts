@@ -140,6 +140,7 @@ export function useDeleteCoolingItem() {
       toast.success('Đã xoá.');
       void queryClient.invalidateQueries({ queryKey: PROTECTION_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['tracker', 'docs'] });
     },
     onError: (err) => {
       if (!isUnauthorizedError(err)) {
@@ -292,10 +293,15 @@ export function useUpdateGameWatch() {
         title?: string;
         steamAppId?: string | null;
         targetDiscountPct?: number;
+        status?: 'watching' | 'purchased' | 'dropped';
       };
     }) => api.updateGameWatch(vars.id, vars.payload),
-    onSuccess: () => {
-      toast.success('Đã cập nhật thông tin game theo dõi.');
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.payload.status === 'purchased'
+          ? 'Đã đánh dấu đã mua game.'
+          : 'Đã cập nhật thông tin game theo dõi.'
+      );
       void queryClient.invalidateQueries({ queryKey: GAMES_KEYS.all });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
     },

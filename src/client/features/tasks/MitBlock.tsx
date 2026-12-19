@@ -154,16 +154,12 @@ export function MitBlock({
     Boolean(yesterdayNextStep && yesterdayNextStep.trim().length >= 2);
 
   return (
-    <Card className="min-w-0 relative overflow-hidden">
-      <div
-        aria-hidden="true"
-        className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-accent via-accent/65 to-transparent"
-      />
+    <Card className="min-w-0">
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2.5 flex-wrap min-w-0">
-          <span className="font-display text-lg font-semibold tracking-tight">Việc trọng tâm (MIT)</span>
+          <span className="font-display text-lg font-normal tracking-tight">Việc trọng tâm (MIT)</span>
           {!isToday && dateVn && (
-            <Badge variant="outline" className="font-mono text-[10px]">
+            <Badge variant="outline" className="font-mono text-xs">
               {formatDdMmVn(dateVn)}
             </Badge>
           )}
@@ -210,7 +206,7 @@ export function MitBlock({
             {showYesterdayPrompt && (
               <div className="rounded-lg border border-accent/35 bg-accent-soft/40 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="min-w-0 space-y-0.5">
-                  <p className="text-[11px] font-medium text-accent-soft-fg">Tối qua ghi cho sáng nay:</p>
+                  <p className="text-xs font-medium text-accent-soft-fg">Tối qua ghi cho sáng nay:</p>
                   <p className="text-xs font-medium text-ink break-words">{yesterdayNextStep}</p>
                 </div>
                 <Button
@@ -266,7 +262,7 @@ export function MitBlock({
                             key={sug.id}
                             type="button"
                             onClick={() => setTitle(`[${sug.tag}] ${sug.text}`.slice(0, 160))}
-                            className="rounded border border-border bg-surface hover:bg-accent-soft hover:border-accent/40 px-2 py-1 text-[11px] text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
+                            className="rounded border border-border bg-surface hover:bg-accent-soft hover:border-accent/40 px-2 py-1 text-xs text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
                           >
                             <span className="font-mono text-accent mr-1">{sug.tag}</span>
                             {sug.text.length > 48 ? `${sug.text.slice(0, 48)}…` : sug.text}
@@ -277,7 +273,7 @@ export function MitBlock({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
                       <div className="space-y-1">
-                        <Label htmlFor={`mit-task-${slot}`} className="text-[11px] text-ink-muted">
+                        <Label htmlFor={`mit-task-${slot}`} className="text-xs text-ink-muted">
                           Liên kết việc (tuỳ chọn)
                         </Label>
                         <Select
@@ -298,7 +294,7 @@ export function MitBlock({
                         </Select>
                       </div>
                       <div className="space-y-1">
-                        <Label htmlFor={`mit-proj-${slot}`} className="text-[11px] text-ink-muted">
+                        <Label htmlFor={`mit-proj-${slot}`} className="text-xs text-ink-muted">
                           Dự án (tuỳ chọn)
                         </Label>
                         <Select
@@ -374,7 +370,7 @@ export function MitBlock({
                         {mit.title}
                       </span>
                       {!compact && (mit.projectTitle || mit.taskId) && (
-                        <span className="inline-flex items-center gap-1.5 flex-wrap text-[11px] text-ink-muted mt-1">
+                        <span className="inline-flex items-center gap-1.5 flex-wrap text-xs text-ink-muted mt-1">
                           {mit.projectTitle && <span>{mit.projectTitle}</span>}
                           {mit.taskId && (
                             <span className="inline-flex items-center gap-0.5 text-accent">
@@ -403,7 +399,7 @@ export function MitBlock({
                         }
                         title={isFocusingThis ? 'Tạm dừng / Tiếp tục' : 'Tập trung 25 phút'}
                         className={cn(
-                          'min-h-10 sm:min-h-7 px-2 rounded-md border text-[11px] font-mono inline-flex items-center gap-1 transition-colors cursor-pointer',
+                          'min-h-10 sm:min-h-7 px-2 rounded-md border text-xs font-mono inline-flex items-center gap-1 transition-colors cursor-pointer',
                           isFocusingThis
                             ? 'border-accent bg-accent text-accent-fg font-semibold'
                             : 'border-border bg-surface text-ink-muted hover:text-accent hover:border-accent/50'
@@ -420,7 +416,7 @@ export function MitBlock({
                       </button>
                     )}
 
-                    <span className="font-mono text-[11px] text-ink-muted hidden sm:inline">#{slot}</span>
+                    <span className="font-mono text-xs text-ink-muted hidden sm:inline">#{slot}</span>
                     <Popover
                       open={openMenuSlot === slot}
                       onOpenChange={(open) => setOpenMenuSlot(open ? slot : null)}

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="vi" data-accent="cobalt">
+<html lang="vi" data-accent="coral">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#e9edf3" />
+    <meta name="theme-color" content="#faf9f5" />
     <meta
       name="description"
       content="Nhịp — Không gian điều phối ngày điềm tĩnh: Lịch, Việc, Thói quen, Lộ trình 90 ngày và Đời sống Đà Nẵng"
@@ -21,13 +21,20 @@
           var isDark = theme === 'dark' || (theme === 'system' && prefersDark);
           if (isDark) root.classList.add('dark');
           else root.classList.remove('dark');
-          var accent = localStorage.getItem('nhip:accent') || 'cobalt';
+          var accent = localStorage.getItem('nhip:accent') || 'coral';
           root.setAttribute('data-accent', accent);
+          var customAccent = localStorage.getItem('nhip:custom-accent');
+          if (customAccent && /^#[0-9a-fA-F]{6}$/.test(customAccent)) {
+            root.style.setProperty('--user-accent', customAccent);
+          }
+          var density = localStorage.getItem('nhip:density') || 'comfortable';
+          root.setAttribute('data-density', density === 'compact' ? 'compact' : 'comfortable');
           var rm = localStorage.getItem('nhip:reduced-motion') || 'system';
           if (rm === 'always') root.setAttribute('data-reduced-motion', 'true');
+          else if (rm === 'never') root.setAttribute('data-reduced-motion', 'false');
           else root.removeAttribute('data-reduced-motion');
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', isDark ? '#0a0c12' : '#e9edf3');
+          if (meta) meta.setAttribute('content', isDark ? '#181715' : '#faf9f5');
         } catch (_e) {}
       })();
     </script>

@@ -123,3 +123,17 @@ export function formatSmartDateVn(dateVn: string, referenceTodayVn: string): str
   const refYear = referenceTodayVn.slice(0, 4);
   return m[1] === refYear ? `${m[3]}/${m[2]}` : `${m[3]}/${m[2]}/${m[1]}`;
 }
+
+/**
+ * Chuyển đổi an toàn ISO timestamp (UTC hoặc có offset) sang ngày lịch Việt Nam YYYY-MM-DD.
+ * Nếu đầu vào đã là YYYY-MM-DD thì giữ nguyên, tránh lỗi lệch ngày trong khung 00:00–06:59 VN.
+ */
+export function isoToDateVn(isoOrDate: string): string {
+  const trimmed = isoOrDate.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const dt = new Date(trimmed);
+  if (!Number.isNaN(dt.getTime())) {
+    return getVnDateParts(dt).dateVn;
+  }
+  return trimmed.slice(0, 10);
+}

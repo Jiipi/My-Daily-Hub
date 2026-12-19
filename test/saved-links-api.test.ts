@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { app } from '../src/server/index';
 import type { Env } from '../src/server/env';
 import { createSqliteDatabase } from '../src/server/db/sqlite-adapter';
-import { resetSchemaReadyFlagForTests } from '../src/server/db/bootstrap';
+import { ensureDatabaseReady, resetSchemaReadyFlagForTests } from '../src/server/db/bootstrap';
 import { loginAsDevOwner } from './helpers/auth-session';
 import { cleanFacebookTitle, readOpenGraph } from '../src/server/domain/link-metadata';
 import type { SavedLink, SavedLinkList } from '../src/shared/types';
@@ -77,6 +77,27 @@ const defaultHandler: FetchHandler = (url, init) => {
     );
   }
   if (url === 'https://scontent.xx.fbcdn.net/v/t1/abc.jpg?x=1&y=2') {
+    return new Response(FAKE_JPEG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+  }
+  if (url === 'https://www.instagram.com/reel/C8xYz123AbC/') {
+    return new Response(
+      '<html><head><meta property="og:title" content="Bếp Đà Nẵng (@bepdanang) on Instagram: &quot;Cách pha cà phê muối ngon&quot;"/>' +
+        '<meta property="og:image" content="https://scontent.cdninstagram.com/v/reel-cover.jpg"/></head></html>',
+      { status: 200, headers: { 'Content-Type': 'text/html' } }
+    );
+  }
+  if (url === 'https://scontent.cdninstagram.com/v/reel-cover.jpg') {
+    return new Response(FAKE_JPEG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+  }
+  if (url === 'https://api.vxtwitter.com/Twitter/status/1800000000000000001') {
+    return jsonResponse({
+      text: 'Tips tối ưu workflow Android cực mượt',
+      user_name: 'Hung Dev',
+      user_screen_name: 'hungdev',
+      media_extended: [{ type: 'video', thumbnail_url: 'https://pbs.twimg.com/ext_tw_video_thumb/thumb.jpg' }]
+    });
+  }
+  if (url === 'https://pbs.twimg.com/ext_tw_video_thumb/thumb.jpg') {
     return new Response(FAKE_JPEG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
   }
   return new Response('not found', { status: 404 });
@@ -289,6 +310,109 @@ describe('Đã lưu — kho link YouTube / Facebook / TikTok', () => {
     expect((await call(`/api/saved-links/${link.id}/opened`, { method: 'POST' })).status).toBe(200);
     const updated = (await listAll()).links.find((l) => l.id === link.id)!;
     expect(updated.lastOpenedAt).not.toBeNull();
+  });
+
+  it('lưu Instagram Reels & X (Twitter): tự lấy tiêu đề, tác giả và ảnh bìa lưu về máy chủ', async () => {
+    installFetchMock(defaultHandler);
+    const ig = await save('https://www.instagram.com/reel/C8xYz123AbC/?igsh=abc');
+    expect(ig.status).toBe(201);
+    expect(ig.body.link).toMatchObject({
+      platform: 'instagram',
+      title: 'Cách pha cà phê muối ngon',
+      authorName: '@bepdanang',
+      thumbnailSource: 'auto',
+      metaStatus: 'ok'
+    });
+    expect(ig.body.link.thumbnailUrl).toMatch(/^\/api\/media\/link-/);
+
+    const x = await save('https://x.com/hungdev/status/1800000000000000001?s=20');
+    expect(x.status).toBe(201);
+    expect(x.body.link).toMatchObject({
+      platform: 'x',
+      title: 'Tips tối ưu workflow Android cực mượt',
+      authorName: '@hungdev',
+      thumbnailSource: 'auto'
+    });
+    expect(x.body.link.thumbnailUrl).toMatch(/^\/api\/media\/link-/);
+  });
+
+  it('nâng cấp an toàn bảng saved_links cũ (4 nền tảng) sang 9 nền tảng mà không mất liên kết thể loại', async () => {
+    const legacyDb = createSqliteDatabase(':memory:');
+    try {
+      const now = new Date().toISOString();
+      await legacyDb.batch([
+        legacyDb.prepare(
+          `CREATE TABLE saved_links (
+            id TEXT PRIMARY KEY,
+            platform TEXT NOT NULL CHECK (platform IN ('youtube', 'facebook', 'tiktok', 'other')),
+            url TEXT NOT NULL,
+            canonical_key TEXT NOT NULL UNIQUE,
+            external_id TEXT,
+            title TEXT NOT NULL,
+            title_custom INTEGER NOT NULL DEFAULT 0 CHECK (title_custom IN (0, 1)),
+            author_name TEXT,
+            note TEXT,
+            thumbnail_url TEXT,
+            thumbnail_file_id TEXT,
+            thumbnail_source TEXT NOT NULL DEFAULT 'none' CHECK (thumbnail_source IN ('auto', 'manual', 'none')),
+            is_favorite INTEGER NOT NULL DEFAULT 0 CHECK (is_favorite IN (0, 1)),
+            meta_status TEXT NOT NULL DEFAULT 'ok' CHECK (meta_status IN ('ok', 'partial', 'failed')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            last_opened_at TEXT,
+            deleted_at TEXT
+          )`
+        ),
+        legacyDb.prepare(
+          `CREATE TABLE saved_link_lists (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+          )`
+        ),
+        legacyDb.prepare(
+          `CREATE TABLE saved_link_list_items (
+            link_id TEXT NOT NULL REFERENCES saved_links(id) ON DELETE CASCADE,
+            list_id TEXT NOT NULL REFERENCES saved_link_lists(id) ON DELETE CASCADE,
+            PRIMARY KEY (link_id, list_id)
+          )`
+        ),
+        legacyDb
+          .prepare(
+            `INSERT INTO saved_links (id, platform, url, canonical_key, title, created_at, updated_at)
+             VALUES ('link-old', 'youtube', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'yt:dQw4w9WgXcQ', 'Bài cũ', ?, ?)`
+          )
+          .bind(now, now),
+        legacyDb
+          .prepare(`INSERT INTO saved_link_lists (id, name, sort_order, created_at) VALUES ('list-old', 'Nhạc', 0, ?)`)
+          .bind(now),
+        legacyDb.prepare(`INSERT INTO saved_link_list_items (link_id, list_id) VALUES ('link-old', 'list-old')`)
+      ]);
+
+      await ensureDatabaseReady(legacyDb, false);
+
+      // Xác nhận dữ liệu cũ + liên kết thể loại vẫn nguyên vẹn
+      const attached = await legacyDb
+        .prepare(`SELECT link_id, list_id FROM saved_link_list_items WHERE link_id = 'link-old'`)
+        .first<{ link_id: string; list_id: string }>();
+      expect(attached).toEqual({ link_id: 'link-old', list_id: 'list-old' });
+
+      // Xác nhận đã chèn được nền tảng mới (instagram, threads, x, reddit, pinterest)
+      await legacyDb
+        .prepare(
+          `INSERT INTO saved_links (id, platform, url, canonical_key, title, created_at, updated_at)
+           VALUES ('link-ig', 'instagram', 'https://www.instagram.com/reel/AbCdEf12/', 'ig:AbCdEf12', 'Reels mới', ?, ?)`
+        )
+        .bind(now, now)
+        .run();
+      const igRow = await legacyDb
+        .prepare(`SELECT platform FROM saved_links WHERE id = 'link-ig'`)
+        .first<{ platform: string }>();
+      expect(igRow?.platform).toBe('instagram');
+    } finally {
+      legacyDb.close();
+    }
   });
 
   it('chỉ tải từ tên miền được phép (không đi theo chuyển hướng ra ngoài)', async () => {

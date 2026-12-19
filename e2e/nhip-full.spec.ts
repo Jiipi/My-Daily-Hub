@@ -73,8 +73,10 @@ async function pointerDrag(page: Page, fromLocator: Locator, toLocator: Locator,
 
   await page.mouse.move(fx, fy);
   await page.mouse.down();
-  await page.mouse.move(fx + 6, fy + 6, { steps: 4 });
-  await page.mouse.move(tx, ty, { steps: 18 });
+  const stepY = ty < fy ? -8 : 8;
+  await page.mouse.move(fx + 4, fy + stepY, { steps: 4 });
+  const liveTo = (await toLocator.boundingBox()) ?? toBox;
+  await page.mouse.move(liveTo.x + liveTo.width / 2, liveTo.y + liveTo.height / 2, { steps: 18 });
   await page.waitForTimeout(100);
   await page.mouse.up();
   await page.waitForTimeout(250);
@@ -177,22 +179,22 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
 
     await expect(page.getByText(/Đã nhập 2 ngày/i)).toBeVisible({ timeout: 8000 });
 
-    // Verify Today page reflects imported data and banner is gone
+    // Verify Today page banner is gone after import
     await page.goto('/');
     await expect(page.getByText(/Phát hiện dữ liệu Lộ trình 90 ngày/i)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Tick trong ngày/i })).toBeVisible();
-    await expect(page.getByText(/\+350 nghìn/i)).toBeVisible();
 
     // Verify CV page shows the 2 imported CVs
     await page.goto('/cv');
     await expect(page.getByText('FPT Software Da Nang').first()).toBeVisible({ timeout: 8000 });
     await expect(page.getByText('KMS Technology').first()).toBeVisible();
 
-    // Verify Goals page shows imported roadmap progress & funds
+    // Verify Goals page shows imported roadmap progress, funds & daily journal tab (+350 nghìn)
     await page.goto('/goals');
     await expect(page.getByRole('heading', { name: /Mục tiêu/i }).first()).toBeVisible();
     await expect(page.getByText('2/34').first()).toBeVisible();
     await expect(page.getByText(/630 nghìn/i).first()).toBeVisible();
+    await page.getByRole('tab', { name: /Nhật ký & Chỉ tiêu tuần/i }).click();
+    await expect(page.getByText(/\+350 nghìn/i).first()).toBeVisible({ timeout: 8000 });
 
     // Verify /classic still loads the exact same localStorage data cleanly
     await page.goto('/classic');
@@ -331,7 +333,7 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     expect(nlTask?.scheduledEnd).toBe(`${tomorrowVn}T10:00`);
     expect(nlTask?.priority).toBe(2);
 
-    // 3b. Create a Today task for MIT <-> Task bidirectional sync
+    // 3b. Create a Today task and pin it to Trọng tâm (MIT) via 1-tap Star button -> bidirectional sync
     await nlInput.fill('Tối ưu truy vấn SQLite');
     await nlInput.press('Enter');
     const syncRow = page
@@ -340,24 +342,15 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       .first();
     await expect(syncRow).toBeVisible({ timeout: 8000 });
 
-    // Link MIT #3 (empty slot in dev seed) to "Tối ưu truy vấn SQLite"
-    await page.getByRole('button', { name: /Chọn việc trọng tâm MIT #3/i }).click();
-    await page.locator('#mit-task-3').selectOption({ label: 'Tối ưu truy vấn SQLite' });
-    await page.getByRole('button', { name: 'Lưu MIT #3' }).click();
+    // 1-tap Star button pins task to Trọng tâm hôm nay (daily_mits)
+    await page.getByRole('button', { name: 'Gắn Trọng tâm: Tối ưu truy vấn SQLite' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Bỏ Trọng tâm: Tối ưu truy vấn SQLite' })
+    ).toHaveAttribute('aria-pressed', 'true', { timeout: 8000 });
 
-    const mitSlot3 = page.getByTestId('mit-slot-3');
-    await expect(mitSlot3).toBeVisible();
-    await expect(mitSlot3).toContainText('Tối ưu truy vấn SQLite');
+    // Check the task -> both /api/tasks and /api/mits must sync to 'done'
+    await page.getByRole('checkbox', { name: 'Hoàn thành việc Tối ưu truy vấn SQLite' }).click();
 
-    // Toggle MIT #3 -> task must become done!
-    await page.getByRole('checkbox', { name: /Đánh dấu MIT #3/i }).click();
-    await expect(page.getByRole('checkbox', { name: /Đánh dấu MIT #3/i })).toHaveAttribute(
-      'aria-checked',
-      'true',
-      { timeout: 8000 }
-    );
-
-    // Verify via API that the linked task status synced to 'done'
     await expect
       .poll(async () => {
         const res = await page.request.get('/api/tasks');
@@ -366,15 +359,31 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
       })
       .toBe('done');
 
-    // Expand Completed section and uncheck the task -> MIT #3 must become unchecked ('todo')!
-    await page.getByRole('button', { name: /Đã hoàn thành/i }).click();
-    await page.getByRole('checkbox', { name: /Hoàn thành việc Tối ưu truy vấn SQLite/i }).click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get(`/api/mits?date=${todayVn}`);
+        const json = (await res.json()) as { mits: Array<{ title: string; status: string }> };
+        return json.mits.find((m) => m.title === 'Tối ưu truy vấn SQLite')?.status;
+      })
+      .toBe('done');
 
-    await expect(page.getByRole('checkbox', { name: /Đánh dấu MIT #3/i })).toHaveAttribute(
-      'aria-checked',
-      'false',
-      { timeout: 8000 }
-    );
+    // Expand Completed section and uncheck -> both task and MIT sync back to 'todo'
+    await page.getByRole('button', { name: /Đã hoàn thành/i }).click();
+    await page.getByRole('checkbox', { name: 'Hoàn thành việc Tối ưu truy vấn SQLite' }).click();
+
+    await expect
+      .poll(async () => {
+        const res = await page.request.get(`/api/mits?date=${todayVn}`);
+        const json = (await res.json()) as { mits: Array<{ title: string; status: string }> };
+        return json.mits.find((m) => m.title === 'Tối ưu truy vấn SQLite')?.status;
+      })
+      .toBe('todo');
+
+    // Un-star removes Trọng tâm label while keeping task safely in /api/tasks
+    await page.getByRole('button', { name: 'Bỏ Trọng tâm: Tối ưu truy vấn SQLite' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Gắn Trọng tâm: Tối ưu truy vấn SQLite' })
+    ).toBeVisible({ timeout: 8000 });
 
     // 3c. Create unscheduled Inbox task & drag it from Calendar dock onto today 16:00 slot
     await page.getByRole('tab', { name: /Hộp thư/i }).click();
@@ -528,8 +537,8 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     });
 
     // Regression: Savings input >= 10M (15000 nghìn = 15.000.000 đ) survives focus + blur without dividing by 1000
-    await page.goto('/');
-    await page.getByRole('button', { name: /Tick trong ngày/i }).click();
+    await page.goto('/goals');
+    await page.getByRole('tab', { name: /Nhật ký & Chỉ tiêu tuần/i }).click();
     const moneyInput = page.locator('#today-money');
     await expect(moneyInput).toBeVisible({ timeout: 8000 });
     await moneyInput.fill('15000');
@@ -560,7 +569,9 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expect(page.getByText('Chưa lưu bài nào')).toBeVisible();
     await expectNoSeriousA11yIssues(page, 'saved-empty');
 
-    const urlInput = page.getByLabel('Dán link YouTube, Facebook hoặc TikTok');
+    const urlInput = page.getByLabel(
+      'Dán link YouTube, TikTok, Facebook, Instagram, Threads hoặc X'
+    );
     const ytHref = 'https://www.youtube.com/watch?v=Llw9Q6akRo4';
     const ytCard = page.locator('article', { has: page.locator(`a[href="${ytHref}"]`) });
 
@@ -790,7 +801,8 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     await expect(page.getByText(/Chưa có phim nào/i)).toBeVisible();
     await expectNoSeriousA11yIssues(page, 'movies-empty');
 
-    // 1. Gõ tên phim 1 (Hàn Quốc · tvN) -> bấm Lưu ngay
+    // 1. Mở hộp thoại "+ Thêm phim" -> Gõ tên phim 1 (Hàn Quốc · tvN) -> bấm Lưu ngay
+    await page.getByRole('button', { name: 'Thêm phim' }).first().click();
     const lookupInput = page.getByRole('textbox', { name: 'Thêm phim', exact: true });
     await lookupInput.fill('Nữ hoàng nước mắt');
     await expect(page.getByText('Queen of Tears')).toBeVisible({ timeout: 8000 });
@@ -801,7 +813,8 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     });
     await expect(krCard).toBeVisible({ timeout: 8000 });
 
-    // 2. Gõ tên phim 2 (Trung Quốc · Tencent Video (WeTV)) -> Lưu ngay
+    // 2. Mở lại "+ Thêm phim" -> Gõ tên phim 2 (Trung Quốc · Tencent Video (WeTV)) -> Lưu ngay
+    await page.getByRole('button', { name: 'Thêm phim' }).first().click();
     await lookupInput.fill('Khánh dư niên');
     await expect(page.getByText('Joy of Life')).toBeVisible({ timeout: 8000 });
     await page.getByRole('button', { name: 'Lưu ngay' }).first().click();
@@ -811,11 +824,13 @@ test.describe('Nhịp — GĐ 10 Kiểm thử toàn diện E2E, A11y & Ảnh ch�
     });
     await expect(cnCard).toBeVisible({ timeout: 8000 });
 
-    // 2b. Chọn nhanh phim tối nay
+    // 2b. Mở Popover "Gợi ý tối nay" -> Chọn nhanh phim tối nay
+    await page.getByRole('button', { name: 'Gợi ý tối nay' }).click();
     await page.getByRole('button', { name: 'Chọn nhanh' }).click();
     await expect(page.getByText('Gợi ý xem ngay')).toBeVisible();
     await page.getByRole('button', { name: 'Đóng gợi ý chọn nhanh' }).click();
     await expect(page.getByText('Gợi ý xem ngay')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // 3. Lọc theo Khu vực & Đài trong Popover "Lọc"
     await page.getByRole('button', { name: /^Lọc/ }).click();

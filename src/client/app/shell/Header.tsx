@@ -1,5 +1,9 @@
-import { useLocation } from 'react-router';
+import { startTransition } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import {
+  Bookmark,
+  Maximize2,
+  Minimize2,
   Moon,
   Pause,
   Play,
@@ -11,11 +15,13 @@ import {
   Volume2,
   VolumeX
 } from 'lucide-react';
-import { findNavByPath } from '@/app/nav-config';
+import { findNavByPath, NAV_GROUPS } from '@/app/nav-config';
 import { formatFocusClock, useFocusTimer } from '@/app/providers/FocusTimerProvider';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { isNhipAndroidApp, minimizeToFloatingBubble } from '@/lib/android-bridge';
+import { cn } from '@/lib/cn';
 import { getCmdShortcutLabel } from '@/lib/platform';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { dayOfWeekVn } from '../../../shared/roadmap/logic';
@@ -27,81 +33,73 @@ interface HeaderProps {
   onOpenQuickCapture: () => void;
 }
 
-function getContextualCaptureLabel(pathname: string): string {
-  if (pathname.startsWith('/calendar')) return 'Sự kiện';
-  if (pathname.startsWith('/wealth')) return 'Chờ mua';
-  if (pathname.startsWith('/saved')) return 'Lưu link';
-  if (pathname.startsWith('/tasks')) return 'Thêm việc';
-  if (pathname.startsWith('/socials')) return 'Thêm nhanh';
-  return 'Thêm nhanh';
-}
-
 export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const activeNav = findNavByPath(location.pathname);
-  const ActiveIcon = activeNav.icon;
+  const isSavedActive = location.pathname.startsWith('/saved');
+  const activeGroup = NAV_GROUPS.find((g) => g.id === activeNav.group);
   const todayVn = useTodayVn();
   const cmdShortcut = getCmdShortcutLabel();
   const { resolvedTheme, toggleTheme } = useTheme();
-  const { session, startFocus, togglePause, stopFocus, addMinutes, toggleMute } = useFocusTimer();
-  const isHome = location.pathname === '/';
+  const { session, startFocus, togglePause, stopFocus, addMinutes, toggleMute, setZenOpen } =
+    useFocusTimer();
   const dateLabel = `${WEEKDAY_VN[dayOfWeekVn(todayVn)]}, ${todayVn.slice(8, 10)}/${todayVn.slice(5, 7)}`;
-  const captureLabel = getContextualCaptureLabel(location.pathname);
 
   return (
-    <header className="sticky top-2.5 sm:top-3 z-20 mx-3 sm:mx-6 mt-2.5 sm:mt-3 h-14 rounded-[20px] glass-panel transition-all">
-      <div className="h-full px-3 sm:px-4 flex items-center justify-between gap-2.5">
-        {/* Left: Active workspace badge */}
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex items-center gap-2 md:hidden shrink-0">
+    <header className="sticky top-0 z-20 h-12 w-full border-b border-border bg-bg/96">
+      <div className="h-full w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        {/* Left: Mobile brand + section / Desktop Linear-style breadcrumb + VN date */}
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 md:hidden min-w-0">
             <span
               aria-hidden="true"
-              className="size-7 rounded-xl bg-gradient-to-br from-accent to-accent-hover text-accent-fg shadow-[0_4px_12px_-3px_var(--accent)] inline-flex items-center justify-center font-display text-xs font-bold"
+              className="size-6 rounded-md bg-accent text-accent-fg inline-flex items-center justify-center text-xs font-bold shrink-0"
             >
               N
             </span>
-            <span className="font-display text-base font-semibold tracking-tight text-ink">
+            <span className="text-sm font-semibold tracking-tight text-ink shrink-0">
               Nhịp
             </span>
-            <span className="text-border-strong">/</span>
+            <span className="text-border-strong shrink-0">/</span>
+            <span className="text-xs font-medium text-ink-secondary truncate">
+              {activeNav.shortLabel}
+            </span>
           </div>
 
-          <span
-            aria-hidden="true"
-            className="hidden md:inline-flex size-8 rounded-xl bg-accent-soft/90 text-accent-soft-fg ring-1 ring-accent/20 items-center justify-center shrink-0"
-          >
-            <ActiveIcon className="size-4" />
-          </span>
-
-          <div className="min-w-0 flex items-center gap-2">
-            <span className="text-sm font-semibold text-ink truncate">{activeNav.label}</span>
-            {!isHome && (
-              <span className="hidden xl:inline-flex items-center font-mono text-[11px] tabular-nums text-ink-secondary bg-surface-2/85 border border-border/80 rounded-lg px-2 py-0.5 shrink-0">
-                {dateLabel}
-              </span>
-            )}
+          <div className="hidden md:flex items-center gap-1.5 min-w-0 text-[13px]">
+            <span className="text-ink-muted truncate">
+              {activeGroup?.label ?? 'Không gian'}
+            </span>
+            <span aria-hidden="true" className="text-ink-muted/45">
+              /
+            </span>
+            <span className="font-medium text-ink truncate">{activeNav.shortLabel}</span>
+            <span aria-hidden="true" className="hidden lg:inline text-ink-muted/35 mx-1">
+              ·
+            </span>
+            <span className="hidden lg:inline font-mono text-xs tabular-nums text-ink-muted shrink-0">
+              {dateLabel}
+            </span>
           </div>
         </div>
 
-        {/* Center: Raycast-style Command Search Pill (Desktop & Tablet) */}
-        <button
-          type="button"
-          onClick={onOpenCommand}
-          aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
-          className="hidden md:flex flex-1 max-w-sm lg:max-w-md h-9 mx-2 items-center justify-between gap-2 rounded-xl border border-border/85 bg-bg/65 dark:bg-surface-2/55 hover:bg-surface hover:border-border-strong px-3 text-xs text-ink-muted hover:text-ink transition-all cursor-pointer shadow-[inset_0_1px_2px_oklch(0_0_0/0.03)]"
-        >
-          <span className="inline-flex items-center gap-2 min-w-0">
-            <Search className="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
-            <span className="truncate">Đi tới trang, tìm việc, phim, link…</span>
-          </span>
-          <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded-md bg-surface/90 border border-border/90 text-ink-secondary shrink-0">
-            {cmdShortcut}
-          </kbd>
-        </button>
-
-        {/* Right: Quick Action Cluster */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Active Focus Timer Pill OR 1-click Idle Focus Trigger */}
+        {/* Right: Compact Command Trigger + Utility Cluster */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenCommand}
+            aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
+            className="hidden md:inline-flex w-52 lg:w-64 h-7.5 items-center justify-between gap-2 rounded-md border border-border bg-surface-2/65 dark:bg-white/[0.04] [@media(hover:hover)]:hover:bg-surface-2 [@media(hover:hover)]:hover:border-border-strong px-2.5 text-xs text-ink-muted [@media(hover:hover)]:hover:text-ink transition-colors cursor-pointer mr-1"
+          >
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Search className="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+              <span className="truncate">Đi tới trang, tìm kiếm…</span>
+            </span>
+            <kbd className="font-mono text-xs px-1.5 py-px rounded-[4px] bg-surface dark:bg-white/[0.06] border border-border text-ink-muted shrink-0">
+              {cmdShortcut}
+            </kbd>
+          </button>
           {session.active ? (
             <Popover>
               <PopoverTrigger
@@ -109,17 +107,17 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
                   <button
                     type="button"
                     aria-label={`Đồng hồ tập trung ${formatFocusClock(session.remainingSec)}`}
-                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-accent/45 bg-accent-soft text-accent-soft-fg text-xs font-medium cursor-pointer hover:border-accent shadow-xs transition-all"
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-accent/40 bg-accent-soft text-accent-soft-fg text-xs font-medium cursor-pointer hover:border-accent transition-colors"
                   >
                     <span
                       aria-hidden="true"
-                      className={`size-2 rounded-full bg-accent shrink-0 ${session.running ? 'animate-pulse' : 'opacity-50'}`}
+                      className={`size-1.5 rounded-full bg-accent shrink-0 ${session.running ? 'animate-pulse' : 'opacity-50'}`}
                     />
                     <Timer className="size-3.5 shrink-0" aria-hidden="true" />
                     <span className="font-mono tabular-nums font-semibold">
                       {formatFocusClock(session.remainingSec)}
                     </span>
-                    <span className="hidden xl:inline max-w-32 truncate text-ink-secondary">
+                    <span className="hidden xl:inline max-w-28 truncate text-ink-secondary">
                       · {session.label}
                     </span>
                   </button>
@@ -127,23 +125,18 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
               />
               <PopoverContent align="end" className="w-72 p-4 space-y-3">
                 <div className="space-y-0.5">
-                  <p className="text-[11px] font-mono uppercase tracking-wider text-accent font-semibold">
+                  <p className="text-xs font-mono uppercase tracking-wider text-accent font-semibold">
                     {session.running ? 'Đang tập trung' : 'Đang tạm dừng'}
                   </p>
                   <p className="text-sm font-semibold text-ink line-clamp-2">{session.label}</p>
                 </div>
 
                 <div className="flex items-baseline justify-between">
-                  <span className="font-display text-3xl font-semibold tabular-nums text-ink">
+                  <span className="font-display text-3xl font-normal tabular-nums text-ink">
                     {formatFocusClock(session.remainingSec)}
                   </span>
                   <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => addMinutes(5)}
-                    >
+                    <Button type="button" size="xs" variant="outline" onClick={() => addMinutes(5)}>
                       +5p
                     </Button>
                     <Button
@@ -153,7 +146,11 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
                       onClick={toggleMute}
                       aria-label={session.muted ? 'Bật chuông báo' : 'Tắt chuông báo'}
                     >
-                      {session.muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
+                      {session.muted ? (
+                        <VolumeX className="size-3.5" />
+                      ) : (
+                        <Volume2 className="size-3.5" />
+                      )}
                     </Button>
                   </div>
                 </div>
@@ -183,6 +180,17 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
                     <span>Kết thúc</span>
                   </Button>
                 </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setZenOpen(true)}
+                  className="w-full min-h-9"
+                >
+                  <Maximize2 className="size-3.5 text-accent" aria-hidden="true" />
+                  <span>Mở không gian Zen</span>
+                </Button>
               </PopoverContent>
             </Popover>
           ) : (
@@ -193,55 +201,82 @@ export function Header({ onOpenCommand, onOpenQuickCapture }: HeaderProps) {
               onClick={() => startFocus({ label: 'Tập trung sâu 25 phút', minutes: 25 })}
               aria-label="Bắt đầu đồng hồ tập trung 25 phút"
               title="Bắt đầu tập trung 25 phút"
-              className="hidden lg:inline-flex h-9 px-2.5 text-xs text-ink-secondary hover:text-ink rounded-xl"
+              className="hidden lg:inline-flex h-8 px-2.5 text-xs text-ink-secondary hover:text-ink"
             >
-              <Timer className="size-4 text-accent" aria-hidden="true" />
+              <Timer className="size-3.5 text-accent" aria-hidden="true" />
               <span>25p</span>
             </Button>
           )}
 
-          {/* Tablet quick theme toggle */}
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             onClick={toggleTheme}
-            aria-label={resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-            className="hidden md:inline-flex lg:hidden size-9 rounded-xl text-ink-secondary"
+            aria-label={
+              resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+            }
+            className="hidden md:inline-flex text-ink-secondary"
           >
             {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </Button>
 
-          {/* Mobile Search Pill (clean single top-right button — + FAB is in bottom thumb-zone) */}
+          {isNhipAndroidApp() && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={minimizeToFloatingBubble}
+              aria-label="Thu nhỏ Nhịp ra bong bóng nổi"
+              title="Thu nhỏ ra bong bóng nổi"
+              className="h-9 md:h-8 px-2.5 text-ink-secondary hover:text-ink"
+            >
+              <Minimize2 className="size-3.5 text-accent" aria-hidden="true" />
+              <span className="text-xs font-medium">Thu nhỏ</span>
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => startTransition(() => navigate('/saved'))}
+            aria-label="Mở mục Đã lưu"
+            aria-current={isSavedActive ? 'page' : undefined}
+            className={cn(
+              'md:hidden h-9 px-2.5',
+              isSavedActive
+                ? 'bg-accent-soft text-accent-soft-fg border-accent/40'
+                : 'text-ink-secondary hover:text-ink'
+            )}
+          >
+            <Bookmark className="size-4" aria-hidden="true" />
+            <span className="text-xs font-medium">Đã lưu</span>
+          </Button>
+
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={onOpenCommand}
             aria-label={`Mở bảng lệnh nhanh (${cmdShortcut})`}
-            className="md:hidden h-10 px-3 text-ink-secondary rounded-xl"
+            className="md:hidden h-9 px-2.5 text-ink-secondary"
           >
             <Search className="size-4" aria-hidden="true" />
-            <span className="text-xs font-medium">Tìm</span>
+            <span className="sr-only sm:not-sr-only sm:text-xs sm:font-medium">Tìm</span>
           </Button>
 
-          {/* Desktop Quick Capture Pill (subtle outline so page CTA keeps singular solid focus) */}
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={onOpenQuickCapture}
             aria-label="Thêm nhanh"
-            className="hidden md:inline-flex h-9 pl-2 pr-2.5 rounded-xl border-border-strong/75 text-ink hover:border-accent/55"
+            className="hidden md:inline-flex h-8 pl-2 pr-2.5 text-xs border-border-strong/75 text-ink hover:border-accent/50"
           >
-            <span
-              aria-hidden="true"
-              className="size-5 rounded-lg bg-accent-soft text-accent-soft-fg inline-flex items-center justify-center"
-            >
-              <Plus className="size-3.5 stroke-[2.25]" />
-            </span>
-            <span className="font-medium">{captureLabel}</span>
-            <kbd className="hidden lg:inline font-mono text-[10px] text-ink-muted bg-surface-2/90 border border-border rounded-md px-1.5 py-0.5 ml-0.5">
+            <Plus className="size-3.5 text-accent stroke-[2.25]" aria-hidden="true" />
+            <span className="font-medium">Thêm nhanh</span>
+            <kbd className="hidden lg:inline font-mono text-xs text-ink-muted bg-surface-2 border border-border rounded-sm px-1.5 py-0.5 ml-0.5">
               N
             </kbd>
           </Button>

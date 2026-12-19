@@ -17,6 +17,7 @@ export function useCreateEvent() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['socials'] });
       toast.success('Đã tạo sự kiện');
     },
     onError: (err) => {
@@ -35,6 +36,7 @@ export function useUpdateEvent() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['socials'] });
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
@@ -78,6 +80,7 @@ export function useDeleteEvent() {
     onSuccess: (_res, _input, ctx) => {
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['socials'] });
       const snap = ctx?.snapshot;
       const occDate = ctx?.occurrenceDate;
 
@@ -95,6 +98,7 @@ export function useDeleteEvent() {
                 .then(() => {
                   void queryClient.invalidateQueries({ queryKey: ['calendar'] });
                   void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['socials'] });
                   toast.success(`Đã khôi phục buổi "${snap.title}"`);
                 })
                 .catch(() => {
@@ -159,6 +163,7 @@ export function useDeleteEvent() {
                     .then(() => {
                       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
                       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+      void queryClient.invalidateQueries({ queryKey: ['socials'] });
                       toast.success(`Đã khôi phục "${snap.title}"`);
                     })
                     .catch(() => {

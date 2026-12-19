@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   BarChart3,
   Camera,
   Check,
@@ -14,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   Shirt,
   Sun,
   Trash2,
@@ -24,6 +26,7 @@ import { toast } from 'sonner';
 import { useSuppressMobileFab } from '@/app/shell/mobile-fab';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { useTodayVn } from '@/lib/use-today-vn';
 import { compressCoverImage } from '@/lib/image-pipeline';
 import { normalizeVietnameseSearch } from '@/lib/platform';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +42,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -48,8 +52,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDdMmVn } from '../../../shared/date-vn';
 import type { DaNangClimateMode, WardrobeCategory, WardrobeItem } from '../../../shared/types';
 import { AddWardrobeItemSheet } from './AddWardrobeItemSheet';
+import { GarmentVisual, isStarterDemoItem, parseSwatchHex } from './GarmentVisual';
 import { WardrobeGapsAndPreBuySection } from './WardrobeInsightsSection';
 import {
+  useClearStarterWardrobe,
   useDeleteWardrobeItem,
   useMarkItemCleanEarly,
   useSeedStarterWardrobe,
@@ -148,14 +154,22 @@ function getClimateChips(item: WardrobeItem): Array<{
 export function WardrobePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const todayVn = useTodayVn();
   const { items, isLoading, isError, error, refetch } = useWardrobeItems();
+  const briefingQuery = useQuery({
+    queryKey: ['briefing', 'today', todayVn],
+    queryFn: () => api.getTodayBriefing(),
+    staleTime: 5 * 60_000
+  });
   const seedMutation = useSeedStarterWardrobe();
+  const clearDemoMutation = useClearStarterWardrobe();
   const markCleanMutation = useMarkItemCleanEarly();
   const updateMutation = useUpdateWardrobeItem();
   const deleteMutation = useDeleteWardrobeItem();
   const wearOutfitMutation = useWearOutfit();
   const replacePhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingPhoto, setReplacingPhoto] = useState(false);
+  const [clearDemoConfirmOpen, setClearDemoConfirmOpen] = useState(false);
 
   const [activeView, setActiveView] = useState<WardrobeView>(() =>
     searchParams.get('view') === 'gaps' ? 'gaps' : 'closet'
@@ -208,6 +222,17 @@ export function WardrobePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [pendingImportUrl, setPendingImportUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const importUrl = searchParams.get('importUrl')?.trim();
+    if (!importUrl) return;
+    setPendingImportUrl(importUrl);
+    setAddSheetOpen(true);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('importUrl');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const onMobileFab = (e: Event) => {
@@ -258,6 +283,42 @@ export function WardrobePage() {
       .filter((it): it is WardrobeItem => Boolean(it && it.isCleanToday));
   }, [items, selectedIds]);
 
+  const outfitWeatherCheck = useMemo(() => {
+    if (selectedItems.length === 0) return null;
+    const weather = briefingQuery.data?.weather;
+    const climateMode = briefingQuery.data?.climate.mode;
+    if (!weather) return null;
+    const warnings: string[] = [];
+    const highRain = weather.maxRainProbPct >= 60 || climateMode === 'heavy_rain';
+    if (highRain) {
+      for (const it of selectedItems) {
+        const mat = it.material.toLowerCase();
+        if (mat.includes('suede') || mat.includes('da lộn')) {
+          warnings.push(`"${it.name}" chất da lộn dễ hư khi mưa (${Math.round(weather.maxRainProbPct)}%)`);
+        } else if (it.hemClearance === 'floor_drag') {
+          warnings.push(`"${it.name}" gấu dài dễ bắn bẩn khi mưa`);
+        } else if (it.category === 'shoes' && !it.waterSafe) {
+          warnings.push(`Giày "${it.name}" không chống nước`);
+        }
+      }
+    }
+    if (climateMode === 'extreme_heat' || weather.tempMaxC >= 35) {
+      for (const it of selectedItems) {
+        if (it.warmthLevel >= 4) {
+          warnings.push(`"${it.name}" hơi dày so với trời nóng ${Math.round(weather.tempMaxC)}°C`);
+        }
+      }
+    }
+    if (warnings.length > 0) {
+      return { ok: false as const, message: warnings[0], extraCount: warnings.length - 1 };
+    }
+    return {
+      ok: true as const,
+      message: `Hợp thời tiết hôm nay (${Math.round(weather.tempMaxC)}°C · mưa ${Math.round(weather.maxRainProbPct)}%)`,
+      extraCount: 0
+    };
+  }, [selectedItems, briefingQuery.data?.weather, briefingQuery.data?.climate.mode]);
+
   const handleWearSelectedOutfit = () => {
     if (selectedItems.length === 0) return;
     wearOutfitMutation.mutate(
@@ -307,7 +368,9 @@ export function WardrobePage() {
       fd.append('bgRemoved', '0');
       const res = await api.replaceWardrobeItemImage(editingItem.id, fd);
       setEditingItem((prev) =>
-        prev ? { ...prev, imageUrl: res.imageUrl, bgRemoved: false } : prev
+        prev
+          ? { ...prev, imageUrl: res.imageUrl, imageFileId: res.imageFileId, bgRemoved: false }
+          : prev
       );
       void queryClient.invalidateQueries({ queryKey: ['wardrobe'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
@@ -349,7 +412,8 @@ export function WardrobePage() {
     const total = items.length;
     const clean = items.filter((item) => item.isCleanToday).length;
     const washing = total - clean;
-    return { clean, washing, total };
+    const demoCount = items.filter((item) => isStarterDemoItem(item)).length;
+    return { clean, washing, total, demoCount };
   }, [items]);
 
   const filteredItems = useMemo(() => {
@@ -409,69 +473,71 @@ export function WardrobePage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Hero Bento Header */}
-      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-2">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink leading-none">
-            Tủ đồ
-          </h1>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums">
-            <span className="rounded-full bg-status-success-soft/85 text-status-success-fg border border-status-success/25 px-2.5 py-0.5 font-medium">
-              {stats.clean} sạch
+    <Tabs
+      value={activeView}
+      onValueChange={(val) => changeView(val as WardrobeView)}
+      className="space-y-5"
+    >
+      <PageHeader
+        title="Tủ đồ"
+        meta={
+          stats.total > 0 ? (
+            <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono tabular-nums text-ink-muted">
+              <span className="text-status-success-fg font-medium">{stats.clean} sạch</span>
+              <span>·</span>
+              <span>{stats.washing} đang giặt</span>
+              <span>·</span>
+              <span>{stats.total} món</span>
             </span>
-            <span className="rounded-full bg-status-warning-soft/85 text-status-warning-fg border border-status-warning/25 px-2.5 py-0.5 font-medium">
-              {stats.washing} đang giặt
-            </span>
-            <span className="rounded-full bg-surface/85 dark:bg-surface-2/70 border border-border/80 px-2.5 py-0.5 text-ink font-medium">
-              {stats.total} tổng
-            </span>
+          ) : undefined
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {stats.demoCount > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={clearDemoMutation.isPending}
+                onClick={() => setClearDemoConfirmOpen(true)}
+                className="text-ink-secondary hover:text-status-danger-fg"
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
+                <span>Xoá {stats.demoCount} đồ mẫu</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant={pickMode ? 'secondary' : 'outline'}
+              disabled={!pickMode && stats.clean === 0}
+              onClick={togglePickMode}
+              className={cn(
+                pickMode && 'border-accent bg-accent-soft text-accent-soft-fg hover:bg-accent-soft'
+              )}
+            >
+              {pickMode ? (
+                <X className="size-4" aria-hidden="true" />
+              ) : (
+                <Layers className="size-4" aria-hidden="true" />
+              )}
+              <span>{pickMode ? 'Đóng phối bộ' : 'Phối bộ hôm nay'}</span>
+            </Button>
+            <Button type="button" size="sm" onClick={() => setAddSheetOpen(true)}>
+              <Plus className="size-4" aria-hidden="true" />
+              <span>Thêm món đồ</span>
+            </Button>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant={pickMode ? 'secondary' : 'outline'}
-            disabled={!pickMode && stats.clean === 0}
-            onClick={togglePickMode}
-            className={cn(
-              'min-h-10',
-              pickMode && 'border-accent bg-accent-soft text-accent-soft-fg hover:bg-accent-soft'
-            )}
-          >
-            {pickMode ? (
-              <X className="size-4" aria-hidden="true" />
-            ) : (
-              <Layers className="size-4" aria-hidden="true" />
-            )}
-            <span>{pickMode ? 'Đóng phối bộ' : 'Phối bộ hôm nay'}</span>
-          </Button>
-          <Button
-            type="button"
-            onClick={() => setAddSheetOpen(true)}
-            className="min-h-10"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>Thêm món đồ</span>
-          </Button>
-        </div>
-      </section>
-
-      {/* Top-level View Switcher synced with ?view=gaps */}
-      <Tabs
-        value={activeView}
-        onValueChange={(val) => changeView(val as WardrobeView)}
-        className="space-y-5"
+        }
       >
-        <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit grid grid-cols-2 sm:inline-flex gap-1 p-1 bg-surface-2">
+        <TabsList className="w-full sm:w-fit grid grid-cols-2 sm:inline-flex">
           <TabsTrigger
             value="closet"
             className="h-auto min-h-10 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm gap-1.5"
           >
             <Shirt className="size-3.5 shrink-0" aria-hidden="true" />
             <span>Tủ đồ</span>
-            <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+            <span className="font-mono text-xs tabular-nums text-ink-muted">
               ({stats.total})
             </span>
           </TabsTrigger>
@@ -483,6 +549,7 @@ export function WardrobePage() {
             <span>Phân tích &amp; Xu hướng</span>
           </TabsTrigger>
         </TabsList>
+      </PageHeader>
 
         <TabsContent value="gaps" className="mt-0">
           <WardrobeGapsAndPreBuySection
@@ -610,17 +677,17 @@ export function WardrobePage() {
           {isLoading ? (
             <section
               aria-label="Đang tải tủ đồ"
-              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4"
             >
               {Array.from({ length: 8 }).map((_, idx) => (
-                <Card key={idx} className="p-0 gap-0 overflow-hidden">
-                  <Skeleton className="aspect-square w-full rounded-none" />
-                  <div className="p-3.5 space-y-2.5">
+                <Card key={idx} className="p-0 gap-0 rounded-[8px] shadow-none overflow-hidden">
+                  <Skeleton className="aspect-[4/5] w-full rounded-none" />
+                  <div className="p-3 space-y-2">
                     <Skeleton className="h-4 w-4/5" />
                     <Skeleton className="h-3 w-3/5" />
                     <div className="pt-2 border-t border-border flex items-center justify-between">
                       <Skeleton className="h-3.5 w-16" />
-                      <Skeleton className="size-7 rounded-md" />
+                      <Skeleton className="size-7 rounded-[6px]" />
                     </div>
                   </div>
                 </Card>
@@ -688,7 +755,7 @@ export function WardrobePage() {
           ) : (
             <section
               aria-label="Danh sách trang phục"
-              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4"
             >
               {filteredItems.map((item) => {
                 const materialLabel = MATERIAL_LABELS[item.material] ?? item.material;
@@ -700,13 +767,13 @@ export function WardrobePage() {
                   <Card
                     key={item.id}
                     className={cn(
-                      'min-w-0 p-0 gap-0 flex flex-col overflow-hidden transition-all duration-120',
+                      'min-w-0 p-0 gap-0 rounded-[8px] shadow-none border border-border bg-surface hover:border-border-strong flex flex-col overflow-hidden transition-[border-color,opacity] duration-150',
                       isSelected && 'ring-2 ring-accent border-accent',
                       isDisabledPick && 'opacity-60'
                     )}
                   >
-                    {/* Visual Image Container */}
-                    <div className="relative aspect-square w-full bg-surface-2 border-b border-border overflow-hidden">
+                    {/* Lookbook 4:5 Visual Frame */}
+                    <div className="relative aspect-[4/5] w-full bg-surface-2 border-b border-border overflow-hidden">
                       {pickMode ? (
                         <button
                           type="button"
@@ -714,42 +781,18 @@ export function WardrobePage() {
                           aria-pressed={isSelected}
                           aria-label={`${isSelected ? 'Bỏ chọn' : 'Chọn'} ${item.name} vào set hôm nay`}
                           onClick={() => toggleSelectedGarment(item)}
-                          className={cn(
-                            'size-full flex items-center justify-center cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
-                            item.bgRemoved && 'p-3'
-                          )}
+                          className="size-full flex items-center justify-center cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                         >
-                          <img
-                            src={item.imageUrl}
-                            alt={item.name}
-                            loading="lazy"
-                            className={cn(
-                              'w-full h-full',
-                              item.bgRemoved ? 'object-contain' : 'object-cover'
-                            )}
-                          />
+                          <GarmentVisual item={item} size="card" />
                         </button>
                       ) : (
-                        <div
-                          className={cn(
-                            'size-full flex items-center justify-center',
-                            item.bgRemoved && 'p-3'
-                          )}
-                        >
-                          <img
-                            src={item.imageUrl}
-                            alt={item.name}
-                            loading="lazy"
-                            className={cn(
-                              'w-full h-full',
-                              item.bgRemoved ? 'object-contain' : 'object-cover'
-                            )}
-                          />
+                        <div className="size-full flex items-center justify-center">
+                          <GarmentVisual item={item} size="card" />
                         </div>
                       )}
 
                       {!item.isCleanToday && (
-                        <Badge className="pointer-events-none absolute top-2 left-2 bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                        <Badge className="pointer-events-none absolute top-2 left-2 rounded-[4px] bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-[11px] font-medium px-1.5 py-0.5">
                           Đang giặt
                         </Badge>
                       )}
@@ -760,27 +803,27 @@ export function WardrobePage() {
                           className={cn(
                             'pointer-events-none absolute top-2 right-2 size-7 rounded-full border flex items-center justify-center transition-colors',
                             isSelected
-                              ? 'border-accent bg-accent text-accent-fg shadow-xs'
-                              : 'border-border-strong bg-surface/90 text-transparent'
+                              ? 'border-accent bg-accent text-accent-fg'
+                              : 'border-border-strong bg-surface/95 text-transparent'
                           )}
                         >
                           <Check className="size-4" />
                         </span>
                       ) : (
                         item.waterSafe && (
-                          <Badge
-                            className="pointer-events-none absolute top-2 right-2 bg-ev-cobalt-bg text-ev-cobalt-fg border border-ev-cobalt-border text-[10px] px-1.5"
+                          <span
+                            className="pointer-events-none absolute top-2 right-2 inline-flex items-center gap-1 rounded-[4px] border border-border bg-surface/95 px-1.5 py-0.5 text-[11px] font-medium text-ink"
                             title="Chịu nước / phù hợp đi mưa"
                           >
-                            <Droplets className="size-3" aria-hidden="true" />
+                            <Droplets className="size-3 text-accent shrink-0" aria-hidden="true" />
                             <span className="hidden sm:inline">Chịu nước</span>
-                          </Badge>
+                          </span>
                         )
                       )}
                     </div>
 
-                    <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between gap-2.5 min-w-0">
-                      <div className="space-y-2 min-w-0">
+                    <div className="p-3 flex-1 flex flex-col justify-between gap-2.5 min-w-0">
+                      <div className="space-y-1.5 min-w-0">
                         <div className="min-w-0">
                           <h2 className="text-sm font-semibold text-ink leading-snug line-clamp-2">
                             {item.name}
@@ -790,16 +833,13 @@ export function WardrobePage() {
                           </p>
                         </div>
 
-                        {/* Da Nang Climate Chips */}
-                        {climateChips.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1">
+                        {/* Restrained Climate Spec Line */}
+                        {(climateChips.length > 0 || item.hemClearance === 'floor_drag') && (
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
                             {climateChips.map((chip) => (
                               <span
                                 key={chip.key}
-                                className={cn(
-                                  'inline-flex items-center gap-1 rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[10px] font-medium leading-none',
-                                  chip.tone
-                                )}
+                                className="inline-flex items-center gap-1 rounded-[4px] border border-border bg-surface-2/60 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary leading-none"
                               >
                                 {chip.icon === 'rain' ? (
                                   <CloudRain className="size-2.5 shrink-0" aria-hidden="true" />
@@ -811,18 +851,17 @@ export function WardrobePage() {
                                 <span>{chip.label}</span>
                               </span>
                             ))}
+                            {item.hemClearance === 'floor_drag' && (
+                              <span className="inline-flex items-center rounded-[4px] border border-status-warning/35 bg-status-warning-soft px-1.5 py-0.5 text-[11px] text-status-warning-fg leading-none">
+                                Gấu dài · kỵ mưa
+                              </span>
+                            )}
                           </div>
-                        )}
-
-                        {item.hemClearance === 'floor_drag' && (
-                          <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-status-warning/30 bg-status-warning-soft px-1.5 py-0.5 text-[11px] text-status-warning-fg">
-                            Gấu dài · kỵ mưa
-                          </span>
                         )}
 
                         {!item.isCleanToday && !pickMode && (
                           <div className="rounded-[var(--radius-md)] border border-status-warning/30 bg-status-warning-soft px-2.5 py-2 space-y-1.5">
-                            <p className="text-[11px] font-medium text-status-warning-fg font-mono tabular-nums">
+                            <p className="text-xs font-medium text-status-warning-fg font-mono tabular-nums">
                               Giặt đến{' '}
                               {item.washUntilDateVn ? formatDdMmVn(item.washUntilDateVn) : '—'}
                             </p>
@@ -907,90 +946,123 @@ export function WardrobePage() {
             </section>
           )}
 
-          {/* Sticky Glass Outfit Builder Bar */}
+          {/* Sticky Visual Flat-Lay Outfit Tray with Live Weather Check */}
           {pickMode && (
             <div
               role="region"
-              aria-label="Thanh xác nhận set mặc hôm nay"
-              className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-4 z-40 glass-panel rounded-[var(--radius-xl)] border-accent/45 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              aria-label="Khay phối đồ trực quan hôm nay"
+              className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-4 z-40 glass-panel rounded-xl border border-accent/45 p-3.5 space-y-3"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {selectedItems.length > 0 ? (
-                  <div className="flex items-center -space-x-2 shrink-0">
-                    {selectedItems.slice(0, 5).map((it) => (
-                      <div
-                        key={it.id}
-                        className="size-10 rounded-lg border-2 border-surface bg-surface-2 overflow-hidden flex items-center justify-center"
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-ink">
+                      {selectedItems.length > 0
+                        ? `Khay phối bộ · ${selectedItems.length} món`
+                        : 'Chọn ít nhất 1 món đồ sạch'}
+                    </p>
+                    {outfitWeatherCheck && (
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium',
+                          outfitWeatherCheck.ok
+                            ? 'bg-status-success-soft text-status-success-fg border-status-success/35'
+                            : 'bg-status-warning-soft text-status-warning-fg border-status-warning/40'
+                        )}
                       >
-                        <img
-                          src={it.imageUrl}
-                          alt={it.name}
-                          className={cn(
-                            'size-full',
-                            it.bgRemoved ? 'object-contain p-0.5' : 'object-cover'
-                          )}
-                        />
-                      </div>
-                    ))}
-                    {selectedItems.length > 5 && (
-                      <span className="size-10 rounded-lg border-2 border-surface bg-accent-soft text-accent-soft-fg font-mono text-xs font-semibold flex items-center justify-center">
-                        +{selectedItems.length - 5}
+                        {outfitWeatherCheck.ok ? (
+                          <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span className="truncate max-w-[280px] sm:max-w-[360px]">
+                          {outfitWeatherCheck.message}
+                          {outfitWeatherCheck.extraCount > 0
+                            ? ` (+${outfitWeatherCheck.extraCount})`
+                            : ''}
+                        </span>
                       </span>
                     )}
                   </div>
-                ) : (
-                  <div className="size-10 rounded-lg border border-dashed border-border-strong bg-surface-2 flex items-center justify-center text-ink-muted shrink-0">
-                    <Shirt className="size-4" aria-hidden="true" />
-                  </div>
-                )}
+                  {selectedItems.length === 0 && (
+                    <p className="text-xs text-ink-muted">
+                      Chạm vào áo, quần, giày sạch bên dưới để ghép flat-lay và kiểm tra thời tiết.
+                    </p>
+                  )}
+                </div>
 
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">
-                    {selectedItems.length > 0
-                      ? `${selectedItems.length} món đã chọn`
-                      : 'Chọn ít nhất 1 món đồ sạch'}
-                  </p>
-                  <p className="text-xs text-ink-muted truncate">
-                    {selectedItems.length > 0
-                      ? selectedItems.map((it) => it.name).join(' · ')
-                      : 'Tự ghép bộ hôm nay và cập nhật lịch giặt'}
-                  </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  {selectedItems.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedIds([])}
+                      className="min-h-10 sm:min-h-9"
+                    >
+                      Bỏ hết
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    disabled={selectedItems.length === 0 || wearOutfitMutation.isPending}
+                    onClick={handleWearSelectedOutfit}
+                    className="flex-1 sm:flex-none min-h-10 sm:min-h-9"
+                  >
+                    {wearOutfitMutation.isPending ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Check className="size-4" aria-hidden="true" />
+                    )}
+                    <span>Mặc bộ này</span>
+                  </Button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                {selectedItems.length > 0 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSelectedIds([])}
-                    className="min-h-10 sm:min-h-9"
-                  >
-                    Bỏ chọn
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  disabled={selectedItems.length === 0 || wearOutfitMutation.isPending}
-                  onClick={handleWearSelectedOutfit}
-                  className="flex-1 sm:flex-none min-h-10 sm:min-h-9"
-                >
-                  {wearOutfitMutation.isPending ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Check className="size-4" aria-hidden="true" />
-                  )}
-                  <span>Mặc bộ này</span>
-                </Button>
-              </div>
+              {selectedItems.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
+                  {selectedItems.map((it) => (
+                    <div
+                      key={it.id}
+                      className="relative flex items-center gap-2 rounded-lg border border-border bg-surface/90 p-1.5 pr-7 shrink-0 max-w-[190px]"
+                    >
+                      <div className="size-10 rounded-sm bg-surface-2 overflow-hidden flex items-center justify-center ring-1 ring-inset ring-black/8 dark:ring-white/10 shrink-0">
+                        <GarmentVisual item={it} size="thumb" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-ink truncate">{it.name}</p>
+                        <p className="text-[11px] text-ink-muted truncate">
+                          {CATEGORY_LABELS[it.category]}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedIds((prev) => prev.filter((id) => id !== it.id))
+                        }
+                        aria-label={`Bỏ chọn ${it.name}`}
+                        title="Bỏ khỏi khay"
+                        className="absolute top-1 right-1 size-5 rounded-sm inline-flex items-center justify-center text-ink-muted hover:text-status-danger-fg hover:bg-status-danger-soft cursor-pointer transition-colors"
+                      >
+                        <X className="size-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </TabsContent>
-      </Tabs>
 
       {/* Add Item Sheet */}
-      <AddWardrobeItemSheet open={addSheetOpen} onOpenChange={setAddSheetOpen} />
+      <AddWardrobeItemSheet
+        open={addSheetOpen}
+        onOpenChange={(open) => {
+          setAddSheetOpen(open);
+          if (!open) setPendingImportUrl(null);
+        }}
+        initialImportUrl={pendingImportUrl}
+      />
 
       {/* Edit Wardrobe Item Dialog */}
       <Dialog
@@ -1005,31 +1077,28 @@ export function WardrobePage() {
           </DialogHeader>
           <form onSubmit={handleSaveEdit} className="space-y-3.5">
             {editingItem && (
-              <div className="flex items-center gap-3 rounded-lg border border-border bg-bg p-2.5">
-                <div className="size-16 shrink-0 rounded-md border border-border bg-surface-2 overflow-hidden flex items-center justify-center">
-                  <img
-                    src={editingItem.imageUrl}
-                    alt={editingItem.name}
-                    className={cn(
-                      'size-full',
-                      editingItem.bgRemoved ? 'object-contain p-1' : 'object-cover'
-                    )}
-                  />
+              <div className="flex items-center gap-3 rounded-[8px] border border-border bg-bg p-2.5">
+                <div className="w-14 aspect-[4/5] shrink-0 rounded-[6px] border border-border bg-surface-2 overflow-hidden flex items-center justify-center">
+                  <GarmentVisual item={editingItem} size="thumb" />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-xs font-medium text-ink">
-                    {editingItem.imageFileId.includes('seed-')
-                      ? 'Đang dùng ảnh minh hoạ mẫu'
-                      : 'Ảnh hiện tại của món đồ'}
+                    {isStarterDemoItem(editingItem)
+                      ? 'Ảnh studio mẫu khởi đầu'
+                      : parseSwatchHex(editingItem.imageFileId)
+                        ? 'Đang hiển thị thẻ màu vải'
+                        : 'Ảnh hiện tại của món đồ'}
                   </p>
-                  <p className="text-[11px] text-ink-muted">
-                    Chụp hoặc chọn ảnh thật từ máy để thay thế ngay.
+                  <p className="text-xs text-ink-muted">
+                    Chọn ảnh thật từ máy để thay thế bất kỳ lúc nào.
                   </p>
                 </div>
                 <input
                   ref={replacePhotoInputRef}
                   type="file"
                   accept="image/*"
+                  tabIndex={-1}
+                  aria-hidden="true"
                   className="sr-only"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -1204,6 +1273,43 @@ export function WardrobePage() {
         </DialogContent>
       </Dialog>
 
+      {/* Clear Starter Demo Items Confirmation Dialog */}
+      <Dialog open={clearDemoConfirmOpen} onOpenChange={setClearDemoConfirmOpen}>
+        <DialogContent className="bg-surface border border-border">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg text-ink">
+              Xoá {stats.demoCount} món đồ mẫu?
+            </DialogTitle>
+            <DialogDescription className="text-ink-secondary">
+              Chỉ các món mẫu khởi đầu chưa đổi ảnh thật sẽ bị xoá. Mọi món đồ bạn tự thêm hoặc đã thay ảnh thật đều được giữ nguyên.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="bg-surface-2/60 border-border">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setClearDemoConfirmOpen(false)}
+              className="min-h-10 sm:min-h-9"
+            >
+              Huỷ
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={clearDemoMutation.isPending}
+              onClick={() => {
+                clearDemoMutation.mutate(undefined, {
+                  onSuccess: () => setClearDemoConfirmOpen(false)
+                });
+              }}
+              className="min-h-10 sm:min-h-9"
+            >
+              {clearDemoMutation.isPending ? 'Đang xoá…' : `Xoá ${stats.demoCount} món mẫu`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Safe Delete Confirmation Dialog */}
       <Dialog
         open={pendingDelete !== null}
@@ -1242,6 +1348,6 @@ export function WardrobePage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   );
 }

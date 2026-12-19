@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Circle, Lock, Pencil, Repeat, Trash2, Unlink } from 'lucide-react';
+import { CheckCircle2, Circle, CloudRain, Lock, Pencil, Repeat, Sun, Trash2, Unlink } from 'lucide-react';
 import {
   useDraggable,
   useDroppable,
@@ -32,10 +32,7 @@ import { EVENT_COLOR_META } from './event-styles';
 export const GRID_START_HOUR = 5;
 export const GRID_END_HOUR = 24;
 export const HOUR_HEIGHT_PX = 56; // 14px per 15-min snap step
-const DAY_START_MIN = GRID_START_HOUR * 60;
 const DAY_END_MIN = GRID_END_HOUR * 60;
-const TOTAL_HOURS = GRID_END_HOUR - GRID_START_HOUR;
-const TOTAL_HEIGHT_PX = TOTAL_HOURS * HOUR_HEIGHT_PX;
 
 function formatClock(hhmm: string, timeFormat: '24h' | '12h'): string {
   if (timeFormat === '24h') return hhmm;
@@ -93,6 +90,7 @@ interface EventBlockProps {
   dayVn: string;
   isContinuation: boolean;
   isMultiDayView: boolean;
+  dayStartMin: number;
   segmentStartMin: number;
   topPct: number;
   heightPct: number;
@@ -118,6 +116,7 @@ function CalendarEventCardInner({
   dayVn,
   isContinuation,
   isMultiDayView,
+  dayStartMin,
   segmentStartMin,
   topPct,
   heightPct,
@@ -203,15 +202,15 @@ function CalendarEventCardInner({
 
   const effectiveHeightPct = useMemo(() => {
     if (resizingDurationMin === null) return heightPct;
-    const clampedStart = Math.max(DAY_START_MIN, segmentStartMin);
+    const clampedStart = Math.max(dayStartMin, segmentStartMin);
     const previewSegEnd = previewCrossesDay
       ? DAY_END_MIN
       : Math.max(clampedStart + 15, parseLocalTimeMinutes(previewEndAt));
     return Math.max(
       2.1,
-      ((Math.min(DAY_END_MIN, previewSegEnd) - clampedStart) / (DAY_END_MIN - DAY_START_MIN)) * 100
+      ((Math.min(DAY_END_MIN, previewSegEnd) - clampedStart) / (DAY_END_MIN - dayStartMin)) * 100
     );
-  }, [resizingDurationMin, heightPct, segmentStartMin, previewCrossesDay, previewEndAt]);
+  }, [resizingDurationMin, heightPct, dayStartMin, segmentStartMin, previewCrossesDay, previewEndAt]);
 
   const meta = EVENT_COLOR_META[item.color] ?? EVENT_COLOR_META.cobalt;
 
@@ -275,7 +274,7 @@ function CalendarEventCardInner({
                   {item.title}
                 </span>
               </div>
-              <span className="text-[10px] font-mono tabular-nums truncate">
+              <span className="text-xs font-mono tabular-nums truncate">
                 {timeRangeLabel}
               </span>
             </button>
@@ -285,7 +284,7 @@ function CalendarEventCardInner({
         <PopoverContent className="w-72 space-y-3" side="right" align="start">
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <Badge variant="outline" className="text-[10px]">
+              <Badge variant="outline" className="text-xs">
                 {item.source === 'google'
                   ? 'Google · Chỉ đọc'
                   : item.source === 'task'
@@ -304,7 +303,7 @@ function CalendarEventCardInner({
               {overnightSuffix} · {activeDurationMin} phút
             </p>
             {item.isRecurring && item.recurrenceDays && item.recurrenceDays.length > 0 && (
-              <p className="text-[11px] text-accent flex items-center gap-1">
+              <p className="text-xs text-accent flex items-center gap-1">
                 <Repeat className="size-3 shrink-0" aria-hidden="true" />
                 <span>{formatRecurrenceSummary(item.recurrenceDays, item.recurrenceUntil)}</span>
               </p>
@@ -375,22 +374,38 @@ function CalendarEventCardInner({
           )}
 
           {item.source === 'google' && (
-            <p className="text-[11px] text-ink-muted border-t border-border pt-2">
+            <p className="text-xs text-ink-muted border-t border-border pt-2">
               Đồng bộ một chiều từ Google Calendar (chỉ đọc).
             </p>
           )}
         </PopoverContent>
       </Popover>
 
-      {/* Bottom resize handle (15-min steps, supports crossing midnight cleanly) */}
+      {/* Bottom resize handle (15-min steps, supports keyboard ArrowUp/ArrowDown & crossing midnight cleanly) */}
       {!item.readonly && !isContinuation && (
         <div
           role="separator"
+          tabIndex={0}
           aria-orientation="horizontal"
-          aria-label={`Kéo đổi thời lượng ${item.title}`}
+          aria-valuemin={15}
+          aria-valuemax={24 * 60}
+          aria-valuenow={resizingDurationMin ?? baseDurationMin}
+          aria-label={`Đổi thời lượng ${item.title} (dùng phím mũi tên Lên/Xuống ±15 phút)`}
           data-testid={`cal-resize-${item.id}`}
           onPointerDown={handleResizePointerDown}
-          className="absolute inset-x-1 bottom-0 h-2.5 cursor-ns-resize touch-none flex items-center justify-center group"
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              e.stopPropagation();
+              const curDur = computeDurationMinutesVn(item.startAt, item.endAt, 15);
+              const delta = e.key === 'ArrowDown' ? 15 : -15;
+              const nextDur = Math.max(15, Math.min(24 * 60, curDur + delta));
+              if (nextDur !== curDur) {
+                onResizeDuration(item, nextDur);
+              }
+            }
+          }}
+          className="absolute inset-x-1 bottom-0 h-2.5 cursor-ns-resize touch-none flex items-center justify-center group focus-visible:outline-2 focus-visible:outline-accent"
         >
           <span className="h-0.5 w-6 rounded-full bg-current opacity-25 group-hover:opacity-75 transition-opacity" />
         </div>
@@ -442,6 +457,11 @@ interface TimeGridProps {
   trackerState: TrackerState;
   showTemplateSchedule: boolean;
   deepWorkWindow?: string;
+  todayWeatherSummary?: {
+    tempMaxC: number;
+    maxRainProbPct: number;
+    peakRainHour?: string;
+  } | null;
   timeFormat: '24h' | '12h';
   onClickSlot: (dateVn: string, startMin: number) => void;
   onEditEvent: (item: UnifiedCalendarItem) => void;
@@ -468,6 +488,7 @@ export function TimeGrid({
   trackerState,
   showTemplateSchedule,
   deepWorkWindow,
+  todayWeatherSummary,
   timeFormat,
   onClickSlot,
   onEditEvent,
@@ -492,9 +513,28 @@ export function TimeGrid({
     return () => window.clearInterval(id);
   }, []);
 
+  // Tự động mở rộng lưới về 00:00 khi có sự kiện thực sự bắt đầu lúc rạng sáng (00:00–04:59)
+  const effectiveStartHour = useMemo(() => {
+    const daySet = new Set(days);
+    for (const it of items) {
+      if (it.allDay) continue;
+      const startDate = it.startAt.slice(0, 10);
+      if (!daySet.has(startDate)) continue;
+      const sMin = parseLocalTimeMinutes(it.startAt);
+      if (sMin < GRID_START_HOUR * 60) {
+        return 0;
+      }
+    }
+    return GRID_START_HOUR;
+  }, [days, items]);
+
+  const dayStartMin = effectiveStartHour * 60;
+  const totalHours = GRID_END_HOUR - effectiveStartHour;
+  const totalHeightPx = totalHours * HOUR_HEIGHT_PX;
+
   // Tự cuộn lưới giờ tới khung giờ hiện tại (hoặc 07:30 nếu xem ngày khác) khi mở lưới hoặc bấm "Hôm nay"
   const includesToday = days.includes(todayVn);
-  const viewSignature = `${days.length}:${includesToday ? 'today' : days[0] ?? ''}:${scrollToNowNonce}`;
+  const viewSignature = `${days.length}:${includesToday ? 'today' : days[0] ?? ''}:${effectiveStartHour}:${scrollToNowNonce}`;
   const lastScrolledSigRef = useRef<string>('');
   useEffect(() => {
     if (lastScrolledSigRef.current === viewSignature) return;
@@ -504,11 +544,11 @@ export function TimeGrid({
     const vn = getVnDateParts();
     const curMin = vn.hour * 60 + vn.minute;
     const targetMin = includesToday
-      ? Math.max(DAY_START_MIN, Math.min(DAY_END_MIN - 180, curMin - 90))
+      ? Math.max(dayStartMin, Math.min(DAY_END_MIN - 180, curMin - 90))
       : 7 * 60 + 30;
-    const targetPx = ((targetMin - DAY_START_MIN) / 60) * HOUR_HEIGHT_PX;
+    const targetPx = ((targetMin - dayStartMin) / 60) * HOUR_HEIGHT_PX;
     el.scrollTop = Math.max(0, Math.round(targetPx));
-  }, [viewSignature, includesToday]);
+  }, [viewSignature, includesToday, dayStartMin]);
 
   const allDayItemsByDay = useMemo(() => {
     const map: Record<string, UnifiedCalendarItem[]> = {};
@@ -547,9 +587,9 @@ export function TimeGrid({
         const sMin = startsOnEarlierDay ? 0 : parseLocalTimeMinutes(it.startAt);
         const eMin = endsOnLaterDay ? DAY_END_MIN : parseLocalTimeMinutes(it.endAt);
 
-        // If a continuation segment finishes before the visible 05:00 grid start (e.g. 23:30->00:30),
+        // If a continuation segment finishes before the visible grid start (e.g. 23:30->00:30),
         // it is already shown on the starting evening column with its full "23:30–00:30 (+1)" label.
-        if (startsOnEarlierDay && eMin <= DAY_START_MIN) continue;
+        if (startsOnEarlierDay && eMin <= dayStartMin) continue;
 
         dayItems.push({
           id: startsOnEarlierDay ? `${it.id}::cont` : it.id,
@@ -560,28 +600,28 @@ export function TimeGrid({
         });
       }
 
-      map[d] = layoutOverlappingBlocks(dayItems, DAY_START_MIN, DAY_END_MIN);
+      map[d] = layoutOverlappingBlocks(dayItems, dayStartMin, DAY_END_MIN);
     }
     return map;
-  }, [days, items]);
+  }, [days, items, dayStartMin]);
 
   const nowTopPct =
-    nowMinutes >= DAY_START_MIN && nowMinutes <= DAY_END_MIN
-      ? ((nowMinutes - DAY_START_MIN) / (DAY_END_MIN - DAY_START_MIN)) * 100
+    nowMinutes >= dayStartMin && nowMinutes <= DAY_END_MIN
+      ? ((nowMinutes - dayStartMin) / (DAY_END_MIN - dayStartMin)) * 100
       : null;
 
   // 30-min visual drop slots (also accepts 15-min resize; 30-min cells keep DOM lightweight)
   const slotStarts = useMemo(() => {
     const arr: number[] = [];
-    for (let m = DAY_START_MIN; m < DAY_END_MIN; m += 30) {
+    for (let m = dayStartMin; m < DAY_END_MIN; m += 30) {
       arr.push(m);
     }
     return arr;
-  }, []);
+  }, [dayStartMin]);
 
   const hours = useMemo(
-    () => Array.from({ length: TOTAL_HOURS }, (_, i) => GRID_START_HOUR + i),
-    []
+    () => Array.from({ length: totalHours }, (_, i) => effectiveStartHour + i),
+    [totalHours, effectiveStartHour]
   );
 
   const isMultiDayView = days.length > 1;
@@ -600,7 +640,7 @@ export function TimeGrid({
             className="sticky top-0 z-25 grid border-b border-border bg-surface-2/95 backdrop-blur-xs"
             style={{ gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))` }}
           >
-            <div className="h-12 border-r border-border flex items-center justify-center text-[10px] font-mono text-ink-muted">
+            <div className="h-12 border-r border-border flex items-center justify-center text-xs font-mono text-ink-muted">
               GMT+7
             </div>
             {days.map((d) => {
@@ -620,15 +660,43 @@ export function TimeGrid({
                       isToday && 'bg-accent-soft/45 hover:bg-accent-soft/65'
                     )}
                   >
-                    <span className="text-[11px] font-medium text-ink-muted">{WD_SHORT[dow]}</span>
-                    <span
-                      className={cn(
-                        'font-mono text-sm tabular-nums leading-tight',
-                        isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
+                    <span className="text-xs font-medium text-ink-muted">{WD_SHORT[dow]}</span>
+                    <div className="flex items-center gap-1">
+                      <span
+                        className={cn(
+                          'font-mono text-sm tabular-nums leading-tight',
+                          isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
+                        )}
+                      >
+                        {dateLabel}
+                      </span>
+                      {isToday && todayWeatherSummary && (
+                        <span
+                          title={
+                            todayWeatherSummary.peakRainHour
+                              ? `Mưa ${todayWeatherSummary.maxRainProbPct}% lúc ${todayWeatherSummary.peakRainHour}`
+                              : `Tối đa ${Math.round(todayWeatherSummary.tempMaxC)}°C · Mưa ${todayWeatherSummary.maxRainProbPct}%`
+                          }
+                          className={cn(
+                            'hidden sm:inline-flex items-center gap-0.5 rounded px-1 py-px font-mono text-[11px] tabular-nums leading-none',
+                            todayWeatherSummary.maxRainProbPct >= 60
+                              ? 'bg-status-warning-soft text-status-warning-fg'
+                              : 'bg-surface text-ink-secondary'
+                          )}
+                        >
+                          {todayWeatherSummary.maxRainProbPct >= 60 ? (
+                            <CloudRain className="size-2.5 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Sun className="size-2.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>
+                            {todayWeatherSummary.maxRainProbPct >= 60
+                              ? `${todayWeatherSummary.maxRainProbPct}%`
+                              : `${Math.round(todayWeatherSummary.tempMaxC)}°`}
+                          </span>
+                        </span>
                       )}
-                    >
-                      {dateLabel}
-                    </span>
+                    </div>
                   </button>
                 );
               }
@@ -640,15 +708,38 @@ export function TimeGrid({
                     isToday && 'bg-accent-soft/45'
                   )}
                 >
-                  <span className="text-[11px] font-medium text-ink-muted">{WD_SHORT[dow]}</span>
-                  <span
-                    className={cn(
-                      'font-mono text-sm tabular-nums leading-tight',
-                      isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
+                  <span className="text-xs font-medium text-ink-muted">{WD_SHORT[dow]}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        'font-mono text-sm tabular-nums leading-tight',
+                        isToday ? 'font-bold text-accent' : 'font-semibold text-ink'
+                      )}
+                    >
+                      {dateLabel}
+                    </span>
+                    {isToday && todayWeatherSummary && (
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs tabular-nums leading-none',
+                          todayWeatherSummary.maxRainProbPct >= 60
+                            ? 'bg-status-warning-soft text-status-warning-fg'
+                            : 'bg-surface text-ink-secondary'
+                        )}
+                      >
+                        {todayWeatherSummary.maxRainProbPct >= 60 ? (
+                          <CloudRain className="size-3 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Sun className="size-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {Math.round(todayWeatherSummary.tempMaxC)}° · Mưa{' '}
+                          {todayWeatherSummary.maxRainProbPct}%
+                          {todayWeatherSummary.peakRainHour ? ` (${todayWeatherSummary.peakRainHour})` : ''}
+                        </span>
+                      </span>
                     )}
-                  >
-                    {dateLabel}
-                  </span>
+                  </div>
                 </div>
               );
             })}
@@ -660,7 +751,7 @@ export function TimeGrid({
               className="grid border-b border-border bg-surface"
               style={{ gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))` }}
             >
-              <div className="px-1 py-1.5 border-r border-border text-[10px] font-mono text-ink-muted text-center">
+              <div className="px-1 py-1.5 border-r border-border text-xs font-mono text-ink-muted text-center">
                 Cả ngày
               </div>
               {days.map((d) => (
@@ -676,7 +767,7 @@ export function TimeGrid({
                         type="button"
                         onClick={() => !ev.readonly && onEditEvent(ev)}
                         className={cn(
-                          'w-full text-left truncate rounded px-1.5 py-0.5 text-[11px] font-medium border cursor-pointer inline-flex items-center gap-1',
+                          'w-full text-left truncate rounded px-1.5 py-0.5 text-xs font-medium border cursor-pointer inline-flex items-center gap-1',
                           meta.bg,
                           meta.fg,
                           meta.border
@@ -697,7 +788,7 @@ export function TimeGrid({
             className="grid relative"
             style={{
               gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))`,
-              height: `${TOTAL_HEIGHT_PX}px`
+              height: `${totalHeightPx}px`
             }}
           >
             {/* Hour gutter */}
@@ -708,7 +799,7 @@ export function TimeGrid({
                   style={{ top: `${idx * HOUR_HEIGHT_PX}px`, height: `${HOUR_HEIGHT_PX}px` }}
                   className="absolute inset-x-0 pr-2 text-right"
                 >
-                  <span className="text-[11px] font-mono tabular-nums text-ink-muted -translate-y-2 inline-block">
+                  <span className="text-xs font-mono tabular-nums text-ink-muted -translate-y-2 inline-block">
                     {formatClock(`${String(h).padStart(2, '0')}:00`, timeFormat)}
                   </span>
                 </div>
@@ -733,7 +824,7 @@ export function TimeGrid({
                 >
                   {/* Droppable 30-min slots */}
                   {slotStarts.map((m) => {
-                    const topPx = ((m - DAY_START_MIN) / 60) * HOUR_HEIGHT_PX;
+                    const topPx = ((m - dayStartMin) / 60) * HOUR_HEIGHT_PX;
                     return (
                       <DroppableTimeSlot
                         key={m}
@@ -751,14 +842,14 @@ export function TimeGrid({
                     if (!blk.e) return null;
                     const sMin = parseTemplateTimeMin(blk.t);
                     const eMin = parseTemplateTimeMin(blk.e);
-                    if (eMin <= DAY_START_MIN || sMin >= DAY_END_MIN) return null;
+                    if (eMin <= dayStartMin || sMin >= DAY_END_MIN) return null;
                     const topPct =
-                      ((Math.max(sMin, DAY_START_MIN) - DAY_START_MIN) /
-                        (DAY_END_MIN - DAY_START_MIN)) *
+                      ((Math.max(sMin, dayStartMin) - dayStartMin) /
+                        (DAY_END_MIN - dayStartMin)) *
                       100;
                     const heightPct =
-                      ((Math.min(eMin, DAY_END_MIN) - Math.max(sMin, DAY_START_MIN)) /
-                        (DAY_END_MIN - DAY_START_MIN)) *
+                      ((Math.min(eMin, DAY_END_MIN) - Math.max(sMin, dayStartMin)) /
+                        (DAY_END_MIN - dayStartMin)) *
                       100;
                     const isShort = eMin - sMin <= 20;
                     const hasHardConflict =
@@ -781,7 +872,7 @@ export function TimeGrid({
                           className={cn(
                             'font-medium truncate block',
                             hasHardConflict ? 'text-status-warning-fg' : 'text-ink-muted',
-                            isShort ? 'text-[9px] leading-none' : 'text-[10px]'
+                            isShort ? 'text-xs leading-none' : 'text-xs'
                           )}
                         >
                           {blk.l}
@@ -801,6 +892,7 @@ export function TimeGrid({
                         dayVn={d}
                         isContinuation={seg.isContinuation}
                         isMultiDayView={isMultiDayView}
+                        dayStartMin={dayStartMin}
                         segmentStartMin={seg.startMin}
                         topPct={pos.topPct}
                         heightPct={pos.heightPct}

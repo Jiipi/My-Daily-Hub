@@ -30,7 +30,25 @@ const ALLOWED_HOST_SUFFIXES = [
   'facebook.com',
   'fb.watch',
   'fb.com',
-  'fbcdn.net'
+  'fbcdn.net',
+  'instagram.com',
+  'instagr.am',
+  'cdninstagram.com',
+  'threads.net',
+  'threads.com',
+  'x.com',
+  'twitter.com',
+  't.co',
+  'twimg.com',
+  'vxtwitter.com',
+  'fxtwitter.com',
+  'reddit.com',
+  'redd.it',
+  'redditmedia.com',
+  'redditstatic.com',
+  'pinterest.com',
+  'pin.it',
+  'pinimg.com'
 ];
 
 const BROWSER_UA =
@@ -169,15 +187,20 @@ export async function downloadThumbnail(url: string | null | undefined): Promise
   return bytes;
 }
 
-/** Đi theo link rút gọn (vt.tiktok.com, fb.watch, facebook.com/share/…) để lấy link thật */
+/** Đi theo link rút gọn (vt.tiktok.com, fb.watch, facebook.com/share/…, t.co, pin.it…) để lấy link thật */
 export async function resolveShortLink(parsed: ParsedSocialLink): Promise<ParsedSocialLink> {
   if (!parsed.needsResolve) return parsed;
+  const allowCrossPlatform = parsed.platform === 'x' && parsed.canonicalKey.startsWith('xshort:');
   const isResolvedTarget = (url: string) => {
     const next = parseSocialLink(url);
-    return Boolean(next && next.platform === parsed.platform && !next.needsResolve && next.kind !== 'page');
+    if (!next || next.needsResolve || next.kind === 'page') return false;
+    return allowCrossPlatform ? true : next.platform === parsed.platform;
   };
   const got = await fetchAllowed(parsed.cleanUrl, {
-    userAgent: parsed.platform === 'facebook' ? FACEBOOK_CRAWLER_UA : BROWSER_UA,
+    userAgent:
+      parsed.platform === 'facebook' || parsed.platform === 'instagram'
+        ? FACEBOOK_CRAWLER_UA
+        : BROWSER_UA,
     accept: 'text/html',
     // Dừng ngay khi chuyển hướng đã trỏ tới link bài thật, không cần tải trang đích
     stopAtRedirect: isResolvedTarget
@@ -186,7 +209,8 @@ export async function resolveShortLink(parsed: ParsedSocialLink): Promise<Parsed
   await got.res?.body?.cancel().catch(() => undefined);
   if (/\/login|checkpoint/i.test(new URL(got.finalUrl).pathname)) return parsed;
   const reparsed = parseSocialLink(got.finalUrl);
-  if (!reparsed || reparsed.platform !== parsed.platform || reparsed.needsResolve) return parsed;
+  if (!reparsed || reparsed.needsResolve) return parsed;
+  if (!allowCrossPlatform && reparsed.platform !== parsed.platform) return parsed;
   return reparsed;
 }
 
@@ -315,12 +339,181 @@ async function facebookMetadata(parsed: ParsedSocialLink): Promise<LinkMetadataR
   return { parsed, title, authorName, remoteThumbnailUrl: null, thumbnailBytes };
 }
 
+interface VxTwitterResponse {
+  text?: string;
+  user_name?: string;
+  user_screen_name?: string;
+  media_extended?: Array<{
+    type?: string;
+    url?: string;
+    thumbnail_url?: string;
+  }>;
+}
+
+interface RedditListingResponse {
+  data?: {
+    children?: Array<{
+      data?: {
+        title?: string;
+        subreddit_name_prefixed?: string;
+        author?: string;
+        thumbnail?: string;
+        preview?: {
+          images?: Array<{
+            source?: { url?: string };
+          }>;
+        };
+      };
+    }>;
+  };
+}
+
+async function instagramMetadata(parsed: ParsedSocialLink): Promise<LinkMetadataResult> {
+  const og = await fetchOpenGraph(parsed.cleanUrl);
+  const rawTitle = og['og:title'] ?? null;
+  const rawDesc = og['og:description'] ?? null;
+  const isLoginWall = (!rawTitle && !rawDesc) || (/^(instagram|log in|đăng nhập)$/i.test(rawTitle ?? '') && !rawDesc);
+  if (isLoginWall) {
+    return { parsed, title: null, authorName: parsed.authorHint, remoteThumbnailUrl: null, thumbnailBytes: null };
+  }
+  // VD: `User (@handle) on Instagram: "Caption..."`
+  const authorMatch = rawTitle?.match(/\(@([A-Za-z0-9_.]+)\)/) ?? rawDesc?.match(/- ([A-Za-z0-9_.]+) on /i);
+  const authorName = authorMatch?.[1] ? `@${authorMatch[1]}` : parsed.authorHint;
+  const quoted = rawTitle?.match(/:\s*["“](.+?)["”]\s*$/)?.[1] ?? rawDesc?.match(/:\s*["“](.+?)["”]\s*$/)?.[1];
+  const cleanedTitle = cleanText(
+    quoted ??
+      rawDesc?.replace(/^[\d.,KMB]+\s+likes?,\s+[\d.,KMB]+\s+comments?\s*[-–]\s*[^:]+:\s*/i, '') ??
+      rawTitle?.replace(/\s*[•·|]\s*Instagram\s*$/i, '')
+  );
+  const thumbnailBytes = await downloadThumbnail(og['og:image']);
+  return {
+    parsed,
+    title: cleanedTitle,
+    authorName: cleanText(authorName, 120),
+    remoteThumbnailUrl: null,
+    thumbnailBytes
+  };
+}
+
+async function threadsMetadata(parsed: ParsedSocialLink): Promise<LinkMetadataResult> {
+  const og = await fetchOpenGraph(parsed.cleanUrl);
+  const rawTitle = og['og:title'] ?? null;
+  const rawDesc = og['og:description'] ?? null;
+  const authorMatch = rawTitle?.match(/\(@([A-Za-z0-9_.]+)\)/);
+  const authorName = authorMatch?.[1] ? `@${authorMatch[1]}` : parsed.authorHint;
+  const title = cleanText(
+    rawDesc ?? rawTitle?.replace(/\s*\(@[^)]+\)\s*on Threads\s*$/i, '').replace(/\s*[•·|]\s*Threads\s*$/i, '')
+  );
+  const thumbnailBytes = await downloadThumbnail(og['og:image']);
+  return {
+    parsed,
+    title,
+    authorName: cleanText(authorName, 120),
+    remoteThumbnailUrl: null,
+    thumbnailBytes
+  };
+}
+
+async function xMetadata(parsed: ParsedSocialLink): Promise<LinkMetadataResult> {
+  if (parsed.externalId) {
+    const vx = await fetchJson<VxTwitterResponse>(
+      `https://api.vxtwitter.com/Twitter/status/${parsed.externalId}`
+    );
+    if (vx && (vx.text || vx.user_screen_name || vx.media_extended?.length)) {
+      const thumbUrl = vx.media_extended?.[0]?.thumbnail_url ?? vx.media_extended?.[0]?.url ?? null;
+      const thumbnailBytes = await downloadThumbnail(thumbUrl);
+      const author = vx.user_screen_name
+        ? `@${vx.user_screen_name}`
+        : cleanText(vx.user_name, 120) ?? parsed.authorHint;
+      return {
+        parsed,
+        title: cleanText(vx.text),
+        authorName: author,
+        remoteThumbnailUrl: null,
+        thumbnailBytes
+      };
+    }
+  }
+  const oembed = await fetchJson<OEmbedResponse>(
+    `https://publish.twitter.com/oembed?omit_script=true&url=${encodeURIComponent(parsed.cleanUrl)}`
+  );
+  return {
+    parsed,
+    title: cleanText(oembed?.title),
+    authorName: cleanText(oembed?.author_name, 120) ?? parsed.authorHint,
+    remoteThumbnailUrl: null,
+    thumbnailBytes: null
+  };
+}
+
+async function redditMetadata(parsed: ParsedSocialLink): Promise<LinkMetadataResult> {
+  if (parsed.externalId) {
+    const got = await fetchAllowed(
+      `https://www.reddit.com/by_id/t3_${parsed.externalId}.json?raw_json=1`,
+      { userAgent: 'NhipDailyHub/1.0 (+https://hub.tranngochung.id.vn)', accept: 'application/json' }
+    );
+    if (got?.res?.ok) {
+      const bytes = await readCapped(got.res, MAX_JSON_BYTES, false).catch(() => null);
+      if (bytes) {
+        try {
+          const listing = JSON.parse(new TextDecoder().decode(bytes)) as RedditListingResponse;
+          const post = listing.data?.children?.[0]?.data;
+          if (post?.title) {
+            const previewUrl = post.preview?.images?.[0]?.source?.url;
+            const thumbCandidate =
+              previewUrl ??
+              (post.thumbnail && post.thumbnail.startsWith('http') ? post.thumbnail : null);
+            const thumbnailBytes = await downloadThumbnail(thumbCandidate);
+            return {
+              parsed,
+              title: cleanText(post.title),
+              authorName: cleanText(post.subreddit_name_prefixed ?? parsed.authorHint, 120),
+              remoteThumbnailUrl: null,
+              thumbnailBytes
+            };
+          }
+        } catch {
+          // fallback sang OpenGraph bên dưới
+        }
+      }
+    }
+  }
+  const og = await fetchOpenGraph(parsed.cleanUrl);
+  const thumbnailBytes = await downloadThumbnail(og['og:image']);
+  return {
+    parsed,
+    title: cleanText(og['og:title']?.replace(/\s*:\s*r\/\w+\s*$/i, '')),
+    authorName: parsed.authorHint,
+    remoteThumbnailUrl: null,
+    thumbnailBytes
+  };
+}
+
+async function pinterestMetadata(parsed: ParsedSocialLink): Promise<LinkMetadataResult> {
+  const og = await fetchOpenGraph(parsed.cleanUrl);
+  const rawTitle = og['og:title']?.replace(/\s*[|–-]\s*Pinterest\s*$/i, '') ?? null;
+  const title = cleanText(rawTitle && !/^pinterest$/i.test(rawTitle) ? rawTitle : og['og:description']);
+  const thumbnailBytes = await downloadThumbnail(og['og:image']);
+  return {
+    parsed,
+    title,
+    authorName: parsed.authorHint,
+    remoteThumbnailUrl: null,
+    thumbnailBytes
+  };
+}
+
 export async function fetchLinkMetadata(input: ParsedSocialLink): Promise<LinkMetadataResult> {
   const parsed = await resolveShortLink(input);
   try {
     if (parsed.platform === 'youtube') return await youtubeMetadata(parsed);
     if (parsed.platform === 'tiktok') return await tiktokMetadata(parsed);
     if (parsed.platform === 'facebook') return await facebookMetadata(parsed);
+    if (parsed.platform === 'instagram') return await instagramMetadata(parsed);
+    if (parsed.platform === 'threads') return await threadsMetadata(parsed);
+    if (parsed.platform === 'x') return await xMetadata(parsed);
+    if (parsed.platform === 'reddit') return await redditMetadata(parsed);
+    if (parsed.platform === 'pinterest') return await pinterestMetadata(parsed);
   } catch {
     // Nền tảng lỗi hoặc đổi định dạng: vẫn lưu link với tên tạm
   }

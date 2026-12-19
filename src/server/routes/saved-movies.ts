@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import * as v from 'valibot';
 import type { Env } from '../env';
-import type { HubDatabase } from '../db/sqlite-adapter';
 import {
   buildMovieCanonicalKey,
   normalizeMovieNetwork
@@ -82,7 +81,8 @@ function mapMovieRow(row: SavedMovieRow): SavedMovie {
   };
 }
 
-async function purgeOldSoftDeletedMovies(db: HubDatabase): Promise<void> {
+async function purgeOldSoftDeletedMovies(env: Env): Promise<void> {
+  const db = env.DB;
   const cutoff = new Date(Date.now() - SOFT_DELETE_RETENTION_DAYS * 86_400_000).toISOString();
   const expired = await db
     .prepare(`SELECT id, poster_file_id, poster_url FROM saved_movies WHERE deleted_at IS NOT NULL AND deleted_at < ?`)
@@ -92,7 +92,7 @@ async function purgeOldSoftDeletedMovies(db: HubDatabase): Promise<void> {
   if (expired.results.length === 0) return;
   for (const row of expired.results) {
     if (row.poster_file_id) {
-      await db.prepare(`DELETE FROM local_media_blobs WHERE file_id = ?`).bind(row.poster_file_id).run();
+      await deleteStoredMedia(env, row.poster_file_id, row.poster_url ?? undefined).catch(() => undefined);
     }
   }
   await db
@@ -102,7 +102,7 @@ async function purgeOldSoftDeletedMovies(db: HubDatabase): Promise<void> {
 }
 
 savedMovieRoutes.get('/movies', async (c) => {
-  await purgeOldSoftDeletedMovies(c.env.DB);
+  await purgeOldSoftDeletedMovies(c.env);
   const rows = await c.env.DB.prepare(
     `SELECT * FROM saved_movies WHERE deleted_at IS NULL ORDER BY is_favorite DESC, created_at DESC`
   ).all<SavedMovieRow>();
@@ -238,18 +238,44 @@ savedMovieRoutes.patch('/movies/:id', async (c) => {
   const nextYear = p.year !== undefined ? p.year : existing.year;
   const nextKind = p.kind ?? existing.kind;
   const nextRegion = p.region ?? existing.region;
-  const nextNetwork = p.network !== undefined ? p.network : existing.network;
+  const rawNetwork = p.network !== undefined ? p.network : existing.network;
+  const nextNetwork = normalizeMovieNetwork(rawNetwork, nextKind);
   const nextStatus = p.watchStatus ?? existing.watch_status;
   const nextFav = p.isFavorite !== undefined ? (p.isFavorite ? 1 : 0) : existing.is_favorite;
   const nextNote = p.note !== undefined ? p.note : existing.note;
 
+  // Cập nhật lại canonical_key khi phim thêm thủ công đổi tên hoặc năm phát hành (tránh lệch chống trùng)
+  let nextCanonicalKey = existing.canonical_key;
+  if (
+    existing.external_source === 'manual' &&
+    (nextTitle !== existing.title || nextYear !== existing.year)
+  ) {
+    const candidateKey = buildMovieCanonicalKey({
+      externalSource: 'manual',
+      externalId: null,
+      title: nextTitle,
+      year: nextYear
+    });
+    if (candidateKey !== existing.canonical_key) {
+      const collision = await c.env.DB.prepare(
+        `SELECT id FROM saved_movies WHERE canonical_key = ? AND id != ?`
+      )
+        .bind(candidateKey, id)
+        .first<{ id: string }>();
+      if (!collision) {
+        nextCanonicalKey = candidateKey;
+      }
+    }
+  }
+
   await c.env.DB.prepare(
     `UPDATE saved_movies
-     SET title = ?, original_title = ?, year = ?, kind = ?, region = ?, network = ?,
+     SET canonical_key = ?, title = ?, original_title = ?, year = ?, kind = ?, region = ?, network = ?,
          watch_status = ?, is_favorite = ?, note = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
+      nextCanonicalKey,
       nextTitle,
       nextOrig,
       nextYear,

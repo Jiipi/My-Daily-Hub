@@ -1,115 +1,103 @@
+import { useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
-import {
-  dayStatus,
-  formatVnShortDate,
-  getRoadmapStartVn,
-  phaseOfWeek,
-  planWeeksCount,
-  startOffsetOf,
-  weekDays,
-  type TrackerState
-} from '../../../shared/roadmap/logic';
 import { addDaysVn } from '../../../shared/date-vn';
+import { dayOfWeekVn, formatVnShortDate } from '../../../shared/roadmap/logic';
 import type { Habit, HabitLog } from '../../../shared/types';
 
 interface ActivityChart13WeeksProps {
-  trackerState: TrackerState;
   habits: Habit[];
   habitLogs: HabitLog[];
-  selectedWeek: number;
   todayVn: string;
-  onSelectWeek: (week: number) => void;
+  weekStartsOn: 0 | 1;
 }
 
-interface WeekPoint {
-  week: number;
+interface HabitWeekPoint {
+  index: number;
+  label: string;
   startVn: string;
   endVn: string;
-  planCounted: number;
-  planFull: number;
-  planTotal: number;
   habitChecks: number;
   habitTarget: number;
-  combinedRatio: number;
-  isFuture: boolean;
+  ratio: number;
   isCurrent: boolean;
 }
 
+function getWeekStartVn(anchorDateVn: string, weekStartsOn: 0 | 1): string {
+  const dow = dayOfWeekVn(anchorDateVn);
+  const diff = weekStartsOn === 1 ? (dow === 0 ? -6 : 1 - dow) : -dow;
+  return addDaysVn(anchorDateVn, diff);
+}
+
 export function ActivityChart13Weeks({
-  trackerState,
   habits,
   habitLogs,
-  selectedWeek,
   todayVn,
-  onSelectWeek
+  weekStartsOn
 }: ActivityChart13WeeksProps) {
-  const activeHabitIds = new Set(habits.map((h) => h.id));
-  const totalHabitTarget = habits.reduce((sum, h) => sum + h.targetPerWeek, 0);
+  const TOTAL_WEEKS = 13;
+  const [selectedIdx, setSelectedIdx] = useState<number>(TOTAL_WEEKS - 1);
 
-  const checksByDate = new Map<string, number>();
-  for (const log of habitLogs) {
-    if (log.value > 0 && activeHabitIds.has(log.habitId)) {
-      checksByDate.set(log.dateVn, (checksByDate.get(log.dateVn) ?? 0) + 1);
+  const totalHabitTarget = useMemo(
+    () => habits.reduce((sum, h) => sum + h.targetPerWeek, 0),
+    [habits]
+  );
+
+  const weeks = useMemo<HabitWeekPoint[]>(() => {
+    const dailyTargetMap = new Map<string, number>();
+    for (const h of habits) {
+      dailyTargetMap.set(h.id, Math.max(1, h.dailyTarget ?? 1));
     }
-  }
 
-  const roadmapStartVn = getRoadmapStartVn(trackerState);
-  const roadmapOffset = startOffsetOf(roadmapStartVn);
-  const totalWeeks = planWeeksCount(roadmapStartVn);
+    const checksByDate = new Map<string, number>();
+    for (const log of habitLogs) {
+      const needed = dailyTargetMap.get(log.habitId);
+      if (needed === undefined) continue;
+      if (log.value >= needed) {
+        checksByDate.set(log.dateVn, (checksByDate.get(log.dateVn) ?? 0) + 1);
+      }
+    }
 
-  const weeks: WeekPoint[] = Array.from({ length: totalWeeks }, (_, idx) => {
-    const w = idx + 1;
-    const ks = weekDays(w, roadmapStartVn);
-    const fullWeekMonToSun = Array.from({ length: 7 }, (_, i) =>
-      addDaysVn(roadmapStartVn, (w - 1) * 7 + i - roadmapOffset)
-    );
+    const currentWeekStart = getWeekStartVn(todayVn, weekStartsOn);
+    return Array.from({ length: TOTAL_WEEKS }, (_, idx) => {
+      const offsetWeeks = idx - (TOTAL_WEEKS - 1);
+      const startVn = addDaysVn(currentWeekStart, offsetWeeks * 7);
+      const endVn = addDaysVn(startVn, 6);
+      let habitChecks = 0;
+      for (let d = 0; d < 7; d++) {
+        habitChecks += checksByDate.get(addDaysVn(startVn, d)) ?? 0;
+      }
+      const ratio = totalHabitTarget > 0 ? Math.min(1, habitChecks / totalHabitTarget) : 0;
+      return {
+        index: idx,
+        label: `T${idx + 1}`,
+        startVn,
+        endVn,
+        habitChecks,
+        habitTarget: totalHabitTarget,
+        ratio,
+        isCurrent: idx === TOTAL_WEEKS - 1
+      };
+    });
+  }, [habits, habitLogs, todayVn, weekStartsOn, totalHabitTarget]);
 
-    const planCounted = ks.filter((k) => dayStatus(trackerState, k) !== 'none').length;
-    const planFull = ks.filter((k) => dayStatus(trackerState, k) === 'full').length;
-    const planTotal = ks.length;
+  const activePoint = weeks[selectedIdx] ?? weeks[weeks.length - 1];
+  const activePct =
+    activePoint && activePoint.habitTarget > 0
+      ? Math.min(100, Math.round((activePoint.habitChecks / activePoint.habitTarget) * 100))
+      : 0;
 
-    const habitChecks = fullWeekMonToSun.reduce(
-      (sum, d) => sum + (checksByDate.get(d) ?? 0),
-      0
-    );
-
-    const planRatio = planTotal > 0 ? planCounted / planTotal : 0;
-    const habitRatio = totalHabitTarget > 0 ? Math.min(1, habitChecks / totalHabitTarget) : 0;
-    const combinedRatio =
-      totalHabitTarget > 0 ? planRatio * 0.65 + habitRatio * 0.35 : planRatio;
-
-    const startVn = ks[0] ?? fullWeekMonToSun[0];
-    const endVn = ks[ks.length - 1] ?? fullWeekMonToSun[6];
-
-    return {
-      week: w,
-      startVn,
-      endVn,
-      planCounted,
-      planFull,
-      planTotal,
-      habitChecks,
-      habitTarget: totalHabitTarget,
-      combinedRatio,
-      isFuture: startVn > todayVn,
-      isCurrent: ks.includes(todayVn)
-    };
-  });
-
-  const activePoint = weeks[selectedWeek - 1] ?? weeks[0];
-
-  const chartHeight = 128;
-  const topPad = 18;
-  const colWidth = 50;
+  const chartHeight = 112;
+  const topPad = 14;
+  const colWidth = 48;
   const barWidth = 22;
 
   return (
     <Card className="min-w-0">
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <CardTitle>
-          <h2 id="chart-13w-heading" className="font-display text-xl font-semibold text-ink">
-            Biểu đồ {totalWeeks} tuần
+          <h2 id="chart-13w-heading" className="font-display text-base font-normal text-ink">
+            Nhịp duy trì 13 tuần gần nhất
           </h2>
         </CardTitle>
 
@@ -120,18 +108,8 @@ export function ActivityChart13Weeks({
               style={{ backgroundColor: 'var(--accent)' }}
               aria-hidden="true"
             />
-            <span>Hoàn thành</span>
+            <span>Đạt mục tiêu</span>
           </span>
-          {totalHabitTarget > 0 && (
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className="size-2.5 rounded-full"
-                style={{ backgroundColor: 'var(--ev-sage-fg)' }}
-                aria-hidden="true"
-              />
-              <span>Thói quen cá nhân</span>
-            </span>
-          )}
           <span className="inline-flex items-center gap-1.5">
             <span
               className="size-2.5 rounded-xs"
@@ -143,162 +121,144 @@ export function ActivityChart13Weeks({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/70 px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-ink">
-            <span className="font-semibold">
-              Tuần {activePoint.week}
-              {activePoint.isCurrent ? ' (tuần này)' : ''}
-            </span>
-            <span className="text-ink-muted font-mono tabular-nums">
-              {formatVnShortDate(activePoint.startVn)}–{formatVnShortDate(activePoint.endVn)}
-            </span>
-            <span className="text-ink-muted">· {phaseOfWeek(activePoint.week)}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-ink-secondary">
-            <span>
-              Lộ trình:{' '}
-              <strong className="text-ink">
-                {activePoint.planCounted}/{activePoint.planTotal}
-              </strong>{' '}
-              ngày
-              {activePoint.planFull > 0 ? ` (${activePoint.planFull} đủ)` : ''}
-            </span>
-            {totalHabitTarget > 0 && (
+      <CardContent className="space-y-3.5">
+        {activePoint && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/70 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-ink">
+              <span className="font-semibold">
+                {activePoint.isCurrent ? 'Tuần này' : `Tuần ${formatVnShortDate(activePoint.startVn)}`}
+              </span>
+              <span className="text-ink-muted font-mono tabular-nums">
+                {formatVnShortDate(activePoint.startVn)}–{formatVnShortDate(activePoint.endVn)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-ink-secondary">
               <span>
-                Thói quen:{' '}
+                Hoàn thành:{' '}
                 <strong className="text-ink">
                   {activePoint.habitChecks}/{activePoint.habitTarget}
-                </strong>
+                </strong>{' '}
+                lượt ({activePct}%)
               </span>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="w-full min-w-0 overflow-x-auto pb-1">
-          <div style={{ minWidth: `${totalWeeks * 36}px` }} className="sm:!min-w-0">
+          <div className="min-w-[420px] sm:min-w-0">
             <svg
-              viewBox={`0 0 ${totalWeeks * colWidth} ${topPad + chartHeight + 18}`}
+              viewBox={`0 0 ${TOTAL_WEEKS * colWidth} ${topPad + chartHeight + 16}`}
               className="w-full h-auto block"
               role="img"
-              aria-label={`Biểu đồ hoạt động ${totalWeeks} tuần. Đang chọn tuần ${activePoint.week}: ${activePoint.planCounted} trên ${activePoint.planTotal} ngày lộ trình${totalHabitTarget > 0 ? ` và ${activePoint.habitChecks} lượt thói quen cá nhân` : ''}.`}
+              aria-label={`Biểu đồ duy trì thói quen 13 tuần. Đang xem tuần ${formatVnShortDate(activePoint.startVn)} đến ${formatVnShortDate(activePoint.endVn)}: ${activePoint.habitChecks} trên ${activePoint.habitTarget} lượt.`}
             >
-            <line
-              x1={8}
-              x2={totalWeeks * colWidth - 8}
-              y1={topPad}
-              y2={topPad}
-              stroke="var(--border)"
-              strokeDasharray="3 3"
-              strokeWidth={1}
-            />
-            <line
-              x1={8}
-              x2={totalWeeks * colWidth - 8}
-              y1={topPad + chartHeight / 2}
-              y2={topPad + chartHeight / 2}
-              stroke="var(--border)"
-              strokeDasharray="3 3"
-              strokeWidth={1}
-            />
-            <line
-              x1={8}
-              x2={totalWeeks * colWidth - 8}
-              y1={topPad + chartHeight}
-              y2={topPad + chartHeight}
-              stroke="var(--border-strong)"
-              strokeWidth={1}
-            />
+              <line
+                x1={8}
+                x2={TOTAL_WEEKS * colWidth - 8}
+                y1={topPad}
+                y2={topPad}
+                stroke="var(--border)"
+                strokeDasharray="3 3"
+                strokeWidth={1}
+              />
+              <line
+                x1={8}
+                x2={TOTAL_WEEKS * colWidth - 8}
+                y1={topPad + chartHeight / 2}
+                y2={topPad + chartHeight / 2}
+                stroke="var(--border)"
+                strokeDasharray="3 3"
+                strokeWidth={1}
+              />
+              <line
+                x1={8}
+                x2={TOTAL_WEEKS * colWidth - 8}
+                y1={topPad + chartHeight}
+                y2={topPad + chartHeight}
+                stroke="var(--border-strong)"
+                strokeWidth={1}
+              />
 
-            {weeks.map((pt, idx) => {
-              const xCenter = idx * colWidth + colWidth / 2;
-              const barX = xCenter - barWidth / 2;
-              const fillH = Math.max(
-                pt.combinedRatio > 0 ? 6 : 0,
-                Math.round(pt.combinedRatio * chartHeight)
-              );
-              const fillY = topPad + chartHeight - fillH;
-              const isSelected = pt.week === selectedWeek;
+              {weeks.map((pt, idx) => {
+                const xCenter = idx * colWidth + colWidth / 2;
+                const barX = xCenter - barWidth / 2;
+                const fillH = Math.max(
+                  pt.ratio > 0 ? 6 : 0,
+                  Math.round(pt.ratio * chartHeight)
+                );
+                const fillY = topPad + chartHeight - fillH;
+                const isSelected = pt.index === selectedIdx;
 
-              return (
-                <g key={pt.week} onClick={() => onSelectWeek(pt.week)} className="cursor-pointer">
-                  <title>
-                    {`Tuần ${pt.week} (${formatVnShortDate(pt.startVn)}–${formatVnShortDate(pt.endVn)}): ${pt.planCounted}/${pt.planTotal} ngày lộ trình${totalHabitTarget > 0 ? `, ${pt.habitChecks}/${pt.habitTarget} lượt thói quen` : ''}`}
-                  </title>
+                return (
+                  <g key={pt.startVn} onClick={() => setSelectedIdx(pt.index)} className="cursor-pointer">
+                    <title>
+                      {`${formatVnShortDate(pt.startVn)}–${formatVnShortDate(pt.endVn)}: ${pt.habitChecks}/${pt.habitTarget} lượt`}
+                    </title>
 
-                  {isSelected && (
-                    <rect
-                      x={barX - 5}
-                      y={topPad - 6}
-                      width={barWidth + 10}
-                      height={chartHeight + 12}
-                      rx={8}
-                      fill="var(--accent-soft)"
-                      opacity={0.75}
-                    />
-                  )}
+                    {isSelected && (
+                      <rect
+                        x={barX - 5}
+                        y={topPad - 6}
+                        width={barWidth + 10}
+                        height={chartHeight + 12}
+                        rx={8}
+                        fill="var(--accent-soft)"
+                        opacity={0.75}
+                      />
+                    )}
 
-                  <rect
-                    x={barX}
-                    y={topPad}
-                    width={barWidth}
-                    height={chartHeight}
-                    rx={6}
-                    fill="var(--surface-3)"
-                    opacity={pt.isFuture ? 0.55 : 0.9}
-                  />
-
-                  {fillH > 0 && (
                     <rect
                       x={barX}
-                      y={fillY}
+                      y={topPad}
                       width={barWidth}
-                      height={fillH}
+                      height={chartHeight}
                       rx={6}
-                      fill="var(--accent)"
-                      opacity={isSelected ? 1 : pt.isFuture ? 0.45 : 0.82}
+                      fill="var(--surface-3)"
+                      opacity={0.9}
                     />
-                  )}
 
-                  {pt.habitChecks > 0 && (
-                    <circle
-                      cx={xCenter}
-                      cy={Math.max(8, fillY - 8)}
-                      r={4}
-                      fill="var(--ev-sage-fg)"
-                    />
-                  )}
+                    {fillH > 0 && (
+                      <rect
+                        x={barX}
+                        y={fillY}
+                        width={barWidth}
+                        height={fillH}
+                        rx={6}
+                        fill={pt.ratio >= 1 ? 'var(--status-success)' : 'var(--accent)'}
+                        opacity={isSelected ? 1 : 0.82}
+                      />
+                    )}
 
-                  {pt.isCurrent && (
-                    <circle
-                      cx={xCenter}
-                      cy={topPad + chartHeight + 10}
-                      r={3}
-                      fill="var(--accent)"
-                    />
-                  )}
-                </g>
-              );
-            })}
-          </svg>
+                    {pt.isCurrent && (
+                      <circle
+                        cx={xCenter}
+                        cy={topPad + chartHeight + 9}
+                        r={3}
+                        fill="var(--accent)"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
 
             <div
               role="group"
-              aria-label={`Chọn tuần trên biểu đồ ${totalWeeks} tuần`}
-              style={{ gridTemplateColumns: `repeat(${totalWeeks}, minmax(0, 1fr))` }}
+              aria-label="Chọn tuần trên biểu đồ 13 tuần"
+              style={{ gridTemplateColumns: `repeat(${TOTAL_WEEKS}, minmax(0, 1fr))` }}
               className="grid gap-1 mt-1"
             >
               {weeks.map((pt) => {
-                const isSelected = pt.week === selectedWeek;
+                const isSelected = pt.index === selectedIdx;
                 return (
                   <button
-                    key={pt.week}
+                    key={pt.startVn}
                     type="button"
-                    onClick={() => onSelectWeek(pt.week)}
+                    onClick={() => setSelectedIdx(pt.index)}
                     aria-pressed={isSelected}
-                    aria-label={`Chọn tuần ${pt.week}: ${pt.planCounted} trên ${pt.planTotal} ngày`}
+                    aria-label={`Tuần ${formatVnShortDate(pt.startVn)}: ${pt.habitChecks} trên ${pt.habitTarget} lượt`}
                     className={cn(
-                      'flex items-center justify-center rounded-md px-0 py-1.5 min-w-8 sm:min-w-0 font-mono text-[11px] tabular-nums transition-colors duration-120 cursor-pointer min-h-11 sm:min-h-8',
+                      'flex items-center justify-center rounded-md px-0 py-1 font-mono text-xs tabular-nums transition-colors duration-120 cursor-pointer min-h-9 sm:min-h-7',
                       isSelected
                         ? 'bg-accent text-accent-fg font-semibold'
                         : pt.isCurrent
@@ -306,7 +266,7 @@ export function ActivityChart13Weeks({
                           : 'text-ink-muted hover:bg-surface-2 hover:text-ink'
                     )}
                   >
-                    {pt.week}
+                    {pt.startVn.slice(8, 10)}/{pt.startVn.slice(5, 7)}
                   </button>
                 );
               })}

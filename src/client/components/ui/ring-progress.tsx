@@ -65,7 +65,7 @@ export function RingProgress({
         />
       </svg>
       {label !== undefined && (
-        <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] font-semibold tabular-nums text-ink">
+        <span className="absolute inset-0 flex items-center justify-center font-mono text-xs font-semibold tabular-nums text-ink">
           {label}
         </span>
       )}

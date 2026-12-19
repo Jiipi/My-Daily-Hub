@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
 import { StatTile } from '@/components/ui/stat-tile';
 import { ErrorState } from '@/components/ui/state-blocks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -70,6 +71,7 @@ export function ContentPage() {
   useEffect(() => {
     const p = rawTab as ContentTab | null;
     const analyzeUrl = searchParams.get('analyzeUrl')?.trim();
+    const sourceText = searchParams.get('sourceText')?.trim();
     if (p && VALID_CONTENT_TABS.includes(p)) {
       setActiveTab(p);
     } else if (location.hash === '#retro') {
@@ -82,7 +84,14 @@ export function ContentPage() {
     if (analyzeUrl) {
       setAnalyzeUrlPrefill(analyzeUrl);
     }
-  }, [rawTab, location.hash, searchParams]);
+    if (sourceText) {
+      setBridgeInput(sourceText);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('sourceText');
+      setSearchParams(nextParams, { replace: true });
+      window.setTimeout(() => bridgeInputRef.current?.focus(), 80);
+    }
+  }, [rawTab, location.hash, searchParams, setSearchParams]);
 
   const changeTab = (next: ContentTab) => {
     setActiveTab(next);
@@ -161,43 +170,67 @@ export function ContentPage() {
     [ideas]
   );
 
+  useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      handleContextualCta();
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
+    return () => window.removeEventListener('nhip:mobile-fab', onMobileFab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
   const isRefreshing = isFetching || retroQuery.isFetching;
 
   return (
-    <div className="space-y-6">
-      {/* Hero Bento Header */}
-      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-            Nội dung
-          </h1>
-          <p className="text-sm text-ink-secondary">
-            Biến ghi chú &amp; tín hiệu YouTube thành dàn ý video và đo kết quả 48 giờ.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Làm mới dữ liệu Nội dung"
-            title="Làm mới dữ liệu"
-            onClick={handleRefreshAll}
-            className="min-h-10 min-w-10 sm:min-h-9 sm:min-w-9 shrink-0 bg-surface"
-          >
-            <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            onClick={handleContextualCta}
-            className="min-h-10 sm:min-h-9"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>{CONTEXTUAL_CTA_LABEL[activeTab]}</span>
-          </Button>
-        </div>
-      </section>
+    <Tabs
+      value={activeTab}
+      onValueChange={(v) => changeTab(v as ContentTab)}
+      className="space-y-4"
+    >
+      <PageHeader
+        title="Nội dung"
+        description="Biến ghi chú & tín hiệu YouTube thành dàn ý video và đo kết quả 48 giờ."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Làm mới dữ liệu Nội dung"
+              title="Làm mới dữ liệu"
+              onClick={handleRefreshAll}
+            >
+              <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} aria-hidden="true" />
+            </Button>
+            <Button type="button" size="sm" onClick={handleContextualCta}>
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{CONTEXTUAL_CTA_LABEL[activeTab]}</span>
+            </Button>
+          </div>
+        }
+      >
+        <TabsList className="w-full sm:w-fit grid grid-cols-3 sm:inline-flex">
+          <TabsTrigger value="ideas" className="gap-1.5 text-xs">
+            <Lightbulb className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Dàn ý</span>
+            <span className="font-mono text-xs tabular-nums text-ink-muted shrink-0">
+              ({ideas.length})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="youtube" className="gap-1.5 text-xs">
+            <Video className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">YouTube</span>
+            <span className="font-mono text-xs tabular-nums text-ink-muted shrink-0">
+              ({signals.length})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="retro" className="gap-1.5 text-xs">
+            <BarChart3 className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">48h &amp; Trends</span>
+          </TabsTrigger>
+        </TabsList>
+      </PageHeader>
 
       {/* 3 Clickable KPI StatTiles */}
       <section
@@ -253,41 +286,7 @@ export function ContentPage() {
           onRetry={() => void refetch()}
         />
       ) : (
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => changeTab(v as ContentTab)}
-          className="space-y-5"
-        >
-          <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto grid grid-cols-3 w-full sm:w-fit gap-1 p-1 bg-surface-2">
-            <TabsTrigger
-              value="ideas"
-              className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
-            >
-              <Lightbulb className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">Dàn ý</span>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
-                ({ideas.length})
-              </span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="youtube"
-              className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
-            >
-              <Video className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">YouTube</span>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted shrink-0">
-                ({signals.length})
-              </span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="retro"
-              className="min-w-0 h-auto min-h-10 sm:min-h-9 px-2 sm:px-3.5 py-1.5 text-xs sm:text-sm gap-1 sm:gap-1.5"
-            >
-              <BarChart3 className="hidden sm:inline-block size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">48h &amp; Trends</span>
-            </TabsTrigger>
-          </TabsList>
-
+        <>
           <TabsContent value="ideas" className="mt-0">
             <ContentBridgeSection
               ideas={ideas}
@@ -327,8 +326,8 @@ export function ContentPage() {
               onGoToIdeas={() => changeTab('ideas')}
             />
           </TabsContent>
-        </Tabs>
+        </>
       )}
-    </div>
+    </Tabs>
   );
 }

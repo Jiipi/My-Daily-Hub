@@ -44,6 +44,7 @@ export interface EventDialogDraft {
   title: string;
   notes: string;
   dateVn: string;
+  endDateVn?: string;
   startTime: string;
   endTime: string;
   allDay: boolean;
@@ -63,12 +64,15 @@ interface EventDialogProps {
 }
 
 export function calendarItemToDraft(item: UnifiedCalendarItem): EventDialogDraft {
+  const startDate = item.masterStartDateVn ?? item.startAt.slice(0, 10);
+  const rawEndDate = item.endAt.slice(0, 10);
   return {
     id: item.masterEventId ?? item.id,
     occurrenceDateVn: item.isRecurring ? item.occurrenceDateVn : undefined,
     title: item.title,
     notes: item.notes ?? '',
-    dateVn: item.masterStartDateVn ?? item.startAt.slice(0, 10),
+    dateVn: startDate,
+    endDateVn: item.allDay && rawEndDate >= startDate ? rawEndDate : startDate,
     startTime: item.startAt.slice(11, 16) || '09:00',
     endTime: item.endAt.slice(11, 16) || '10:00',
     allDay: item.allDay,
@@ -128,6 +132,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [dateVn, setDateVn] = useState('');
+  const [allDayEndDateVn, setAllDayEndDateVn] = useState('');
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
   const [allDay, setAllDay] = useState(false);
@@ -146,6 +151,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     setTitle(draft.title);
     setNotes(draft.notes);
     setDateVn(draft.dateVn);
+    setAllDayEndDateVn(draft.endDateVn && draft.endDateVn >= draft.dateVn ? draft.endDateVn : draft.dateVn);
     setStartTime(draft.startTime);
     setEndTime(draft.endTime);
     setAllDay(draft.allDay);
@@ -215,13 +221,17 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
     if (!title.trim() || !isValidDate || isZeroDuration || missingRepeatDays || invalidUntil) return;
 
     const endDateVn = crossesMidnight ? addDaysVn(dateVn, 1) : dateVn;
+    const effectiveAllDayEnd =
+      allDayEndDateVn && /^\d{4}-\d{2}-\d{2}$/.test(allDayEndDateVn) && allDayEndDateVn >= dateVn
+        ? allDayEndDateVn
+        : dateVn;
     const activeRepeatDays = repeatWeekly ? normalizeRecurrenceDays(recurrenceDays) : null;
     const autoStyle = !manualStyleTouched ? inferEventDefaultsFromTitle(title) : null;
     const payload = {
       title: title.trim(),
       notes: notes.trim(),
       startAt: allDay ? `${dateVn}T00:00` : `${dateVn}T${startTime}`,
-      endAt: allDay ? `${dateVn}T23:59` : `${endDateVn}T${endTime}`,
+      endAt: allDay ? `${effectiveAllDayEnd}T23:59` : `${endDateVn}T${endTime}`,
       allDay,
       color: autoStyle ? autoStyle.color : color,
       category: autoStyle ? autoStyle.category : category,
@@ -293,12 +303,18 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
 
           <div className="grid grid-cols-2 gap-3 items-end">
             <div className="space-y-1.5">
-              <Label htmlFor="ev-dlg-date">{repeatWeekly ? 'Bắt đầu từ ngày' : 'Ngày'}</Label>
+              <Label htmlFor="ev-dlg-date">{repeatWeekly ? 'Bắt đầu từ ngày' : allDay ? 'Từ ngày' : 'Ngày'}</Label>
               <Input
                 id="ev-dlg-date"
                 type="date"
                 value={dateVn}
-                onChange={(e) => setDateVn(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDateVn(next);
+                  if (allDayEndDateVn && next && allDayEndDateVn < next) {
+                    setAllDayEndDateVn(next);
+                  }
+                }}
                 className="font-mono"
               />
             </div>
@@ -307,6 +323,20 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
               <Switch checked={allDay} onCheckedChange={(v) => setAllDay(Boolean(v))} />
             </label>
           </div>
+
+          {allDay && !repeatWeekly && (
+            <div className="space-y-1.5">
+              <Label htmlFor="ev-dlg-allday-end">Đến hết ngày (nhiều ngày)</Label>
+              <Input
+                id="ev-dlg-allday-end"
+                type="date"
+                min={isValidDate ? dateVn : undefined}
+                value={allDayEndDateVn || dateVn}
+                onChange={(e) => setAllDayEndDateVn(e.target.value)}
+                className="font-mono"
+              />
+            </div>
+          )}
 
           {!allDay && (
             <div className="space-y-1.5">
@@ -335,7 +365,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5" role="group" aria-label="Chọn nhanh thời lượng">
-                <span className="text-[11px] text-ink-muted mr-0.5">Thời lượng:</span>
+                <span className="text-xs text-ink-muted mr-0.5">Thời lượng:</span>
                 {QUICK_DURATIONS_MIN.map((d) => {
                   const active = currentDurationMin === d.mins;
                   return (
@@ -345,7 +375,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                       aria-pressed={active}
                       onClick={() => applyQuickDuration(d.mins)}
                       className={cn(
-                        'min-h-7 px-2 rounded-md border text-[11px] font-mono font-medium cursor-pointer transition-colors',
+                        'min-h-7 px-2 rounded-md border text-xs font-mono font-medium cursor-pointer transition-colors',
                         active
                           ? 'border-accent bg-accent-soft text-accent-soft-fg'
                           : 'border-border bg-surface text-ink-secondary hover:text-ink'
@@ -416,7 +446,7 @@ export function EventDialog({ open, onOpenChange, draft }: EventDialogProps) {
                     Chọn ít nhất 1 thứ trong tuần để lặp lại.
                   </p>
                 ) : (
-                  <p className="text-[11px] text-ink-secondary">
+                  <p className="text-xs text-ink-secondary">
                     {formatRecurrenceSummary(recurrenceDays, recurrenceUntil || null)}
                   </p>
                 )}

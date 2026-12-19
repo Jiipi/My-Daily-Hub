@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -24,6 +24,7 @@ import { getCmdShortcutLabel } from '@/lib/platform';
 import {
   ACCENT_PRESETS,
   type AccentKey,
+  type DensityMode,
   type ReducedMotionPref,
   type ThemeMode,
   useTheme
@@ -60,6 +61,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/state-blocks';
@@ -130,9 +132,21 @@ function downloadJsonBlob(obj: unknown, filename: string) {
 
 export function SettingsPage() {
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { theme, resolvedTheme, setTheme, accent, setAccent, reducedMotion, setReducedMotion } =
-    useTheme();
+  const {
+    theme,
+    resolvedTheme,
+    setTheme,
+    accent,
+    setAccent,
+    customAccentHex,
+    setCustomAccentHex,
+    density,
+    setDensity,
+    reducedMotion,
+    setReducedMotion
+  } = useTheme();
   const { preferences } = usePreferences();
   const updatePrefs = useUpdatePreferences();
   const uploadWallpaper = useUploadWallpaper();
@@ -200,11 +214,30 @@ export function SettingsPage() {
 
   const todayVn = useTodayVn();
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
-    location.hash === '#import' || location.hash === '#account' || location.hash === '#security'
-      ? 'data'
-      : 'appearance'
-  );
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    if (
+      location.hash === '#import' ||
+      location.hash === '#account' ||
+      location.hash === '#security'
+    ) {
+      return 'data';
+    }
+    const t = searchParams.get('tab');
+    return t === 'personal' || t === 'data' ? t : 'appearance';
+  });
+
+  const handleTabChange = (next: SettingsTab) => {
+    setActiveTab(next);
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        if (next === 'appearance') p.delete('tab');
+        else p.set('tab', next);
+        return p.toString() === prev.toString() ? prev : p;
+      },
+      { replace: true }
+    );
+  };
 
   useEffect(() => {
     if (
@@ -213,6 +246,10 @@ export function SettingsPage() {
       location.hash === '#security'
     ) {
       setActiveTab('data');
+      const targetId = location.hash.slice(1);
+      window.setTimeout(() => {
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 90);
     }
   }, [location.hash]);
 
@@ -689,6 +726,18 @@ export function SettingsPage() {
     updatePrefs.mutate({ accent: next });
   };
 
+  const handleCustomAccentChange = (hex: string) => {
+    setCustomAccentHex(hex);
+    if (accent !== 'custom') {
+      setAccent('custom');
+    }
+  };
+
+  const handleDensityChange = (next: DensityMode) => {
+    setDensity(next);
+    updatePrefs.mutate({ density: next });
+  };
+
   const handleReducedMotionChange = (next: ReducedMotionPref) => {
     setReducedMotion(next);
     updatePrefs.mutate({ reducedMotion: next });
@@ -713,53 +762,38 @@ export function SettingsPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-            Cài đặt
-          </h1>
-          <p className="text-xs sm:text-sm text-ink-secondary">
-            Tuỳ chỉnh giao diện, lịch trình cá nhân, quy tắc gợi ý và sao lưu dữ liệu.
-          </p>
-        </div>
-      </header>
-
-      <TrackerLoadGuard
-        isError={tracker.isError}
-        error={tracker.error}
-        isFetching={tracker.isFetching}
-        onRetry={() => void tracker.refetch()}
-      />
-
+    <div className="space-y-4">
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setActiveTab(v as SettingsTab)}
-        className="space-y-5"
+        onValueChange={(v) => handleTabChange(v as SettingsTab)}
+        className="space-y-4"
       >
-        <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1 p-1 bg-surface-2">
-          <TabsTrigger
-            value="appearance"
-            className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
-          >
-            Giao diện
-          </TabsTrigger>
-          <TabsTrigger
-            value="personal"
-            className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
-          >
-            Cá nhân &amp; Lịch
-            {(dnaDirty || roadmapDirty) && (
-              <span className="ml-1 size-1.5 rounded-full bg-status-warning inline-block" />
-            )}
-          </TabsTrigger>
-          <TabsTrigger
-            value="data"
-            className="flex-none h-auto min-h-11 sm:min-h-9 px-3 py-1.5 text-xs sm:text-sm"
-          >
-            Tài khoản &amp; Dữ liệu
-          </TabsTrigger>
-        </TabsList>
+        <PageHeader
+          title="Cài đặt"
+          description="Tuỳ chỉnh giao diện, lịch trình cá nhân, quy tắc gợi ý và sao lưu dữ liệu."
+        >
+          <TabsList className="w-full sm:w-fit">
+            <TabsTrigger value="appearance" className="flex-none px-3 text-xs">
+              Giao diện
+            </TabsTrigger>
+            <TabsTrigger value="personal" className="flex-none px-3 text-xs">
+              Cá nhân &amp; Lịch
+              {(dnaDirty || roadmapDirty) && (
+                <span className="ml-1 size-1.5 rounded-full bg-status-warning inline-block" />
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="data" className="flex-none px-3 text-xs">
+              Tài khoản &amp; Dữ liệu
+            </TabsTrigger>
+          </TabsList>
+        </PageHeader>
+
+        <TrackerLoadGuard
+          isError={tracker.isError}
+          error={tracker.error}
+          isFetching={tracker.isFetching}
+          onRetry={() => void tracker.refetch()}
+        />
 
         {/* TAB 1: GIAO DIỆN — Cân bằng 2 cột Desktop (Chủ đề & Ảnh nền + Lịch & Phím tắt) */}
         <TabsContent value="appearance">
@@ -814,10 +848,10 @@ export function SettingsPage() {
                           onClick={() => handleAccentChange(p.key)}
                           aria-pressed={active}
                           className={cn(
-                            'inline-flex items-center gap-2 rounded-md border px-3 min-h-10 sm:min-h-9 text-xs font-medium cursor-pointer transition-colors',
+                            'inline-flex items-center gap-2 rounded-lg border px-3 min-h-10 sm:min-h-9 text-xs font-medium cursor-pointer transition-colors',
                             active
-                              ? 'border-accent bg-accent-soft text-accent-soft-fg'
-                              : 'border-border bg-bg text-ink hover:bg-surface-2'
+                              ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
+                              : 'border-border bg-bg text-ink [@media(hover:hover)]:hover:bg-surface-2'
                           )}
                         >
                           <span
@@ -830,6 +864,63 @@ export function SettingsPage() {
                         </button>
                       );
                     })}
+
+                    <label
+                      className={cn(
+                        'relative inline-flex items-center gap-2 rounded-lg border px-3 min-h-10 sm:min-h-9 text-xs font-medium cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-ring/40',
+                        accent === 'custom'
+                          ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
+                          : 'border-border bg-bg text-ink [@media(hover:hover)]:hover:bg-surface-2'
+                      )}
+                    >
+                      <input
+                        type="color"
+                        aria-label="Chọn màu điểm nhấn tuỳ chỉnh"
+                        value={customAccentHex}
+                        onClick={() => {
+                          if (accent !== 'custom') handleAccentChange('custom');
+                        }}
+                        onChange={(e) => handleCustomAccentChange(e.target.value)}
+                        className="sr-only"
+                      />
+                      <span
+                        className="size-3.5 rounded-full border border-border-strong shrink-0"
+                        style={{ backgroundColor: customAccentHex }}
+                        aria-hidden="true"
+                      />
+                      <span>Tự chọn</span>
+                      <span className="font-mono text-xs uppercase opacity-75">
+                        {customAccentHex}
+                      </span>
+                      {accent === 'custom' && <Check className="size-3.5" aria-hidden="true" />}
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-ink">Mật độ không gian</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        ['comfortable', 'Thoáng (Chuẩn)'],
+                        ['compact', 'Gọn (Nhiều dữ liệu)']
+                      ] as const
+                    ).map(([d, label]) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleDensityChange(d)}
+                        aria-pressed={density === d}
+                        className={cn(
+                          'min-h-10 sm:min-h-9 rounded-lg border text-xs font-medium cursor-pointer transition-colors',
+                          density === d
+                            ? 'border-accent bg-accent-soft text-accent-soft-fg font-semibold'
+                            : 'border-border bg-bg text-ink-secondary [@media(hover:hover)]:hover:bg-surface-2'
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -955,7 +1046,7 @@ export function SettingsPage() {
                                   aria-pressed={active}
                                   onClick={() => handleWallpaperOpacityChange(preset.value, true)}
                                   className={cn(
-                                    'min-h-9 sm:min-h-8 cursor-pointer rounded-md border text-[11px] font-medium transition-colors',
+                                    'min-h-9 sm:min-h-8 cursor-pointer rounded-md border text-xs font-medium transition-colors',
                                     active
                                       ? 'border-accent bg-accent-soft text-accent-soft-fg'
                                       : 'border-border bg-surface text-ink-secondary hover:text-ink'
@@ -1038,12 +1129,29 @@ export function SettingsPage() {
 
                   <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border bg-bg px-3 py-2.5 cursor-pointer">
                     <span className="text-xs font-medium text-ink">
-                      Hiện Khung ngày mẫu trên Hôm nay
+                      Hiện Khung ngày mẫu trên Hôm nay và Lịch
                     </span>
                     <Switch
                       checked={preferences.showTemplateSchedule}
                       onCheckedChange={(v) =>
                         updatePrefs.mutate({ showTemplateSchedule: Boolean(v) })
+                      }
+                    />
+                  </label>
+
+                  <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border bg-bg px-3 py-2.5 cursor-pointer">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-medium text-ink">
+                        Chế độ Lộ trình 90 ngày trên Hôm nay
+                      </span>
+                      <span className="block text-xs text-ink-muted mt-0.5">
+                        Hiện thêm thẻ nhật ký Lộ trình (Grab / Giờ IT / CV / Tiết kiệm) ở cuối trang Hôm nay.
+                      </span>
+                    </div>
+                    <Switch
+                      checked={preferences.roadmapModeEnabled}
+                      onCheckedChange={(v) =>
+                        updatePrefs.mutate({ roadmapModeEnabled: Boolean(v) })
                       }
                     />
                   </label>
@@ -1065,7 +1173,7 @@ export function SettingsPage() {
                         className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 text-xs"
                       >
                         <span className="text-ink-secondary">{sc.desc}</span>
-                        <kbd className="shrink-0 rounded-md border border-border bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+                        <kbd className="shrink-0 rounded-md border border-border bg-surface-2 px-2 py-0.5 font-mono text-xs font-medium text-ink">
                           {sc.keys}
                         </kbd>
                       </li>
@@ -1140,7 +1248,7 @@ export function SettingsPage() {
                       <span>Chu kỳ Lộ trình 90 ngày</span>
                     </CardTitle>
                     {roadmapDirty && (
-                      <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                      <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs">
                         Chưa lưu
                       </Badge>
                     )}
@@ -1160,7 +1268,7 @@ export function SettingsPage() {
                         className="font-mono h-10 sm:h-9 bg-bg"
                       />
                       {isDayKey(roadmapStartDraft) && (
-                        <p className="text-[11px] font-mono tabular-nums text-ink-muted">
+                        <p className="text-xs font-mono tabular-nums text-ink-muted">
                           {formatVnFullDate(roadmapStartDraft)} →{' '}
                           {formatVnFullDate(roadmapEndVn(roadmapStartDraft))} (
                           {planWeeksCount(roadmapStartDraft)} tuần)
@@ -1173,7 +1281,7 @@ export function SettingsPage() {
                         <Label htmlFor="roadmap-backbone" className="text-xs">
                           Mục tiêu chính
                         </Label>
-                        <span className="text-[11px] font-mono tabular-nums text-ink-muted">
+                        <span className="text-xs font-mono tabular-nums text-ink-muted">
                           {backboneDraft.length}/400
                         </span>
                       </div>
@@ -1247,7 +1355,7 @@ export function SettingsPage() {
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <CardTitle className="text-base">Ngữ cảnh cá nhân</CardTitle>
                       {dnaDirty && (
-                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs">
                           Chưa lưu
                         </Badge>
                       )}
@@ -1256,7 +1364,7 @@ export function SettingsPage() {
                   <CardContent>
                     <form onSubmit={handleSaveDna} className="space-y-4">
                       <div className="space-y-2.5">
-                        <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                        <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
                           Thời tiết &amp; Trang phục
                         </p>
                         <div className="rounded-lg border border-border bg-bg p-3 flex flex-wrap items-center justify-between gap-2">
@@ -1264,7 +1372,7 @@ export function SettingsPage() {
                             <p className="text-xs font-medium text-ink">
                               Vị trí thời tiết (Định vị GPS / Chọn khu vực)
                             </p>
-                            <p className="text-[11px] text-ink-muted">
+                            <p className="text-xs text-ink-muted">
                               Dùng đúng toạ độ khu vực bạn chọn để dự báo thời tiết và gợi ý trang
                               phục.
                             </p>
@@ -1386,7 +1494,7 @@ export function SettingsPage() {
                               placeholder="Đen, Trắng, Navy…"
                               className="h-10 sm:h-9 text-xs"
                             />
-                            <p className="text-[11px] text-ink-muted">
+                            <p className="text-xs text-ink-muted">
                               Ngăn cách nhiều màu bằng dấu phẩy (,)
                             </p>
                           </div>
@@ -1401,7 +1509,7 @@ export function SettingsPage() {
                               placeholder="Hồng neon, Da lộn khi mưa…"
                               className="h-10 sm:h-9 text-xs"
                             />
-                            <p className="text-[11px] text-ink-muted">
+                            <p className="text-xs text-ink-muted">
                               Ngăn cách nhiều món bằng dấu phẩy (,)
                             </p>
                           </div>
@@ -1409,7 +1517,7 @@ export function SettingsPage() {
                       </div>
 
                       <div className="space-y-2.5 pt-3 border-t border-border">
-                        <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                        <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
                           Nội dung
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1492,7 +1600,7 @@ export function SettingsPage() {
                       </div>
 
                       <div className="space-y-3 pt-3 border-t border-border">
-                        <p className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                        <p className="text-xs font-mono uppercase tracking-wider text-ink-muted">
                           Tập trung &amp; Ngưỡng Chờ mua (VNĐ)
                         </p>
 
@@ -1502,7 +1610,7 @@ export function SettingsPage() {
                           </span>
                           <div className="grid grid-cols-2 gap-2.5">
                             <div className="space-y-1">
-                              <Label htmlFor="dna-dw-start" className="text-[11px] text-ink-muted">
+                              <Label htmlFor="dna-dw-start" className="text-xs text-ink-muted">
                                 Bắt đầu
                               </Label>
                               <Input
@@ -1525,7 +1633,7 @@ export function SettingsPage() {
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label htmlFor="dna-dw-end" className="text-[11px] text-ink-muted">
+                              <Label htmlFor="dna-dw-end" className="text-xs text-ink-muted">
                                 Kết thúc
                               </Label>
                               <Input
@@ -1548,7 +1656,7 @@ export function SettingsPage() {
                               />
                             </div>
                           </div>
-                          <p className="text-[11px] font-mono text-ink-muted">
+                          <p className="text-xs font-mono text-ink-muted">
                             Hợp lệ trong khung 07:35–12:55 (trước giờ nghỉ trưa)
                           </p>
                         </div>
@@ -1562,7 +1670,7 @@ export function SettingsPage() {
                             ] as const
                           ).map(([field, label]) => (
                             <div key={field} className="space-y-1">
-                              <Label htmlFor={`dna-tier-${field}`} className="text-[11px]">
+                              <Label htmlFor={`dna-tier-${field}`} className="text-xs">
                                 {label}
                               </Label>
                               <Input
@@ -1585,7 +1693,7 @@ export function SettingsPage() {
                                 }
                                 className="h-10 sm:h-9 font-mono text-xs tabular-nums"
                               />
-                              <p className="text-[10px] font-mono tabular-nums text-ink-muted">
+                              <p className="text-xs font-mono tabular-nums text-ink-muted">
                                 {(dnaDraft.boundaries.coolingTiersVnd[field] || 0).toLocaleString(
                                   'vi-VN'
                                 )}
@@ -1800,7 +1908,7 @@ export function SettingsPage() {
                       <div className="min-w-0 space-y-0.5">
                         <span className="block text-xs font-medium text-ink">{label}</span>
                         {!briefingQuery.isLoading && !briefingQuery.isError && !live && (
-                          <p className="text-[11px] text-ink-muted leading-snug">
+                          <p className="text-xs text-ink-muted leading-snug">
                             {fallbackImpact}
                           </p>
                         )}
@@ -1808,10 +1916,10 @@ export function SettingsPage() {
                       <Badge
                         className={
                           briefingQuery.isError
-                            ? 'shrink-0 bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]'
+                            ? 'shrink-0 bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs'
                             : live
-                              ? 'shrink-0 bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]'
-                              : 'shrink-0 bg-surface-2 text-ink-muted border border-border text-[10px]'
+                              ? 'shrink-0 bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs'
+                              : 'shrink-0 bg-surface-2 text-ink-muted border border-border text-xs'
                         }
                       >
                         {briefingQuery.isLoading
@@ -1837,7 +1945,7 @@ export function SettingsPage() {
                 <Wrench className="size-3.5 text-accent" aria-hidden="true" />
                 <span>Công cụ phát triển (DEV)</span>
                 {briefingQuery.data && briefingQuery.data.runtimeMode.weatherOverride !== 'live' && (
-                  <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[10px]">
+                  <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs">
                     Giả lập thời tiết
                   </Badge>
                 )}
@@ -1894,22 +2002,22 @@ export function SettingsPage() {
             <div className="space-y-3 text-sm">
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg border border-border bg-surface-2 p-2.5">
-                  <div className="font-display text-xl font-semibold text-ink tabular-nums">
+                  <div className="font-display text-xl font-normal text-ink tabular-nums">
                     {preview.totalDays}
                   </div>
-                  <div className="text-[11px] text-ink-muted">Ngày nhập</div>
+                  <div className="text-xs text-ink-muted">Ngày nhập</div>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-2 p-2.5">
-                  <div className="font-display text-xl font-semibold text-status-warning-fg tabular-nums">
+                  <div className="font-display text-xl font-normal text-status-warning-fg tabular-nums">
                     {preview.overwriteDays}
                   </div>
-                  <div className="text-[11px] text-ink-muted">Ghi đè</div>
+                  <div className="text-xs text-ink-muted">Ghi đè</div>
                 </div>
                 <div className="rounded-lg border border-border bg-surface-2 p-2.5">
-                  <div className="font-display text-xl font-semibold text-ink tabular-nums">
+                  <div className="font-display text-xl font-normal text-ink tabular-nums">
                     {preview.appCount}
                   </div>
-                  <div className="text-[11px] text-ink-muted">Hồ sơ CV</div>
+                  <div className="text-xs text-ink-muted">Hồ sơ CV</div>
                 </div>
               </div>
               {hasAnySqlData && (

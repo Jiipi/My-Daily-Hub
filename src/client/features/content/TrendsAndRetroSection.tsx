@@ -240,7 +240,7 @@ export function TrendsAndRetroSection({
           <div className="flex items-center gap-2 min-w-0">
             <BarChart3 className="size-4 text-accent shrink-0" aria-hidden="true" />
             <CardTitle>
-              <h2 className="font-display text-xl font-semibold text-ink">Kết quả 48h</h2>
+              <h2 className="font-display text-xl font-normal text-ink">Kết quả 48h</h2>
             </CardTitle>
           </div>
 
@@ -265,7 +265,7 @@ export function TrendsAndRetroSection({
               className="rounded-[var(--radius-lg)] border border-border bg-surface-2/50 p-3.5 space-y-3"
             >
               {linkedIdeaId && (
-                <div className="flex items-center justify-between gap-2 rounded-md border border-accent/25 bg-accent-soft/50 px-2.5 py-1.5 text-[11px] text-accent-soft-fg">
+                <div className="flex items-center justify-between gap-2 rounded-md border border-accent/25 bg-accent-soft/50 px-2.5 py-1.5 text-xs text-accent-soft-fg">
                   <span className="inline-flex items-center gap-1.5 font-medium truncate">
                     <Link2 className="size-3 shrink-0" aria-hidden="true" />
                     Đang gắn với dàn ý đã chọn
@@ -468,18 +468,18 @@ export function TrendsAndRetroSection({
                     >
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="outline" className="text-[10px] uppercase">
+                          <Badge variant="outline" className="text-xs uppercase">
                             {log.platform}
                           </Badge>
                           <span className="text-sm font-semibold text-ink break-words">
                             {log.title}
                           </span>
-                          <span className="text-[11px] font-mono tabular-nums text-ink-muted">
+                          <span className="text-xs font-mono tabular-nums text-ink-muted">
                             · {formatDdMmVn(log.publishedDateVn)}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums">
                           <span
                             className={cn(
                               'inline-flex items-center rounded-[var(--radius-sm)] border px-2 py-0.5 font-semibold',
@@ -549,7 +549,7 @@ export function TrendsAndRetroSection({
           <div className="flex items-center gap-2 min-w-0">
             <Flame className="size-4 text-accent shrink-0" aria-hidden="true" />
             <CardTitle>
-              <h2 className="font-display text-xl font-semibold text-ink">Google Trends VN</h2>
+              <h2 className="font-display text-xl font-normal text-ink">Google Trends VN</h2>
             </CardTitle>
             {trendsData?.dateVn && (
               <span className="font-mono text-xs tabular-nums text-ink-muted">
@@ -619,11 +619,11 @@ export function TrendsAndRetroSection({
                   >
                     <div className="space-y-2 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/20 text-[10px]">
+                        <Badge className="bg-accent-soft text-accent-soft-fg border border-accent/20 text-xs">
                           {trend.matchedPillar}
                         </Badge>
                         {trend.approxTraffic && (
-                          <span className="font-mono text-[11px] font-semibold tabular-nums text-status-warning-fg">
+                          <span className="font-mono text-xs font-semibold tabular-nums text-status-warning-fg">
                             {trend.approxTraffic}
                           </span>
                         )}
@@ -642,7 +642,7 @@ export function TrendsAndRetroSection({
                           href={safeNewsUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline max-w-full"
+                          className="inline-flex items-center gap-1 text-xs text-accent hover:underline max-w-full"
                         >
                           <span className="truncate">{trend.newsTitle}</span>
                           <ExternalLink className="size-3 shrink-0" aria-hidden="true" />

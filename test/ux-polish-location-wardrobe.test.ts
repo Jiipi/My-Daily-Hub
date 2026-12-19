@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/server/index';
 import type { Env } from '../src/server/env';
 import { createSqliteDatabase } from '../src/server/db/sqlite-adapter';
@@ -10,10 +12,11 @@ import {
 import { loginAsDevOwner } from './helpers/auth-session';
 import {
   DANANG_STARTER_CLOSET,
-  STARTER_SVG_VERSION,
+  STARTER_PHOTO_VERSION,
   classifyDaNangClimate,
   filterAndBuildOutfits,
-  renderStarterSvgGarment
+  starterPhotoFileId,
+  starterPhotoUrl
 } from '../src/server/domain/danang-outfit';
 import { buildOpenMeteoUrlForCoords } from '../src/server/domain/danang-weather';
 import {
@@ -59,6 +62,10 @@ describe('UX Polish: GPS/Vietnam Location, Flat-Lay Wardrobe & Photo Replacement
       PUBLIC_ORIGIN: 'https://hub.tranngochung.id.vn'
     };
     cookie = await loginAsDevOwner(env);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   afterAll(() => {
@@ -184,26 +191,28 @@ describe('UX Polish: GPS/Vietnam Location, Flat-Lay Wardrobe & Photo Replacement
     expect(resetRes.status).toBe(200);
   });
 
-  it('renders 10 distinct flat-lay starter garment SVGs and pairs formal tops with formal bottoms cleanly', () => {
-    const rendered = DANANG_STARTER_CLOSET.map((item) => renderStarterSvgGarment(item));
-    const uniqueSvgs = new Set(rendered);
-    expect(uniqueSvgs.size).toBe(DANANG_STARTER_CLOSET.length);
-    for (const svg of rendered) {
-      expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
-      expect(svg).toContain('viewBox="0 0 200 200"');
-      expect(svg).toContain('radialGradient');
-      expect(svg).not.toContain('74,104 114,82'); // Old crude polygon removed
+  it('ships 10 real RIFF/WEBP starter studio photos on disk and pairs formal tops with formal bottoms cleanly', () => {
+    const starterDir = path.resolve(process.cwd(), 'public', 'wardrobe-starter');
+    for (const seed of DANANG_STARTER_CLOSET) {
+      const filePath = path.join(starterDir, `${seed.id}.webp`);
+      expect(fs.existsSync(filePath)).toBe(true);
+      const bytes = fs.readFileSync(filePath);
+      expect(bytes.length).toBeGreaterThan(2000);
+      expect(bytes.length).toBeLessThan(60 * 1024);
+      expect(bytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+      expect(bytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
+      expect(starterPhotoUrl(seed.id)).toBe(`/wardrobe-starter/${seed.id}.webp`);
     }
 
     const wardrobeItems: WardrobeItem[] = DANANG_STARTER_CLOSET.map((seed) => {
-      const fileId = `file-${STARTER_SVG_VERSION}-${seed.id}`;
+      const fileId = starterPhotoFileId(seed.id);
       return {
         id: seed.id,
         name: seed.name,
         category: seed.category,
-        imageUrl: `/api/media/${fileId}`,
+        imageUrl: starterPhotoUrl(seed.id),
         imageFileId: fileId,
-        bgRemoved: true,
+        bgRemoved: false,
         colorPrimary: seed.colorPrimary,
         material: seed.material,
         warmthLevel: seed.warmthLevel,
@@ -247,15 +256,14 @@ describe('UX Polish: GPS/Vietnam Location, Flat-Lay Wardrobe & Photo Replacement
 
     expect(outfitPicks.length).toBeGreaterThanOrEqual(1);
     const primary = outfitPicks[0];
-    // For a smart-casual meeting, the primary outfit should NOT pair with athletic shorts or sandals
     const bottom = primary.items.find((it) => it.category === 'bottom');
     expect(bottom?.id).not.toBe('seed-bottom-short-black');
     const shoes = primary.items.find((it) => it.category === 'shoes');
     expect(shoes?.id).not.toBe('seed-shoes-sandal');
   });
 
-  it('migrates legacy file-seed-* SVG rows to file-v2-seed-* and supports 1-tap photo replacement', async () => {
-    // 1. Seed starter wardrobe -> should write file-v2-seed-*
+  it('migrates legacy file-seed-* SVG rows to starter-photo-v4, replaces photo, and deletes untouched demo items safely', async () => {
+    // 1. Seed starter wardrobe -> should write starter-photo-v4-* + /wardrobe-starter/*.webp
     const seedRes = await app.request(
       'http://localhost/api/wardrobe/seed-demo',
       {
@@ -270,22 +278,26 @@ describe('UX Polish: GPS/Vietnam Location, Flat-Lay Wardrobe & Photo Replacement
     expect(seedJson.count).toBe(DANANG_STARTER_CLOSET.length);
 
     const sampleItem = await env.DB.prepare(
-      `SELECT id, image_file_id FROM wardrobe_items WHERE id = 'seed-top-linen-cream'`
-    ).first<{ id: string; image_file_id: string }>();
-    expect(sampleItem?.image_file_id).toBe(`file-${STARTER_SVG_VERSION}-seed-top-linen-cream`);
+      `SELECT id, image_file_id, image_url, bg_removed FROM wardrobe_items WHERE id = 'seed-top-linen-cream'`
+    ).first<{ id: string; image_file_id: string; image_url: string; bg_removed: number }>();
+    expect(sampleItem?.image_file_id).toBe(`starter-${STARTER_PHOTO_VERSION}-seed-top-linen-cream`);
+    expect(sampleItem?.image_url).toBe('/wardrobe-starter/seed-top-linen-cream.webp');
+    expect(sampleItem?.bg_removed).toBe(0);
 
-    // 2. Simulate a legacy row (file-seed-top-linen-cream) and confirm bootstrap auto-migrates it
+    // 2. Simulate legacy SVG row (file-v2-seed-top-linen-cream) and confirm bootstrap auto-migrates it
     await env.DB.prepare(
-      `UPDATE wardrobe_items SET image_file_id = 'file-seed-top-linen-cream' WHERE id = 'seed-top-linen-cream'`
+      `UPDATE wardrobe_items SET image_file_id = 'file-v2-seed-top-linen-cream', image_url = '/api/media/file-v2-seed-top-linen-cream', bg_removed = 1 WHERE id = 'seed-top-linen-cream'`
     ).run();
     resetSchemaReadyFlagForTests();
     await ensureDatabaseReady(env.DB);
     const migrated = await env.DB.prepare(
-      `SELECT image_file_id FROM wardrobe_items WHERE id = 'seed-top-linen-cream'`
-    ).first<{ image_file_id: string }>();
-    expect(migrated?.image_file_id).toBe(`file-${STARTER_SVG_VERSION}-seed-top-linen-cream`);
+      `SELECT image_file_id, image_url, bg_removed FROM wardrobe_items WHERE id = 'seed-top-linen-cream'`
+    ).first<{ image_file_id: string; image_url: string; bg_removed: number }>();
+    expect(migrated?.image_file_id).toBe(starterPhotoFileId('seed-top-linen-cream'));
+    expect(migrated?.image_url).toBe(starterPhotoUrl('seed-top-linen-cream'));
+    expect(migrated?.bg_removed).toBe(0);
 
-    // 3. Replace photo with real user WebP image (minimal valid RIFF/WEBP header)
+    // 3. Replace photo on one starter item with real user WebP image
     const minimalWebpBytes = new Uint8Array([
       0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38,
       0x4c, 0x0d, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88,
@@ -312,10 +324,8 @@ describe('UX Polish: GPS/Vietnam Location, Flat-Lay Wardrobe & Photo Replacement
     };
     expect(replacedBody.ok).toBe(true);
     expect(replacedBody.imageFileId).toMatch(/^item-/);
-    expect(replacedBody.imageFileId).not.toContain('seed-');
     expect(replacedBody.imageUrl).toBe(`/api/media/${replacedBody.imageFileId}`);
 
-    // Verify media endpoint serves the replaced binary
     const mediaRes = await app.request(
       `http://localhost/api/media/${encodeURIComponent(replacedBody.imageFileId)}`,
       { headers: { Cookie: cookie } },
@@ -323,5 +333,116 @@ describe('UX Polish: GPS/Vietnam Location, Flat-Lay Wardrobe & Photo Replacement
     );
     expect(mediaRes.status).toBe(200);
     expect(mediaRes.headers.get('content-type')).toBe('image/webp');
+
+    // 4. DELETE /api/wardrobe/seed-demo should delete ONLY the 9 untouched demo items and preserve the 1 custom-photo item
+    const clearRes = await app.request(
+      'http://localhost/api/wardrobe/seed-demo',
+      { method: 'DELETE', headers: { Cookie: cookie } },
+      env
+    );
+    expect(clearRes.status).toBe(200);
+    const clearBody = (await clearRes.json()) as { ok: boolean; deletedCount: number };
+    expect(clearBody.ok).toBe(true);
+    expect(clearBody.deletedCount).toBe(DANANG_STARTER_CLOSET.length - 1);
+
+    const listAfterClear = await app.request(
+      'http://localhost/api/wardrobe/items',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    const listData = (await listAfterClear.json()) as { items: WardrobeItem[] };
+    expect(listData.items.some((i) => i.id === 'seed-top-linen-cream')).toBe(true);
+    expect(listData.items.some((i) => i.id === 'seed-top-polo-navy')).toBe(false);
+  });
+
+  it('creates 3-second no-photo swatch items via POST /api/wardrobe/items/quick', async () => {
+    const quickRes = await app.request(
+      'http://localhost/api/wardrobe/items/quick',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Áo Polo Navy Uniqlo',
+          category: 'top',
+          colorPrimary: 'Xanh Navy',
+          swatchHex: '#1F2D45',
+          material: 'linen',
+          waterSafe: false,
+          hemClearance: 'normal'
+        })
+      },
+      env
+    );
+    expect(quickRes.status).toBe(201);
+    const body = (await quickRes.json()) as { ok: boolean; id: string; item: WardrobeItem };
+    expect(body.ok).toBe(true);
+    expect(body.item.imageFileId).toBe('swatch:#1F2D45');
+    expect(body.item.imageUrl).toBe('');
+    expect(body.item.climateModes).toContain('extreme_heat');
+  });
+
+  it('extracts garment metadata from public URLs and blocks SSRF private/loopback addresses', async () => {
+    // 1. SSRF rejection checks
+    for (const blockedUrl of [
+      'http://127.0.0.1/secret.jpg',
+      'http://localhost:3100/api/health',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://192.168.1.10/item.png'
+    ]) {
+      const badRes = await app.request(
+        'http://localhost/api/wardrobe/extract-url',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ url: blockedUrl })
+        },
+        env
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // 2. Public product page OG extraction
+    const fakeJpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (u === 'https://shop.example.com/p/ao-khoac-gio-reu') {
+        return new Response(
+          `<html><head>
+            <meta property="og:title" content="Áo Khoác Gió Chống Nước Xanh Rêu | Example Shop" />
+            <meta property="og:image" content="https://cdn.example.com/img/jacket.jpg" />
+          </head><body></body></html>`,
+          { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+        );
+      }
+      if (u === 'https://cdn.example.com/img/jacket.jpg') {
+        return new Response(fakeJpegBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' }
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const okRes = await app.request(
+      'http://localhost/api/wardrobe/extract-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ url: 'https://shop.example.com/p/ao-khoac-gio-reu' })
+      },
+      env
+    );
+    expect(okRes.status).toBe(200);
+    const extracted = (await okRes.json()) as {
+      title: string;
+      imageDataUrl: string | null;
+      sourceHost: string;
+      guessed: { category: string; material: string; waterSafe: boolean };
+    };
+    expect(extracted.sourceHost).toBe('shop.example.com');
+    expect(extracted.title).toContain('Áo Khoác Gió');
+    expect(extracted.imageDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(extracted.guessed.category).toBe('outerwear');
+    expect(extracted.guessed.waterSafe).toBe(true);
   });
 });

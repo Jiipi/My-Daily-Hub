@@ -259,7 +259,7 @@ export function MaintenanceSection({
           <div className="flex items-center gap-2 min-w-0">
             <Wrench className="size-4 text-accent shrink-0" aria-hidden="true" />
             <CardTitle>
-              <h2 id="maintenance-heading" className="font-display text-xl font-semibold text-ink">
+              <h2 id="maintenance-heading" className="font-display text-xl font-normal text-ink">
                 Bảo dưỡng
               </h2>
             </CardTitle>
@@ -435,7 +435,7 @@ export function MaintenanceSection({
               }
             />
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-border/70 border-t border-border/70">
               {maintenance.map((asset) => {
                 const isOverdue = asset.daysUntilDue <= 0;
                 const isDueSoon = !isOverdue && asset.isDueSoonOrOverdue;
@@ -450,12 +450,12 @@ export function MaintenanceSection({
                   <article
                     key={asset.id}
                     className={cn(
-                      'rounded-[var(--radius-lg)] border p-3.5 space-y-2.5 min-w-0',
+                      'py-3.5 first:pt-3.5 last:pb-1 space-y-2.5 min-w-0',
                       isOverdue
-                        ? 'border-status-danger/40 bg-status-danger-soft/30'
+                        ? 'rounded-lg bg-status-danger-soft/25 px-3 my-2 border-l-2 border-l-status-danger'
                         : isDueSoon
-                          ? 'border-status-warning/40 bg-status-warning-soft/30'
-                          : 'border-border bg-bg'
+                          ? 'rounded-lg bg-status-warning-soft/25 px-3 my-2 border-l-2 border-l-status-warning'
+                          : ''
                     )}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
@@ -465,17 +465,17 @@ export function MaintenanceSection({
                             {asset.name}
                           </h3>
                           {isOverdue ? (
-                            <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-[11px] font-mono tabular-nums">
+                            <Badge className="bg-status-danger-soft text-status-danger-fg border border-status-danger/30 text-xs font-mono tabular-nums">
                               {asset.daysUntilDue === 0
                                 ? 'Đến hạn hôm nay'
                                 : `Quá hạn ${Math.abs(asset.daysUntilDue)} ngày`}
                             </Badge>
                           ) : isDueSoon ? (
-                            <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px] font-mono tabular-nums">
+                            <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs font-mono tabular-nums">
                               Còn {asset.daysUntilDue} ngày
                             </Badge>
                           ) : (
-                            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/25 text-[11px] font-mono tabular-nums">
+                            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/25 text-xs font-mono tabular-nums">
                               Còn {asset.daysUntilDue} ngày
                             </Badge>
                           )}
@@ -572,7 +572,7 @@ export function MaintenanceSection({
                       <div
                         style={{ width: `${cyclePct}%` }}
                         className={cn(
-                          'h-full rounded-full transition-all duration-260',
+                          'h-full rounded-full transition-[width] duration-260 ease-[var(--ease-spring-out)]',
                           isOverdue
                             ? 'bg-status-danger'
                             : isDueSoon

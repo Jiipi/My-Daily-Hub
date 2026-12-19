@@ -161,6 +161,19 @@ export interface OutfitCandidate {
   isWornToday: boolean;
 }
 
+export interface WardrobeUrlExtractResult {
+  title: string;
+  imageDataUrl: string | null;
+  sourceHost: string;
+  guessed: {
+    category: WardrobeCategory;
+    colorPrimary: string;
+    material: string;
+    waterSafe: boolean;
+    hemClearance: 'high' | 'normal' | 'floor_drag';
+  };
+}
+
 // --- Phase 2 Domain Types ---
 
 export type CoolingCategory = 'clothing' | 'figure_hobby' | 'tech' | 'game';
@@ -279,7 +292,14 @@ export interface ContentBridgeIdea {
 
 export interface ConditionalAlertCard {
   id: string;
-  type: 'game_deal' | 'cooling_expired' | 'maintenance_due' | 'retro_due';
+  type:
+    | 'game_deal'
+    | 'cooling_expired'
+    | 'maintenance_due'
+    | 'retro_due'
+    | 'genshin_resin'
+    | 'gdrive_quota'
+    | 'cv_followup';
   refId: string;
   title: string;
   subtitle: string;
@@ -398,6 +418,13 @@ export interface UnifiedCalendarItem {
 
 export type TaskPriority = 0 | 1 | 2 | 3;
 export type TaskStatus = 'todo' | 'done' | 'archived';
+export type TaskRecurrenceRule = 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
 
 export interface PlannerTask {
   id: string;
@@ -415,6 +442,8 @@ export interface PlannerTask {
   updatedAt: string;
   mitId?: string | null;
   mitSlot?: 1 | 2 | 3 | null;
+  recurrenceRule?: TaskRecurrenceRule | null;
+  subtasks?: TaskSubtask[];
 }
 
 export interface Habit {
@@ -422,6 +451,8 @@ export interface Habit {
   name: string;
   color: EventColor;
   targetPerWeek: number; // 1..7
+  dailyTarget?: number;  // 1 = tick nhị phân, >1 = đếm định lượng trong ngày
+  unitLabel?: string | null;
   sortOrder: number;
   archivedAt: string | null;
   createdAt: string;
@@ -434,22 +465,50 @@ export interface HabitLog {
   updatedAt: string;
 }
 
-export type AccentPreset = 'cobalt' | 'emerald' | 'amber' | 'rose' | 'graphite';
+export interface HabitsListResponse {
+  habits: Habit[];
+  activityStreakDays?: number;
+  habitStreaks?: Record<string, number>;
+}
+
+export type AccentPreset = 'coral' | 'cobalt' | 'emerald' | 'amber' | 'rose' | 'graphite' | 'custom';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type CalendarViewMode = 'day' | 'week' | 'month' | 'agenda';
 export type ReducedMotionPreference = 'system' | 'always' | 'never';
+export type WorkspaceDensity = 'comfortable' | 'compact';
 
 export interface UserPreferences {
   theme: ThemePreference;
   accent: AccentPreset;
+  customAccentHex?: string | null;
+  density?: WorkspaceDensity;
+  pinnedNavIds?: string[];
   weekStartsOn: 0 | 1;
   timeFormat: '24h' | '12h';
   defaultCalendarView: CalendarViewMode;
   reducedMotion: ReducedMotionPreference;
   showTemplateSchedule: boolean;
+  roadmapModeEnabled: boolean;
   wallpaperEnabled: boolean;
   wallpaperUrl: string | null;
   wallpaperOpacity: number;
+}
+
+export interface FocusSessionRecord {
+  id: string;
+  dateVn: string;
+  taskId: string | null;
+  label: string;
+  durationMin: number;
+  completedAt: string;
+}
+
+export interface FocusSessionsSummaryResponse {
+  sessions: FocusSessionRecord[];
+  todayMinutes: number;
+  weekMinutes: number;
+  minutesByDate: Record<string, number>;
+  minutesByTaskId: Record<string, number>;
 }
 
 export interface TrackerDayDoc {
@@ -465,6 +524,7 @@ export interface TrackerDayDoc {
   lang?: boolean;
   gym?: boolean;
   money?: number;
+  fundCredit?: number;
   sleep?: boolean;
   r1?: string;
   r2?: string;
@@ -485,6 +545,7 @@ export interface TrackerAppItem {
   track: TrackerAppTrack;
   date: string; // YYYY-MM-DD
   status: TrackerAppStatus;
+  note?: string;
 }
 
 export interface TrackerAppsDoc {
@@ -741,8 +802,17 @@ export interface ContentRetroSummary {
   bestRetentionTitle: string | null;
 }
 
-// ─── Đã lưu: kho link YouTube / Facebook / TikTok ───────────────────────────
-export type SavedLinkPlatform = 'youtube' | 'facebook' | 'tiktok' | 'other';
+// ─── Đã lưu: kho link đa nền tảng (YT / FB / TikTok / IG / Threads / X / Reddit / Pinterest) ──
+export type SavedLinkPlatform =
+  | 'youtube'
+  | 'facebook'
+  | 'tiktok'
+  | 'instagram'
+  | 'threads'
+  | 'x'
+  | 'reddit'
+  | 'pinterest'
+  | 'other';
 export type SavedLinkThumbnailSource = 'auto' | 'manual' | 'none';
 export type SavedLinkMetaStatus = 'ok' | 'partial' | 'failed';
 
@@ -771,6 +841,16 @@ export interface SavedLinkList {
   sortOrder: number;
   linkCount: number;
   createdAt: string;
+}
+
+export interface PreparedVideoDownload {
+  ok: true;
+  downloadUrl: string;
+  fileName: string;
+  title: string;
+  platform: SavedLinkPlatform;
+  sizeBytes: number | null;
+  engine: 'yt-dlp' | 'direct';
 }
 
 // ─── Trạm Stream Tiệm Net (OBS Portable Setup & Backup) ─────────────────────
@@ -1061,6 +1141,20 @@ export interface SocialExtraFeedItem {
   thumbnailUrl?: string | null;
   publishedAt?: string | null;
   metricLabel?: string | null;
+  viewsCount?: number | null;
+  likesCount?: number | null;
+  commentsCount?: number | null;
+}
+
+export interface SocialHashtagSet {
+  id: string;
+  name: string;
+  tags: string;
+}
+
+export interface SocialQuickLink {
+  label: string;
+  url: string;
 }
 
 export interface SocialAccountExtra {
@@ -1068,7 +1162,35 @@ export interface SocialAccountExtra {
   channelId?: string | null;
   recentItems?: SocialExtraFeedItem[];
   languages?: string[];
+  languagesPct?: Array<{ name: string; pct: number }>;
+  totalForks?: number | null;
+  followingCount?: number | null;
+  websiteUrl?: string | null;
+  location?: string | null;
+  company?: string | null;
+  accountCreatedAt?: string | null;
   serverName?: string | null;
+  // Bộ công cụ & Chiến lược riêng từng kênh (Channel Kit)
+  weeklyTargetPosts?: number | null;
+  bestPostTimes?: string[];
+  pillars?: string[];
+  hashtagSets?: SocialHashtagSet[];
+  ctaTemplate?: string | null;
+  quickLinks?: SocialQuickLink[];
+}
+
+export interface SocialPostChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface SocialPostDetails {
+  hook?: string;
+  scriptOutline?: string;
+  checklist?: SocialPostChecklistItem[];
+  referenceUrl?: string | null;
+  notes?: string;
 }
 
 export interface SocialAccountView {
@@ -1130,6 +1252,7 @@ export interface SocialPostItem {
   thumbnailUrl: string | null;
   captionDraft: string;
   tags: string[];
+  details: SocialPostDetails;
   views: number;
   likes: number;
   comments: number;

@@ -45,6 +45,58 @@ export function useSeedStarterWardrobe() {
   });
 }
 
+export function useClearStarterWardrobe() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.clearStarterWardrobe(),
+    onSuccess: (res) => {
+      toast.success(
+        res.deletedCount > 0
+          ? `Đã dọn ${res.deletedCount} món đồ mẫu (giữ nguyên đồ thật của bạn).`
+          : 'Không còn món đồ mẫu nào cần xoá.'
+      );
+      void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá đồ mẫu.');
+      }
+    }
+  });
+}
+
+export function useExtractWardrobeUrl() {
+  return useMutation({
+    mutationFn: (url: string) => api.extractWardrobeUrl(url),
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không trích xuất được ảnh từ đường link.');
+      }
+    }
+  });
+}
+
+export function useCreateQuickWardrobeItem() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: Parameters<typeof api.createQuickWardrobeItem>[0]) =>
+      api.createQuickWardrobeItem(payload),
+    onSuccess: (res) => {
+      toast.success(`Đã thêm nhanh "${res.item.name}" vào tủ đồ.`);
+      void queryClient.invalidateQueries({ queryKey: WARDROBE_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể thêm nhanh món đồ.');
+      }
+    }
+  });
+}
+
 export function useUploadWardrobeItem() {
   const queryClient = useQueryClient();
 

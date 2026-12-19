@@ -33,6 +33,8 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
   const [name, setName] = useState('');
   const [color, setColor] = useState<EventColor>('cobalt');
   const [targetPerWeek, setTargetPerWeek] = useState<number>(5);
+  const [dailyTarget, setDailyTarget] = useState<number>(1);
+  const [unitLabel, setUnitLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [archiveArmed, setArchiveArmed] = useState(false);
   const armTimerRef = useRef<number | null>(null);
@@ -42,6 +44,8 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
       setName(habit?.name ?? '');
       setColor(habit?.color ?? 'cobalt');
       setTargetPerWeek(habit?.targetPerWeek ?? 5);
+      setDailyTarget(Math.max(1, Math.min(100, habit?.dailyTarget ?? 1)));
+      setUnitLabel(habit?.unitLabel ?? '');
       setErrorMsg('');
       setArchiveArmed(false);
     }
@@ -63,6 +67,9 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
       return;
     }
 
+    const clampedDaily = Math.max(1, Math.min(100, Math.round(Number(dailyTarget) || 1)));
+    const trimmedUnit = clampedDaily > 1 ? unitLabel.trim().slice(0, 24) || null : null;
+
     if (habit) {
       updateHabit.mutate(
         {
@@ -70,7 +77,9 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
           payload: {
             name: trimmed.slice(0, 120),
             color,
-            targetPerWeek
+            targetPerWeek,
+            dailyTarget: clampedDaily,
+            unitLabel: trimmedUnit
           }
         },
         {
@@ -82,7 +91,9 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
         {
           name: trimmed.slice(0, 120),
           color,
-          targetPerWeek
+          targetPerWeek,
+          dailyTarget: clampedDaily,
+          unitLabel: trimmedUnit
         },
         {
           onSuccess: () => onOpenChange(false)
@@ -122,7 +133,7 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
         <DialogHeader>
-          <DialogTitle className="font-display text-lg font-semibold text-ink">
+          <DialogTitle className="font-display text-lg font-normal text-ink">
             {isEdit ? 'Chỉnh sửa thói quen' : 'Tạo thói quen mới'}
           </DialogTitle>
           <DialogDescription className="text-ink-secondary">
@@ -231,6 +242,41 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="habit-daily-target" className="text-ink text-xs">
+                Mục tiêu mỗi ngày
+              </Label>
+              <Input
+                id="habit-daily-target"
+                type="number"
+                min={1}
+                max={100}
+                value={dailyTarget}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.min(100, Number(e.target.value) || 1));
+                  setDailyTarget(val);
+                }}
+                className="bg-bg border-border text-ink font-mono tabular-nums"
+              />
+              <p className="text-xs text-ink-muted">1 = tick 1 chạm · &gt;1 = bộ đếm</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="habit-unit-label" className="text-ink text-xs">
+                Đơn vị (tuỳ chọn)
+              </Label>
+              <Input
+                id="habit-unit-label"
+                value={unitLabel}
+                disabled={dailyTarget <= 1}
+                maxLength={24}
+                onChange={(e) => setUnitLabel(e.target.value)}
+                placeholder="VD: cốc, trang, phút"
+                className="bg-bg border-border text-ink"
+              />
             </div>
           </div>
 

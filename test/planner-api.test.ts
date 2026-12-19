@@ -867,12 +867,16 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
     const defPrefs = (await getDef.json()) as UserPreferences;
     expect(defPrefs).toEqual({
       theme: 'system',
-      accent: 'cobalt',
+      accent: 'coral',
+      customAccentHex: '#cc785c',
+      density: 'comfortable',
+      pinnedNavIds: ['today', 'calendar', 'tasks', 'habits', 'wardrobe'],
       weekStartsOn: 1,
       timeFormat: '24h',
       defaultCalendarView: 'week',
       reducedMotion: 'system',
-      showTemplateSchedule: true,
+      showTemplateSchedule: false,
+      roadmapModeEnabled: false,
       wallpaperEnabled: false,
       wallpaperUrl: null,
       wallpaperOpacity: 0.3
@@ -902,7 +906,8 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
           weekStartsOn: 0,
           defaultCalendarView: 'day',
           reducedMotion: 'always',
-          showTemplateSchedule: false
+          showTemplateSchedule: true,
+          roadmapModeEnabled: true
         })
       },
       env
@@ -919,15 +924,98 @@ describe('Nhịp Phase 2 — Planner, Calendar, Tasks, MIT Sync, Habits, Project
     expect(updatedPrefs).toEqual({
       theme: 'dark',
       accent: 'emerald',
+      customAccentHex: '#cc785c',
+      density: 'comfortable',
+      pinnedNavIds: ['today', 'calendar', 'tasks', 'habits', 'wardrobe'],
       weekStartsOn: 0,
       timeFormat: '24h',
       defaultCalendarView: 'day',
       reducedMotion: 'always',
-      showTemplateSchedule: false,
+      showTemplateSchedule: true,
+      roadmapModeEnabled: true,
       wallpaperEnabled: false,
       wallpaperUrl: null,
       wallpaperOpacity: 0.3
     });
+  });
+
+  it('computes real activityStreakDays & per-habit streaks and supports safe DELETE /api/mits/:id?keepTask=1', async () => {
+    const { dateVn: todayVn } = getVnDateParts();
+    const yesterdayVn = addDaysVn(todayVn, -1);
+    const twoDaysAgoVn = addDaysVn(todayVn, -2);
+
+    // 1. Create a habit and log 3 consecutive days (twoDaysAgo, yesterday, today)
+    const createHabitRes = await app.request(
+      'http://localhost/api/habits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ name: 'Uống 2L nước', color: 'cobalt', targetPerWeek: 7 })
+      },
+      env
+    );
+    expect(createHabitRes.status).toBe(201);
+    const { habit } = (await createHabitRes.json()) as { habit: Habit };
+
+    for (const d of [twoDaysAgoVn, yesterdayVn, todayVn]) {
+      const logRes = await app.request(
+        `http://localhost/api/habits/${habit.id}/logs/${d}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ value: 1 })
+        },
+        env
+      );
+      expect(logRes.status).toBe(200);
+    }
+
+    const listRes = await app.request(
+      'http://localhost/api/habits',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      habits: Habit[];
+      activityStreakDays: number;
+      habitStreaks: Record<string, number>;
+    };
+    expect(listBody.activityStreakDays).toBeGreaterThanOrEqual(3);
+    expect(listBody.habitStreaks[habit.id]).toBe(3);
+
+    // 2. DELETE /api/mits/:id?keepTask=1 unpins MIT without deleting auto-created task-mit-*
+    const autoMitRes = await app.request(
+      'http://localhost/api/mits',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          slot: 1,
+          title: 'Việc giữ lại khi bỏ sao',
+          dateVn: todayVn,
+          autoCreateTask: true
+        })
+      },
+      env
+    );
+    expect(autoMitRes.status).toBe(200);
+    const autoMit = (await autoMitRes.json()) as { id: string; taskId: string };
+    expect(autoMit.taskId).toBeTruthy();
+
+    const unpinRes = await app.request(
+      `http://localhost/api/mits/${encodeURIComponent(autoMit.id)}?keepTask=1`,
+      { method: 'DELETE', headers: { Cookie: cookie } },
+      env
+    );
+    expect(unpinRes.status).toBe(200);
+    const unpinBody = (await unpinRes.json()) as { ok: boolean; deletedTask: boolean };
+    expect(unpinBody.deletedTask).toBe(false);
+
+    const taskStillExists = await env.DB.prepare(`SELECT id FROM tasks WHERE id = ?`)
+      .bind(autoMit.taskId)
+      .first<{ id: string }>();
+    expect(taskStillExists?.id).toBe(autoMit.taskId);
   });
 
   it('supports custom wallpaper upload (magic-byte/size guard), toggle, opacity, replacement & delete', async () => {

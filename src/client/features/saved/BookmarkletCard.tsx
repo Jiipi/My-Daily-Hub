@@ -25,7 +25,7 @@ export function BookmarkletCard({ className }: { className?: string }) {
       <div className="space-y-2.5 rounded-xl border border-border bg-bg p-3.5">
         <p className="text-sm font-semibold text-ink">Trên máy tính</p>
         <p className="text-xs text-ink-secondary leading-relaxed">
-          Kéo nút này lên thanh dấu trang (<kbd className="font-mono text-[11px]">Ctrl+Shift+B</kbd>), bấm khi đang xem YouTube, Facebook hoặc TikTok.
+          Kéo nút này lên thanh dấu trang (<kbd className="font-mono text-xs">Ctrl+Shift+B</kbd>), bấm khi đang xem YouTube, Facebook hoặc TikTok.
         </p>
         <a
           ref={linkRef}

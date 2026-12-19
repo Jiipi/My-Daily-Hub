@@ -6,7 +6,11 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { useTodayVn } from '@/lib/use-today-vn';
 import { addDaysVn, formatDdMmVn } from '../../../shared/date-vn';
-import { formatTaskPriorityLabel, parseVietnameseQuickAdd } from '../../../shared/nl-parse';
+import {
+  formatTaskPriorityLabel,
+  parseVietnameseQuickAdd,
+  reanchorScheduleToDate
+} from '../../../shared/nl-parse';
 import { useCreateTask } from './queries';
 
 interface QuickAddBarProps {
@@ -38,13 +42,36 @@ export function QuickAddBar({
     return parseVietnameseQuickAdd(text, todayVn);
   }, [text, todayVn]);
 
+  const hasExplicitDateWord = useMemo(
+    () =>
+      /\b(hôm nay|hom nay|nay|mai|ngày mai|ngay mai|mốt|ngày mốt|thứ|thu|chủ nhật|chu nhat|cn|tuần sau|tuan sau)\b|\b\d{1,2}[/-]\d{1,2}\b/i.test(
+        text
+      ),
+    [text]
+  );
+
   const effectiveDueDate = useMemo(() => {
-    if (parsed?.dueDateVn) return parsed.dueDateVn;
-    if (dayChip === 'today') return todayVn;
-    if (dayChip === 'tomorrow') return tomorrowVn;
     if (dayChip === 'inbox') return null;
+    if (dayChip === 'today') return hasExplicitDateWord && parsed?.dueDateVn ? parsed.dueDateVn : todayVn;
+    if (dayChip === 'tomorrow')
+      return hasExplicitDateWord && parsed?.dueDateVn ? parsed.dueDateVn : tomorrowVn;
+    if (parsed?.dueDateVn) {
+      if (!hasExplicitDateWord && defaultDueDateVn && parsed.dueDateVn === todayVn) {
+        return defaultDueDateVn;
+      }
+      return parsed.dueDateVn;
+    }
     return defaultDueDateVn;
-  }, [parsed?.dueDateVn, dayChip, todayVn, tomorrowVn, defaultDueDateVn]);
+  }, [parsed?.dueDateVn, dayChip, hasExplicitDateWord, todayVn, tomorrowVn, defaultDueDateVn]);
+
+  const effectiveSchedule = useMemo(() => {
+    if (!parsed?.scheduledStart) return { scheduledStart: null, scheduledEnd: null };
+    if (effectiveDueDate === null) return { scheduledStart: null, scheduledEnd: null };
+    if (effectiveDueDate !== parsed.scheduledStart.slice(0, 10)) {
+      return reanchorScheduleToDate(parsed.scheduledStart, parsed.scheduledEnd, effectiveDueDate);
+    }
+    return { scheduledStart: parsed.scheduledStart, scheduledEnd: parsed.scheduledEnd };
+  }, [parsed?.scheduledStart, parsed?.scheduledEnd, effectiveDueDate]);
 
   const effectivePriority = parsed && parsed.priority > 0 ? parsed.priority : urgentChip ? 3 : 0;
 
@@ -59,21 +86,22 @@ export function QuickAddBar({
 
     const snapshot = parsed;
     const due = effectiveDueDate;
+    const sched = effectiveSchedule;
     const priority = effectivePriority;
     createTask.mutate(
       {
         title: snapshot.title,
         dueDateVn: due,
-        scheduledStart: snapshot.scheduledStart,
-        scheduledEnd: snapshot.scheduledEnd,
+        scheduledStart: sched.scheduledStart,
+        scheduledEnd: sched.scheduledEnd,
         priority,
         projectId: defaultProjectId
       },
       {
         onSuccess: () => {
           toast.success(
-            snapshot.scheduledStart
-              ? `Đã thêm "${snapshot.title}" (${formatDdMmVn(snapshot.scheduledStart.slice(0, 10))} ${snapshot.scheduledStart.slice(11, 16)})`
+            sched.scheduledStart
+              ? `Đã thêm "${snapshot.title}" (${formatDdMmVn(sched.scheduledStart.slice(0, 10))} ${sched.scheduledStart.slice(11, 16)})`
               : due
                 ? `Đã thêm "${snapshot.title}" (${formatDdMmVn(due)})`
                 : `Đã thêm "${snapshot.title}"`
@@ -112,84 +140,83 @@ export function QuickAddBar({
 
   const pillCls = (active: boolean, danger?: boolean) =>
     cn(
-      "relative min-h-8 sm:min-h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors duration-120 cursor-pointer inline-flex items-center gap-1.5 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden",
+      "relative min-h-8 sm:min-h-6.5 px-2 rounded-md border text-xs font-medium transition-colors duration-120 cursor-pointer inline-flex items-center gap-1 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:before:hidden",
       active
         ? danger
           ? 'border-status-danger/45 bg-status-danger-soft text-status-danger-fg'
           : 'border-accent/45 bg-accent-soft text-accent-soft-fg'
-        : 'border-transparent bg-surface-2/80 text-ink-muted hover:text-ink hover:bg-surface-2'
+        : 'border-transparent text-ink-muted hover:text-ink hover:bg-surface-2'
     );
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-2">
-      <div className="rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-card),var(--card-inset-highlight)] transition-colors focus-within:border-accent/65 focus-within:ring-2 focus-within:ring-accent/15 overflow-hidden">
-        <div className="flex items-center gap-2 px-3 py-2">
-          <input
-            aria-label="Thêm nhanh việc bằng ngôn ngữ tự nhiên"
-            data-testid={inputTestId}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={placeholder}
-            className="h-11 sm:h-9 flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-muted outline-none"
-          />
-          <Button
-            type="submit"
-            size="sm"
-            disabled={createTask.isPending || !text.trim()}
-            className="min-h-11 sm:min-h-9 px-3.5 shrink-0"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>Thêm</span>
-          </Button>
-        </div>
-
-        {/* Preset pills tucked cleanly inside composer footer (visually distinct from view tabs) */}
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-border/75 bg-bg/60 px-3 py-1.5"
-          role="group"
-          aria-label="Chọn nhanh ngày và ưu tiên"
-        >
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2.5 sm:gap-y-1.5">
-            <button
-              type="button"
-              aria-pressed={isTodayActive}
-              onClick={() => setDayChip((prev) => (prev === 'today' ? 'default' : 'today'))}
-              className={pillCls(isTodayActive)}
-            >
-              <Sun className="size-3" aria-hidden="true" />
-              <span>Hôm nay</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={isTomorrowActive}
-              onClick={() => setDayChip((prev) => (prev === 'tomorrow' ? 'default' : 'tomorrow'))}
-              className={pillCls(isTomorrowActive)}
-            >
-              <Calendar className="size-3" aria-hidden="true" />
-              <span>Mai</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={isInboxActive}
-              onClick={() => setDayChip((prev) => (prev === 'inbox' ? 'default' : 'inbox'))}
-              className={pillCls(isInboxActive)}
-            >
-              <Inbox className="size-3" aria-hidden="true" />
-              <span>Hộp thư</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={isUrgentActive}
-              onClick={() => setUrgentChip((prev) => !prev)}
-              className={pillCls(isUrgentActive, true)}
-            >
-              <Flag className="size-3" aria-hidden="true" />
-              <span>Gấp</span>
-            </button>
+    <form onSubmit={handleSubmit} className="space-y-1.5">
+      <div className="rounded-xl border border-border bg-surface/92 shadow-elevated transition-colors focus-within:border-accent/65 focus-within:ring-2 focus-within:ring-accent/15">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 px-3 py-1.5">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <Plus className="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+            <input
+              aria-label="Thêm nhanh việc bằng ngôn ngữ tự nhiên"
+              data-testid={inputTestId}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={placeholder}
+              className="h-9 sm:h-8 flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-muted outline-none"
+            />
           </div>
-          <span className="hidden sm:inline text-[11px] font-mono text-ink-muted">
-            Enter để lưu nhanh
-          </span>
+
+          <div className="flex items-center justify-between sm:justify-end gap-1.5 border-t sm:border-t-0 border-border/65 pt-1.5 sm:pt-0">
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label="Chọn nhanh ngày và ưu tiên"
+            >
+              <button
+                type="button"
+                aria-pressed={isTodayActive}
+                onClick={() => setDayChip((prev) => (prev === 'today' ? 'default' : 'today'))}
+                className={pillCls(isTodayActive)}
+              >
+                <Sun className="size-3" aria-hidden="true" />
+                <span>Hôm nay</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isTomorrowActive}
+                onClick={() => setDayChip((prev) => (prev === 'tomorrow' ? 'default' : 'tomorrow'))}
+                className={pillCls(isTomorrowActive)}
+              >
+                <Calendar className="size-3" aria-hidden="true" />
+                <span>Mai</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isInboxActive}
+                onClick={() => setDayChip((prev) => (prev === 'inbox' ? 'default' : 'inbox'))}
+                className={pillCls(isInboxActive)}
+              >
+                <Inbox className="size-3" aria-hidden="true" />
+                <span>Hộp thư</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isUrgentActive}
+                onClick={() => setUrgentChip((prev) => !prev)}
+                className={pillCls(isUrgentActive, true)}
+              >
+                <Flag className="size-3" aria-hidden="true" />
+                <span>Gấp</span>
+              </button>
+            </div>
+
+            <Button
+              type="submit"
+              size="sm"
+              disabled={createTask.isPending || !text.trim()}
+              className="min-h-8 sm:h-7 px-3 shrink-0 text-xs"
+            >
+              <span>Thêm</span>
+            </Button>
+          </div>
         </div>
       </div>
 

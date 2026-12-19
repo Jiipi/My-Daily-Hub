@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { formatDdMmVn } from '../../../shared/date-vn';
-import type { PlannerTask, TaskStatus } from '../../../shared/types';
+import type { DailyMit, PlannerTask, TaskStatus } from '../../../shared/types';
 
 export function useTasks(filters?: {
   status?: TaskStatus;
@@ -29,6 +29,15 @@ export function useProjects() {
   return useQuery({
     queryKey: ['projects'],
     queryFn: () => api.getProjects()
+  });
+}
+
+export function useFocusSessions(params?: { from?: string; to?: string; enabled?: boolean }) {
+  return useQuery({
+    queryKey: ['focus-sessions', params?.from ?? '', params?.to ?? ''],
+    queryFn: () => api.getFocusSessions({ from: params?.from, to: params?.to }),
+    enabled: params?.enabled ?? true,
+    staleTime: 30_000
   });
 }
 
@@ -82,6 +91,7 @@ export function useUpdateTask() {
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
+      void queryClient.invalidateQueries({ queryKey: ['habits'] });
     }
   });
 }
@@ -89,12 +99,13 @@ export function useUpdateTask() {
 export function useDeleteTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteTask(id),
+    mutationFn: (id: string) => api.deleteTask(id, { clearMit: true }),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
+      void queryClient.invalidateQueries({ queryKey: ['habits'] });
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
@@ -187,6 +198,7 @@ export function useUpsertMit() {
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['habits'] });
       toast.success(
         res.dateVn ? `Đã chốt việc trọng tâm ngày ${formatDdMmVn(res.dateVn)}` : 'Đã chốt việc trọng tâm hôm nay'
       );
@@ -209,6 +221,7 @@ export function useToggleMit() {
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['habits'] });
     },
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
@@ -221,12 +234,24 @@ export function useToggleMit() {
 export function useDeleteMit() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteMit(id),
-    onSuccess: (res) => {
+    mutationFn: (arg: string | { id: string; keepTask?: boolean; silent?: boolean }) => {
+      const id = typeof arg === 'string' ? arg : arg.id;
+      const keepTask = typeof arg === 'string' ? false : Boolean(arg.keepTask);
+      return api.deleteMit(id, { keepTask });
+    },
+    onSuccess: (res, arg) => {
       void queryClient.invalidateQueries({ queryKey: ['briefing'] });
       void queryClient.invalidateQueries({ queryKey: ['mits'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['habits'] });
+      const silent = typeof arg !== 'string' && Boolean(arg.silent);
+      if (silent) return;
+      const keepTask = typeof arg !== 'string' && Boolean(arg.keepTask);
+      if (keepTask) {
+        toast.success('Đã bỏ nhãn Trọng tâm');
+        return;
+      }
       const snap = res.deletedMit;
       toast.success(
         res.deletedTask
@@ -255,6 +280,7 @@ export function useDeleteMit() {
                       void queryClient.invalidateQueries({ queryKey: ['mits'] });
                       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
                       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+                      void queryClient.invalidateQueries({ queryKey: ['habits'] });
                       toast.success('Đã khôi phục việc trọng tâm');
                     })
                     .catch(() => {
@@ -269,6 +295,65 @@ export function useDeleteMit() {
     onError: (err) => {
       if ((err as { status?: number })?.status !== 401) {
         toast.error(err instanceof Error ? err.message : 'Không thể xoá việc trọng tâm');
+      }
+    }
+  });
+}
+
+export function useToggleTaskFocus(todayVn: string, mitsToday: DailyMit[]) {
+  const queryClient = useQueryClient();
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    void queryClient.invalidateQueries({ queryKey: ['mits'] });
+    void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+    void queryClient.invalidateQueries({ queryKey: ['habits'] });
+  };
+
+  return useMutation({
+    mutationFn: async (task: PlannerTask) => {
+      const existingMit =
+        mitsToday.find((m) => m.taskId === task.id) ??
+        (task.mitId ? mitsToday.find((m) => m.id === task.mitId) : undefined);
+
+      if (existingMit || task.mitId) {
+        const targetMitId = existingMit?.id ?? task.mitId!;
+        await api.deleteMit(targetMitId, { keepTask: true });
+        return { action: 'unpinned' as const, title: task.title };
+      }
+
+      const usedSlots = new Set(mitsToday.map((m) => m.slot));
+      const freeSlot = ([1, 2, 3] as const).find((s) => !usedSlots.has(s));
+      if (!freeSlot) {
+        return { action: 'full' as const, title: task.title };
+      }
+
+      await api.upsertMit({
+        slot: freeSlot,
+        title: task.title,
+        dateVn: todayVn,
+        projectId: task.projectId,
+        taskId: task.id,
+        preserveStatus: true
+      });
+      return { action: 'pinned' as const, slot: freeSlot, title: task.title };
+    },
+    onSuccess: (res) => {
+      if (res.action === 'full') {
+        toast.info('Hôm nay đã đủ 3 việc Trọng tâm. Hãy hoàn thành hoặc bỏ gắn 1 việc trước.');
+        return;
+      }
+      invalidateAll();
+      toast.success(
+        res.action === 'pinned'
+          ? `Đã ghim "${res.title}" vào Trọng tâm hôm nay`
+          : `Đã bỏ nhãn Trọng tâm cho "${res.title}"`
+      );
+    },
+    onError: (err) => {
+      if ((err as { status?: number })?.status !== 401) {
+        toast.error(err instanceof Error ? err.message : 'Không thể cập nhật Trọng tâm');
       }
     }
   });

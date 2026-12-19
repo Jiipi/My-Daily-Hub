@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { extractFirstUrl, parseSocialLink, youtubeThumbnailUrl } from '../src/shared/link-parse';
+import {
+  detectShoppingPlatform,
+  extractFirstUrl,
+  isDownloadableVideoLink,
+  parseSocialLink,
+  youtubeThumbnailUrl
+} from '../src/shared/link-parse';
 
 describe('extractFirstUrl', () => {
   it('lấy link trong đoạn chữ chia sẻ và bỏ dấu câu dính cuối', () => {
@@ -111,6 +117,85 @@ describe('parseSocialLink — Facebook', () => {
       canonicalKey: 'fbw:qWeRtY',
       needsResolve: true
     });
+  });
+});
+
+describe('parseSocialLink — Instagram, Threads, X, Reddit, Pinterest', () => {
+  it('Instagram reel & post cùng code có cùng canonicalKey chống trùng', () => {
+    const reel = parseSocialLink('https://www.instagram.com/reel/C8xYz123AbC/?igsh=track1');
+    const post = parseSocialLink('https://www.instagram.com/nhip.vn/p/C8xYz123AbC/?utm_source=ig');
+    expect(reel).toMatchObject({
+      platform: 'instagram',
+      kind: 'reel',
+      externalId: 'C8xYz123AbC',
+      canonicalKey: 'ig:C8xYz123AbC',
+      cleanUrl: 'https://www.instagram.com/reel/C8xYz123AbC/',
+      needsResolve: false
+    });
+    expect(post?.canonicalKey).toBe(reel?.canonicalKey);
+    expect(post?.authorHint).toBe('@nhip.vn');
+    expect(parseSocialLink('https://www.instagram.com/share/reel/BAc12345')?.needsResolve).toBe(true);
+  });
+
+  it('Threads post chuẩn hoá link và tách tác giả', () => {
+    const th = parseSocialLink('https://www.threads.net/@ngochung/post/C9AbCdEfGh/?xmt=AQG');
+    expect(th).toMatchObject({
+      platform: 'threads',
+      kind: 'post',
+      externalId: 'C9AbCdEfGh',
+      canonicalKey: 'th:C9AbCdEfGh',
+      cleanUrl: 'https://www.threads.net/@ngochung/post/C9AbCdEfGh',
+      authorHint: '@ngochung'
+    });
+  });
+
+  it('X / Twitter & link rút gọn t.co', () => {
+    const x = parseSocialLink('https://x.com/nhip_dev/status/1800000000000000001?s=20');
+    const tw = parseSocialLink('https://twitter.com/nhip_dev/status/1800000000000000001');
+    expect(x).toMatchObject({
+      platform: 'x',
+      externalId: '1800000000000000001',
+      canonicalKey: 'x:1800000000000000001',
+      cleanUrl: 'https://x.com/nhip_dev/status/1800000000000000001',
+      authorHint: '@nhip_dev'
+    });
+    expect(tw?.canonicalKey).toBe(x?.canonicalKey);
+    expect(parseSocialLink('https://t.co/AbCdEf12')?.needsResolve).toBe(true);
+  });
+
+  it('Reddit comments, redd.it & share link', () => {
+    const rd = parseSocialLink('https://www.reddit.com/r/vietnam/comments/1abcde/tieu_de_bai/?utm_source=share');
+    const shortRd = parseSocialLink('https://redd.it/1abcde');
+    expect(rd).toMatchObject({
+      platform: 'reddit',
+      externalId: '1abcde',
+      canonicalKey: 'rd:1abcde',
+      authorHint: 'r/vietnam'
+    });
+    expect(shortRd?.canonicalKey).toBe('rd:1abcde');
+    expect(parseSocialLink('https://www.reddit.com/r/vietnam/s/XyZ12345')?.needsResolve).toBe(true);
+  });
+
+  it('Pinterest pin & pin.it', () => {
+    expect(parseSocialLink('https://www.pinterest.com/pin/123456789012345/?nic=v3')).toMatchObject({
+      platform: 'pinterest',
+      externalId: '123456789012345',
+      canonicalKey: 'pin:123456789012345'
+    });
+    expect(parseSocialLink('https://pin.it/5AbCdEf')?.needsResolve).toBe(true);
+  });
+
+  it('nhận diện link có thể tải video (.mp4) và link mua sắm TMĐT', () => {
+    expect(isDownloadableVideoLink(parseSocialLink('https://www.instagram.com/reel/C8xYz123AbC/'))).toBe(true);
+    expect(isDownloadableVideoLink(parseSocialLink('https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG'))).toBe(false);
+    expect(isDownloadableVideoLink(parseSocialLink('https://example.com/blog'))).toBe(false);
+
+    expect(detectShoppingPlatform('Mua ngay https://shopee.vn/ban-phim-co-i.123.456')).toBe('Shopee');
+    expect(detectShoppingPlatform('https://s.shopee.vn/abc123')).toBe('Shopee');
+    expect(detectShoppingPlatform('https://www.lazada.vn/products/a-i123.html')).toBe('Lazada');
+    expect(detectShoppingPlatform('https://tiki.vn/sach-hay-p123.html')).toBe('Tiki');
+    expect(detectShoppingPlatform('https://shop.tiktok.com/view/product/12345')).toBe('TikTok Shop');
+    expect(detectShoppingPlatform('https://youtu.be/dQw4w9WgXcQ')).toBeNull();
   });
 });
 

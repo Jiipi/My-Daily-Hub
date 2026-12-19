@@ -5,6 +5,7 @@ import { useAuth } from '@/app/providers/AuthProvider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePreferences } from '@/features/preferences/queries';
 import { parseSocialLink } from '../../../shared/link-parse';
+import { AmbientBackdrop } from './AmbientBackdrop';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
 import { MobileTabBar } from './MobileTabBar';
@@ -16,14 +17,17 @@ import {
 import { Sidebar } from './Sidebar';
 import { useMobileFabSuppressed } from './mobile-fab';
 import { ViewTransitionBoundary } from './ViewTransitionBoundary';
+import { ZenFocusOverlay } from './ZenFocusOverlay';
 
 // Trang không có hành động tạo mới theo ngữ cảnh → ẩn FAB để không che thanh lưu / nút tải.
-const FAB_HIDDEN_PATHS = ['/settings', '/stream', '/styleguide'];
+const FAB_HIDDEN_PATHS = ['/settings', '/stream', '/styleguide', '/drive', '/genshin'];
 
 // Nhãn đọc màn hình đúng với hành động mà FAB thực sự mở trên từng trang.
 function mobileFabLabelForPath(pathname: string): string {
   if (pathname.startsWith('/calendar')) return 'Tạo sự kiện mới';
   if (pathname.startsWith('/habits')) return 'Tạo thói quen mới';
+  if (pathname.startsWith('/cv')) return 'Ghi CV mới';
+  if (pathname.startsWith('/content')) return 'Tạo dàn ý mới';
   if (pathname.startsWith('/movies')) return 'Thêm phim';
   if (pathname.startsWith('/wardrobe')) return 'Thêm món đồ';
   if (pathname.startsWith('/wealth')) return 'Thêm món chờ mua';
@@ -42,13 +46,10 @@ function defaultQuickCaptureTabForPath(pathname: string): QuickCaptureTab {
 function RouteLoadingFallback() {
   return (
     <div role="status" className="space-y-5" aria-busy="true" aria-label="Đang tải trang">
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-36" />
-        <Skeleton className="h-9 w-72" />
-      </div>
+      <Skeleton className="h-[74px] w-full rounded-xl" />
       <div className="grid gap-4 lg:grid-cols-12">
-        <Skeleton className="h-64 lg:col-span-7 rounded-[var(--radius-lg)]" />
-        <Skeleton className="h-64 lg:col-span-5 rounded-[var(--radius-lg)]" />
+        <Skeleton className="h-64 lg:col-span-7 rounded-xl" />
+        <Skeleton className="h-64 lg:col-span-5 rounded-xl" />
       </div>
     </div>
   );
@@ -207,34 +208,11 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh flex bg-bg text-ink relative isolate">
-      {/* Atmospheric Bento Mesh Glow (adapts live to active Accent & Theme) */}
-      <div
-        aria-hidden="true"
-        className="bento-ambient-mesh fixed inset-0 z-0 pointer-events-none select-none"
+      <AmbientBackdrop
+        showWallpaper={showWallpaper}
+        wallpaperUrl={preferences.wallpaperUrl}
+        wallpaperOpacity={preferences.wallpaperOpacity}
       />
-
-      {/* Subtle tactile grain */}
-      <div
-        aria-hidden="true"
-        className="paper-grain fixed inset-0 z-0 pointer-events-none select-none opacity-[0.016] dark:opacity-[0.025]"
-      />
-
-      {showWallpaper && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
-        >
-          <img
-            src={preferences.wallpaperUrl!}
-            alt=""
-            decoding="async"
-            className="size-full object-cover object-center"
-            style={{ opacity: preferences.wallpaperOpacity }}
-          />
-          {/* Lớp phủ dịu theo theme để chữ trên ảnh nền sáng / nhiều chi tiết vẫn dễ đọc */}
-          <div className="absolute inset-0 bg-bg/35" />
-        </div>
-      )}
 
       <a
         href="#main-content"
@@ -258,7 +236,7 @@ export function AppShell() {
 
         <main
           id="main-content"
-          className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-28 md:pb-10"
+          className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-28 md:pb-12"
         >
           <ViewTransitionBoundary>
             <Suspense fallback={<RouteLoadingFallback />}>
@@ -281,7 +259,7 @@ export function AppShell() {
             if (!handled) openQuickCapture();
           }}
           aria-label={mobileFabLabelForPath(location.pathname)}
-          className="md:hidden fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 size-12 rounded-2xl bg-gradient-to-b from-accent to-[color-mix(in_oklch,var(--accent),black_12%)] text-accent-fg shadow-[0_6px_22px_-4px_var(--accent),0_4px_12px_oklch(0_0_0/0.22),inset_0_1px_0_oklch(1_0_0/0.3)] inline-flex items-center justify-center active:scale-95 transition-transform duration-150 cursor-pointer"
+          className="md:hidden fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 size-12 rounded-xl bg-accent hover:bg-accent-hover text-accent-fg shadow-[var(--shadow-md)] inline-flex items-center justify-center active:scale-95 transition-transform duration-150 cursor-pointer"
         >
           <Plus className="size-5 stroke-[2.25]" aria-hidden="true" />
         </button>
@@ -292,7 +270,7 @@ export function AppShell() {
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
-        onOpenQuickCapture={(t) => openQuickCapture(t)}
+        onOpenQuickCapture={openQuickCapture}
       />
 
       <QuickCaptureSheet
@@ -304,6 +282,8 @@ export function AppShell() {
         defaultTab={captureTab}
         sharePrefill={sharePrefill}
       />
+
+      {authenticated && <ZenFocusOverlay />}
     </div>
   );
 }

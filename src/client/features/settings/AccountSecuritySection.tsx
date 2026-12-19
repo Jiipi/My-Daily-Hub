@@ -194,7 +194,7 @@ export function AccountSecuritySection() {
             ) : (
               <span
                 aria-hidden="true"
-                className="size-11 rounded-full bg-accent text-accent-fg font-display text-base font-bold inline-flex items-center justify-center shrink-0"
+                className="size-11 rounded-full bg-accent text-accent-fg font-display text-base font-normal inline-flex items-center justify-center shrink-0"
               >
                 {initials}
               </span>
@@ -206,7 +206,7 @@ export function AccountSecuritySection() {
               <p className="text-xs text-ink-muted truncate">{user?.email ?? '—'}</p>
               <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                 {user?.googleLinked && (
-                  <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]">
+                  <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs">
                     <CheckCircle2 className="size-3 mr-1" aria-hidden="true" />
                     Đã liên kết Google
                   </Badge>
@@ -214,8 +214,8 @@ export function AccountSecuritySection() {
                 <Badge
                   className={
                     user?.hasPassword
-                      ? 'bg-accent-soft text-accent-soft-fg border border-accent/25 text-[10px]'
-                      : 'bg-surface-2 text-ink-muted border border-border text-[10px]'
+                      ? 'bg-accent-soft text-accent-soft-fg border border-accent/25 text-xs'
+                      : 'bg-surface-2 text-ink-muted border border-border text-xs'
                   }
                 >
                   {user?.hasPassword ? 'Đã bật mật khẩu dự phòng' : 'Chưa đặt mật khẩu dự phòng'}
@@ -271,7 +271,7 @@ export function AccountSecuritySection() {
                   {user?.hasPassword ? 'Đổi mật khẩu tài khoản' : 'Tạo mật khẩu dự phòng'}
                 </span>
               </p>
-              <p className="text-[11px] text-ink-muted leading-relaxed">
+              <p className="text-xs text-ink-muted leading-relaxed">
                 Dùng mật khẩu này khi mở Nhịp ở tiệm net hoặc máy tính công cộng mà không cần đăng
                 nhập Gmail cá nhân.
               </p>
@@ -425,15 +425,15 @@ export function AccountSecuritySection() {
                             {parsed.label}
                           </span>
                           {sess.isCurrent && (
-                            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-[10px]">
+                            <Badge className="bg-status-success-soft text-status-success-fg border border-status-success/30 text-xs">
                               Thiết bị này
                             </Badge>
                           )}
-                          <Badge className="bg-surface-2 text-ink-secondary border border-border text-[10px]">
+                          <Badge className="bg-surface-2 text-ink-secondary border border-border text-xs">
                             {sess.loginMethod === 'google' ? 'Google' : 'Mật khẩu'}
                           </Badge>
                         </div>
-                        <p className="text-[11px] text-ink-muted font-mono truncate mt-0.5">
+                        <p className="text-xs text-ink-muted font-mono truncate mt-0.5">
                           IP {sess.ipHint} · Hoạt động {formatShortVnTime(sess.lastSeenAt)}
                         </p>
                       </div>

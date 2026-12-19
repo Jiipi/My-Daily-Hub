@@ -263,7 +263,7 @@ export function SocialAccountDialog({
             </div>
           </div>
 
-          <p className="text-[11px] text-ink-secondary rounded-xl bg-surface-2/70 border border-border/75 px-3 py-2">
+          <p className="text-xs text-ink-secondary rounded-xl bg-surface-2/70 border border-border/75 px-3 py-2">
             {meta.syncHint}
           </p>
 
@@ -295,7 +295,7 @@ export function SocialAccountDialog({
             <p className="text-xs font-semibold text-ink">Chỉ số hiện tại ({meta.label})</p>
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-1">
-                <Label htmlFor="social-m1" className="text-[11px] text-ink-muted truncate block">
+                <Label htmlFor="social-m1" className="text-xs text-ink-muted truncate block">
                   {meta.metrics.primary}
                 </Label>
                 <Input
@@ -307,7 +307,7 @@ export function SocialAccountDialog({
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="social-m2" className="text-[11px] text-ink-muted truncate block">
+                <Label htmlFor="social-m2" className="text-xs text-ink-muted truncate block">
                   {meta.metrics.secondary}
                 </Label>
                 <Input
@@ -319,7 +319,7 @@ export function SocialAccountDialog({
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="social-m3" className="text-[11px] text-ink-muted truncate block">
+                <Label htmlFor="social-m3" className="text-xs text-ink-muted truncate block">
                   {meta.metrics.tertiary}
                 </Label>
                 <Input
@@ -459,7 +459,7 @@ export function SocialAccountDialog({
                       <span>{meta.credentialLabel}</span>
                     </Label>
                     {editing?.hasCredential && (
-                      <span className="font-mono text-[10px] text-status-success-fg">
+                      <span className="font-mono text-xs text-status-success-fg">
                         Đã lưu: {editing.credentialHint}
                       </span>
                     )}
@@ -480,7 +480,7 @@ export function SocialAccountDialog({
                     }
                     className="bg-surface"
                   />
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                  <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
                     <span>Mã hoá AES-256-GCM trong SQLite, không bao giờ gửi ngược ra trình duyệt.</span>
                     {editing?.hasCredential && (
                       <button

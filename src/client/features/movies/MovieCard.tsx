@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
-  Bookmark,
   Check,
   Clapperboard,
-  Eye,
   ImagePlus,
   MoreHorizontal,
   Pencil,
   Star,
-  Trash2,
-  Tv
+  Trash2
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -33,12 +30,6 @@ export const MOVIE_REGION_TONE: Record<MovieRegion, string> = {
 };
 
 const WATCH_STATUS_ORDER: readonly MovieWatchStatus[] = ['want', 'watching', 'watched'];
-
-const WATCH_STATUS_TONE: Record<MovieWatchStatus, string> = {
-  want: 'border-border bg-surface-2 text-ink-secondary hover:border-accent hover:text-ink',
-  watching: 'border-accent bg-accent-soft text-accent-soft-fg',
-  watched: 'border-border bg-ev-sage-bg text-ev-sage-fg'
-};
 
 const MENU_ITEM =
   'w-full min-h-10 sm:min-h-8 px-2.5 rounded-md flex items-center gap-2 text-xs font-medium text-ink hover:bg-surface-2 cursor-pointer text-left';
@@ -83,16 +74,26 @@ export function MovieCard({
     onEdit(movie, section);
   };
 
+  const statusDotClass =
+    movie.watchStatus === 'watching'
+      ? 'bg-accent'
+      : movie.watchStatus === 'watched'
+        ? 'bg-status-success'
+        : 'bg-white/75';
+
+  const hasValidNetwork =
+    Boolean(movie.network.trim()) && movie.network.trim().toLowerCase() !== 'chưa rõ đài';
+
   return (
     <article
       id={`movie-${movie.id}`}
       className={cn(
-        'flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors duration-180 hover:border-border-strong',
-        highlighted && 'ring-2 ring-accent ring-offset-2 ring-offset-bg'
+        'group flex w-full min-w-0 flex-col gap-2 rounded-xl transition-opacity',
+        highlighted && 'ring-2 ring-accent ring-offset-4 ring-offset-bg'
       )}
     >
-      {/* Khung Poster 2:3 — hover zoom scoped strictly to group/poster */}
-      <div className="group/poster relative aspect-[2/3] w-full overflow-hidden bg-surface-2">
+      {/* Khung Poster 2:3 chuẩn Apple TV / Letterboxd — không bọc hộp CRUD thừa */}
+      <div className="group/poster relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-surface-2 shadow-[var(--shadow-card)] ring-1 ring-inset ring-black/10 dark:ring-white/12 transition-shadow duration-180 [@media(hover:hover)]:group-hover:shadow-[var(--shadow-card-hover)]">
         {showPoster ? (
           <img
             src={movie.posterUrl ?? undefined}
@@ -101,7 +102,7 @@ export function MovieCard({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImageBroken(true)}
-            className="size-full object-cover transition-transform duration-180 group-hover/poster:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover/poster:scale-100"
+            className="size-full object-cover transition-transform duration-200 ease-[var(--ease-spring-out)] [@media(hover:hover)]:group-hover/poster:scale-[1.025] motion-reduce:transition-none motion-reduce:group-hover/poster:scale-100"
           />
         ) : (
           <button
@@ -109,181 +110,175 @@ export function MovieCard({
             onClick={() => onEdit(movie, 'poster')}
             aria-label={`Thêm ảnh poster cho phim ${movie.title}`}
             className={cn(
-              'flex size-full cursor-pointer flex-col items-center justify-center gap-2.5 px-3 py-10 text-center transition-opacity hover:opacity-95',
+              'flex size-full cursor-pointer flex-col items-center justify-center gap-2.5 px-3 py-10 text-center transition-opacity [@media(hover:hover)]:hover:opacity-95',
               MOVIE_REGION_TONE[movie.region]
             )}
           >
             <Clapperboard className="mx-auto size-6 shrink-0" aria-hidden="true" />
-            <p className="line-clamp-3 font-display text-sm font-semibold leading-snug">
+            <p className="line-clamp-3 font-display text-sm font-normal leading-snug">
               {movie.title}
             </p>
-            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[10px] font-medium text-ink">
+            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-ink">
               <ImagePlus className="size-3" aria-hidden="true" />
               Thêm poster
             </span>
           </button>
         )}
 
-        {/* Nút Yêu thích góc trên phải poster — giải phóng chân thẻ cho mobile 2 cột */}
-        <button
-          type="button"
-          onClick={() => onToggleFavorite(movie)}
-          aria-pressed={movie.isFavorite}
-          aria-label={
-            movie.isFavorite ? `Bỏ yêu thích: ${movie.title}` : `Yêu thích: ${movie.title}`
-          }
-          title={movie.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
-          className={cn(
-            'absolute top-2 right-2 z-10 flex size-9 sm:size-8 cursor-pointer items-center justify-center rounded-full border border-border/75 bg-surface/85 backdrop-blur-xs transition-colors hover:bg-surface',
-            movie.isFavorite ? 'text-status-warning' : 'text-ink-secondary hover:text-ink'
-          )}
-        >
-          <Star className={cn('size-4', movie.isFavorite && 'fill-current')} aria-hidden="true" />
-        </button>
+        {/* Top-left: Huy hiệu trạng thái xem gọn trên góc poster (bấm để đổi nhanh) */}
+        <div className="absolute top-2 left-2 z-10">
+          <Popover open={statusOpen} onOpenChange={setStatusOpen}>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={`Đổi trạng thái xem cho ${movie.title} (hiện tại: ${MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]})`}
+                  className="inline-flex min-h-8 sm:min-h-6.5 cursor-pointer items-center gap-1.5 rounded-full bg-black/72 px-2.5 py-0.5 text-xs font-medium text-white backdrop-blur-xs ring-1 ring-white/16 transition-colors [@media(hover:hover)]:hover:bg-black/85"
+                >
+                  <span aria-hidden="true" className={cn('size-1.5 rounded-full shrink-0', statusDotClass)} />
+                  <span>{MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]}</span>
+                </button>
+              }
+            />
+            <PopoverContent className="w-40 space-y-1 p-1.5" align="start">
+              {WATCH_STATUS_ORDER.map((st) => {
+                const active = movie.watchStatus === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setStatusOpen(false);
+                      if (st !== movie.watchStatus) onChangeWatchStatus(movie, st);
+                    }}
+                    className={cn(
+                      MENU_ITEM,
+                      active && 'bg-accent-soft text-accent-soft-fg'
+                    )}
+                  >
+                    <Check
+                      className={cn('size-3.5 shrink-0', active ? 'opacity-100' : 'opacity-0')}
+                      aria-hidden="true"
+                    />
+                    <span>{MOVIE_WATCH_STATUS_LABELS[st]}</span>
+                  </button>
+                );
+              })}
+            </PopoverContent>
+          </Popover>
+        </div>
 
-        {/* Định dạng + Năm góc dưới trái */}
-        <span className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-border bg-surface/92 px-1.5 py-0.5 text-[10px] font-medium leading-tight text-ink-secondary">
+        {/* Top-right: Yêu thích + Menu tuỳ chọn gọn gàng trên góc ảnh */}
+        <div className="absolute top-2 right-2 z-10 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(movie)}
+            aria-pressed={movie.isFavorite}
+            aria-label={
+              movie.isFavorite ? `Bỏ yêu thích: ${movie.title}` : `Yêu thích: ${movie.title}`
+            }
+            title={movie.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+            className={cn(
+              'flex size-8 sm:size-7 cursor-pointer items-center justify-center rounded-full bg-black/68 backdrop-blur-xs ring-1 ring-white/16 transition-colors [@media(hover:hover)]:hover:bg-black/85',
+              movie.isFavorite ? 'text-status-warning' : 'text-white/90'
+            )}
+          >
+            <Star className={cn('size-3.5', movie.isFavorite && 'fill-current')} aria-hidden="true" />
+          </button>
+
+          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={`Tuỳ chọn: ${movie.title}`}
+                  title="Tuỳ chọn"
+                  className="flex size-8 sm:size-7 cursor-pointer items-center justify-center rounded-full bg-black/68 text-white/90 backdrop-blur-xs ring-1 ring-white/16 transition-colors [@media(hover:hover)]:hover:bg-black/85 [@media(hover:hover)]:hover:text-white"
+                >
+                  <MoreHorizontal className="size-3.5" aria-hidden="true" />
+                </button>
+              }
+            />
+            <PopoverContent className="w-48 space-y-1 p-1.5" align="end">
+              <button type="button" className={MENU_ITEM} onClick={() => openEditor('details')}>
+                <Pencil className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                <span>Sửa thông tin</span>
+              </button>
+              <button type="button" className={MENU_ITEM} onClick={() => openEditor('poster')}>
+                <ImagePlus className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                <span>Đổi ảnh poster</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(movie);
+                }}
+                className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
+              >
+                <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>Xoá khỏi tủ</span>
+              </button>
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        {/* Bottom subtle vignette + định dạng & năm */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/75 via-black/25 to-transparent"
+        />
+        <span className="pointer-events-none absolute bottom-2 left-2.5 text-xs font-medium tracking-tight text-white/92 drop-shadow-xs">
           {MOVIE_KIND_LABELS[movie.kind]}
           {movie.year ? ` · ${movie.year}` : ''}
         </span>
       </div>
 
-      {/* Nội dung thông tin phim */}
-      <div className="flex flex-1 flex-col gap-1.5 px-2.5 pt-2.5 sm:px-3 sm:pt-3">
-        <div className="min-w-0 space-y-0.5">
-          <h3
-            className="line-clamp-2 text-sm font-semibold leading-snug text-ink"
-            title={movie.title}
-          >
-            {movie.title}
-          </h3>
-          {showOriginalTitle && (
-            <p className="truncate text-xs text-ink-muted" title={movie.originalTitle ?? undefined}>
-              {movie.originalTitle}
-            </p>
-          )}
-          {movie.note && (
-            <p className="line-clamp-1 text-xs text-ink-secondary" title={movie.note}>
-              {movie.note}
-            </p>
-          )}
-        </div>
+      {/* Typography tối giản chuẩn sản phẩm thương mại bên dưới Poster */}
+      <div className="min-w-0 px-0.5 space-y-0.5">
+        <h3
+          className="line-clamp-1 text-sm font-semibold tracking-[-0.015em] leading-snug text-ink [@media(hover:hover)]:group-hover:text-accent transition-colors"
+          title={movie.title}
+        >
+          {movie.title}
+        </h3>
 
-        {/* Khu vực & Đài phát sóng */}
-        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+        <div className="flex items-center gap-1 text-xs text-ink-muted min-w-0">
           <button
             type="button"
             onClick={() => onFilterRegion(movie.region)}
             title={`Lọc phim ${regionMeta.label}`}
-            className={cn(
-              'inline-flex max-w-full cursor-pointer items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85',
-              MOVIE_REGION_TONE[movie.region]
-            )}
+            className="truncate cursor-pointer [@media(hover:hover)]:hover:text-ink transition-colors"
           >
-            <span className="truncate">{regionMeta.shortLabel}</span>
+            {regionMeta.shortLabel}
           </button>
 
-          {movie.network.trim() &&
-            movie.network.trim().toLowerCase() !== 'chưa rõ đài' && (
+          {hasValidNetwork && (
+            <>
+              <span aria-hidden="true" className="text-ink-muted/45 shrink-0">
+                ·
+              </span>
               <button
                 type="button"
                 onClick={() => onFilterNetwork(movie.network)}
                 title={`Lọc theo đài / nền tảng: ${movie.network}`}
-                className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-accent hover:text-ink"
+                className="truncate cursor-pointer [@media(hover:hover)]:hover:text-ink transition-colors"
               >
-                <Tv className="size-2.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{movie.network}</span>
+                {movie.network}
               </button>
-            )}
+            </>
+          )}
         </div>
-      </div>
 
-      {/* Chân thẻ gọn: chỉ Trạng thái xem + Tuỳ chọn */}
-      <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/60 px-2.5 py-1.5 sm:px-3">
-        <Popover open={statusOpen} onOpenChange={setStatusOpen}>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                aria-label={`Đổi trạng thái xem cho ${movie.title} (hiện tại: ${MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]})`}
-                className={cn(
-                  'inline-flex min-h-10 sm:min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
-                  WATCH_STATUS_TONE[movie.watchStatus]
-                )}
-              >
-                {movie.watchStatus === 'watched' ? (
-                  <Check className="size-3 shrink-0" aria-hidden="true" />
-                ) : movie.watchStatus === 'watching' ? (
-                  <Eye className="size-3 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Bookmark className="size-3 shrink-0" aria-hidden="true" />
-                )}
-                <span>{MOVIE_WATCH_STATUS_LABELS[movie.watchStatus]}</span>
-              </button>
-            }
-          />
-          <PopoverContent className="w-40 space-y-1 p-1.5" align="start">
-            {WATCH_STATUS_ORDER.map((st) => {
-              const active = movie.watchStatus === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setStatusOpen(false);
-                    if (st !== movie.watchStatus) onChangeWatchStatus(movie, st);
-                  }}
-                  className={cn(
-                    MENU_ITEM,
-                    active && 'bg-accent-soft text-accent-soft-fg hover:bg-accent-soft'
-                  )}
-                >
-                  <Check
-                    className={cn('size-3.5 shrink-0', active ? 'opacity-100' : 'opacity-0')}
-                    aria-hidden="true"
-                  />
-                  <span>{MOVIE_WATCH_STATUS_LABELS[st]}</span>
-                </button>
-              );
-            })}
-          </PopoverContent>
-        </Popover>
-
-        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                aria-label={`Tuỳ chọn: ${movie.title}`}
-                title="Tuỳ chọn"
-                className="-mr-1 flex min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink"
-              >
-                <MoreHorizontal className="size-4" aria-hidden="true" />
-              </button>
-            }
-          />
-          <PopoverContent className="w-48 space-y-1 p-1.5" align="end">
-            <button type="button" className={MENU_ITEM} onClick={() => openEditor('details')}>
-              <Pencil className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-              <span>Sửa thông tin</span>
-            </button>
-            <button type="button" className={MENU_ITEM} onClick={() => openEditor('poster')}>
-              <ImagePlus className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-              <span>Đổi ảnh poster</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onDelete(movie);
-              }}
-              className="flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft sm:min-h-8"
-            >
-              <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Xoá khỏi tủ</span>
-            </button>
-          </PopoverContent>
-        </Popover>
+        {movie.note ? (
+          <p className="line-clamp-1 text-xs text-ink-secondary" title={movie.note}>
+            {movie.note}
+          </p>
+        ) : showOriginalTitle ? (
+          <p className="truncate text-xs text-ink-muted" title={movie.originalTitle ?? undefined}>
+            {movie.originalTitle}
+          </p>
+        ) : null}
       </div>
     </article>
   );

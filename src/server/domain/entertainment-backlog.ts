@@ -250,15 +250,61 @@ export async function seedStarterBacklog(db: HubDatabase): Promise<{ seeded: num
   return { seeded: inserted };
 }
 
+interface SavedMoviePickRow {
+  id: string;
+  title: string;
+  kind: 'movie' | 'series' | 'anime';
+  poster_url: string | null;
+  external_source: string;
+  external_id: string | null;
+  is_favorite: number;
+  note: string | null;
+  created_at: string;
+}
+
+function mapSavedMovieToBacklogCandidate(row: SavedMoviePickRow): EntertainmentBacklogItem {
+  const durationBucket: EntertainmentDurationBucket =
+    row.kind === 'anime' ? '30m' : row.kind === 'series' ? '60m' : '2h_plus';
+  const noteText = (row.note ?? '').trim();
+  const moodTag: EntertainmentMoodTag = /cuốn|kịch tính|gay cấn|trinh thám|hành động|kinh dị|thriller/i.test(
+    noteText
+  )
+    ? 'engaging'
+    : /chữa lành|nhẹ|chill|thư giãn|đời thường|slice|hài|tình cảm/i.test(noteText)
+      ? 'chill'
+      : row.is_favorite === 1 || row.kind === 'movie'
+        ? 'engaging'
+        : 'chill';
+  const posterUrl = row.poster_url?.startsWith('/api/media/')
+    ? row.poster_url
+    : sanitizeHttpUrl(row.poster_url);
+
+  return {
+    id: row.id,
+    title: row.title,
+    mediaType: row.kind === 'anime' ? 'anime' : 'movie',
+    durationBucket,
+    moodTag,
+    posterUrl,
+    externalSource: row.external_source,
+    externalId: row.external_id,
+    notes: noteText || 'Từ Tủ Phim đã lưu của bạn',
+    status: 'queued',
+    completedAt: null,
+    createdAt: row.created_at
+  };
+}
+
 export async function pickOneBacklogItem(
   db: HubDatabase,
   input: {
     durationBucket: EntertainmentDurationBucket;
     moodTag: EntertainmentMoodTag;
     excludeIds?: string[];
+    mediaTypes?: EntertainmentMediaType[];
   }
 ): Promise<BacklogPickResult> {
-  const [queuedRows, fbRows, learnedRules] = await Promise.all([
+  const [queuedRows, savedMovieRows, fbRows, learnedRules] = await Promise.all([
     db
       .prepare(
         `SELECT id, title, media_type, duration_bucket, mood_tag, poster_url, external_source, external_id,
@@ -268,6 +314,14 @@ export async function pickOneBacklogItem(
          ORDER BY created_at ASC`
       )
       .all<BacklogRow>(),
+    db
+      .prepare(
+        `SELECT id, title, kind, poster_url, external_source, external_id, is_favorite, note, created_at
+         FROM saved_movies
+         WHERE deleted_at IS NULL AND watch_status IN ('want', 'watching')
+         ORDER BY CASE watch_status WHEN 'watching' THEN 0 ELSE 1 END, is_favorite DESC, created_at DESC`
+      )
+      .all<SavedMoviePickRow>(),
     db
       .prepare(
         `SELECT target_ref_id, vote, reason_tag
@@ -280,7 +334,21 @@ export async function pickOneBacklogItem(
   ]);
 
   const excludeSet = new Set(input.excludeIds ?? []);
-  const allQueued = queuedRows.results.map(mapBacklogRow);
+  const allowedMedia =
+    input.mediaTypes && input.mediaTypes.length > 0 ? new Set(input.mediaTypes) : null;
+  const savedMovieIds = new Set(savedMovieRows.results.map((r) => r.id));
+  const savedMovieTitles = new Set(
+    savedMovieRows.results.map((r) => r.title.trim().toLowerCase())
+  );
+
+  const mappedSavedMovies = savedMovieRows.results.map(mapSavedMovieToBacklogCandidate);
+  const mappedBacklog = queuedRows.results
+    .map(mapBacklogRow)
+    .filter((b) => !savedMovieTitles.has(b.title.trim().toLowerCase()));
+
+  const allQueued = [...mappedSavedMovies, ...mappedBacklog].filter((item) =>
+    allowedMedia ? allowedMedia.has(item.mediaType) : true
+  );
   const candidates = allQueued.filter((item) => !excludeSet.has(item.id));
 
   if (candidates.length === 0) {
@@ -325,6 +393,7 @@ export async function pickOneBacklogItem(
     }
 
     if (exactMood) score += 40;
+    if (savedMovieIds.has(item.id)) score += 30;
     score += penaltyByItem.get(item.id) ?? 0;
 
     if (preferFastPaced && (item.durationBucket === '30m' || item.moodTag === 'engaging')) {

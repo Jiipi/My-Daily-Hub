@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nhịp</string>
+    <string name="share_save_label">Lưu nhanh vào Nhịp</string>
+    <string name="process_text_label">Lưu vào Nhịp</string>
+    <string name="qs_tile_label">Bong bóng Nhịp</string>
+    <string name="bubble_channel_name">Bong bóng thao tác nhanh Nhịp</string>
+    <string name="bubble_channel_desc">Giữ bong bóng nổi hoạt động để lưu link, tải video và thao tác nhanh trên ứng dụng khác</string>
+</resources>

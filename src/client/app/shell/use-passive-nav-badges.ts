@@ -53,6 +53,16 @@ export function usePassiveNavBadges(todayVn: string): Record<string, NavBadgeInf
       );
       if (hasDeal) out.wealth = { dotTone: 'success' };
       else if (hasWealthAlert) out.wealth = { dotTone: 'warning' };
+
+      if (briefing.conditionalCards.some((c) => c.type === 'genshin_resin')) {
+        out.genshin = { dotTone: 'warning' };
+      }
+      if (briefing.conditionalCards.some((c) => c.type === 'gdrive_quota')) {
+        out.drive = { dotTone: 'danger' };
+      }
+      if (briefing.conditionalCards.some((c) => c.type === 'cv_followup')) {
+        out.cv = { dotTone: 'warning' };
+      }
     }
     return out;
   }, [queryClient, todayVn, cacheRevision]);

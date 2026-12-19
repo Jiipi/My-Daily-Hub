@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
+import { motion, MotionConfig } from 'motion/react';
 import {
   ArrowRight,
   Eye,
@@ -80,7 +80,9 @@ export function LoginPage({
   localDevDemoAccount,
   onAuthenticated
 }: LoginPageProps) {
-  const { resolvedTheme, toggleTheme } = useTheme();
+  const { resolvedTheme, toggleTheme, reducedMotion } = useTheme();
+  const motionReduced =
+    reducedMotion === 'always' ? 'always' : reducedMotion === 'never' ? 'never' : 'user';
   const [nowParts, setNowParts] = useState(() => getVnDateParts());
 
   // Login form state
@@ -191,49 +193,40 @@ export function LoginPage({
         : null;
 
   return (
+    <MotionConfig reducedMotion={motionReduced}>
     <div className="min-h-dvh bg-bg text-ink flex flex-col relative isolate overflow-hidden">
       <div
         aria-hidden="true"
         className="bento-ambient-mesh fixed inset-0 z-0 pointer-events-none select-none"
       />
-      <div
-        aria-hidden="true"
-        className="paper-grain fixed inset-0 z-0 pointer-events-none opacity-[0.02] dark:opacity-[0.03]"
-      />
-      <div
-        aria-hidden="true"
-        className="fixed left-1/2 -translate-x-1/2 -top-36 w-[36rem] h-80 rounded-full blur-3xl z-0 pointer-events-none opacity-45 dark:opacity-35"
-        style={{
-          background: 'radial-gradient(circle, var(--accent) 0%, transparent 72%)'
-        }}
-      />
 
-      <header className="relative z-10 mx-3 sm:mx-6 mt-3 h-14 rounded-[20px] glass-panel px-4 sm:px-5 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="size-7 rounded-xl bg-gradient-to-br from-accent to-accent-hover text-accent-fg shadow-[0_4px_12px_-3px_var(--accent)] inline-flex items-center justify-center font-display text-sm font-bold"
+      <div className="relative z-10 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3">
+        <header className="h-12 rounded-2xl glass-panel px-3.5 sm:px-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="size-7 rounded-lg bg-accent text-accent-fg inline-flex items-center justify-center font-display text-sm font-normal"
+            >
+              N
+            </span>
+            <span className="font-display text-base font-normal tracking-tight">Nhịp</span>
+            <span className="hidden sm:inline text-xs text-ink-muted">
+              · Không gian điều phối cá nhân
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={toggleTheme}
+            aria-label={
+              resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
+            }
           >
-            N
-          </span>
-          <span className="font-display text-lg font-semibold tracking-tight">Nhịp</span>
-          <span className="hidden sm:inline text-xs text-ink-muted">
-            · Không gian điều phối cá nhân
-          </span>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          onClick={toggleTheme}
-          aria-label={
-            resolvedTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
-          }
-          className="min-h-10 min-w-10 sm:min-h-8 sm:min-w-8 rounded-xl"
-        >
-          {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </Button>
-      </header>
+            {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </Button>
+        </header>
+      </div>
 
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 py-8 sm:py-10">
         <motion.div
@@ -247,7 +240,7 @@ export function LoginPage({
             <p className="font-mono text-xs uppercase tracking-[0.14em] text-ink-muted">
               {dateText}
             </p>
-            <p className="font-display text-5xl sm:text-6xl font-semibold tracking-tight tabular-nums text-ink leading-none">
+            <p className="font-display text-5xl sm:text-6xl font-normal tracking-tight tabular-nums text-ink leading-none">
               {hhmm}
             </p>
             <p className="text-sm text-ink-secondary pt-1">{greeting}</p>
@@ -258,10 +251,10 @@ export function LoginPage({
             animate={shakeTick > 0 ? { x: [0, -6, 6, -4, 4, 0] } : undefined}
             transition={{ duration: 0.28 }}
           >
-            <Card variant="glass" className="w-full">
+            <Card className="w-full">
               <CardContent className="p-6 space-y-5">
                 <div className="flex items-center gap-3">
-                  <div className="size-10 rounded-xl bg-accent-soft text-accent-soft-fg flex items-center justify-center shrink-0">
+                  <div className="size-10 rounded-md bg-surface-2 text-ink border border-border flex items-center justify-center shrink-0">
                     {isSetupMode ? (
                       <UserPlus className="size-4.5" aria-hidden="true" />
                     ) : (
@@ -269,7 +262,7 @@ export function LoginPage({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h1 className="font-display text-xl font-semibold leading-tight text-ink">
+                    <h1 className="font-display text-[22px] font-normal leading-tight text-ink">
                       {isSetupMode ? 'Khởi tạo tài khoản chủ sở hữu' : 'Đăng nhập Nhịp'}
                     </h1>
                     <p className="text-xs text-ink-muted">
@@ -401,7 +394,7 @@ export function LoginPage({
                       <>
                         <a
                           href="/api/auth/google/start"
-                          className="w-full min-h-12 px-4 rounded-xl border border-accent/45 bg-surface hover:bg-accent-soft/60 text-ink shadow-[var(--shadow-md)] ring-1 ring-accent/15 transition-all flex items-center justify-center gap-2.5 text-sm font-semibold"
+                          className="w-full min-h-12 px-4 rounded-xl border border-accent/45 bg-surface [@media(hover:hover)]:hover:bg-accent-soft/60 active:scale-[0.985] text-ink shadow-[var(--shadow-md)] ring-1 ring-accent/15 transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[var(--ease-spring-out)] flex items-center justify-center gap-2.5 text-sm font-semibold"
                         >
                           <GoogleMark />
                           <span>Tiếp tục với Google</span>
@@ -418,7 +411,7 @@ export function LoginPage({
                         )}
 
                         {!passwordLoginAvailable && (
-                          <p className="text-[11px] text-ink-muted leading-relaxed text-center">
+                          <p className="text-xs text-ink-muted leading-relaxed text-center">
                             Sau khi vào bằng Google, bạn có thể đặt thêm mật khẩu dự phòng trong Cài đặt
                             để đăng nhập tiện ở tiệm net / máy lạ.
                           </p>
@@ -427,7 +420,7 @@ export function LoginPage({
                         {showPasswordForm && (
                           <div className="relative flex items-center py-0.5">
                             <div className="flex-1 border-t border-border/80" />
-                            <span className="px-3 text-[11px] font-medium text-ink-muted">
+                            <span className="px-3 text-xs font-medium text-ink-muted">
                               hoặc dùng mật khẩu dự phòng
                             </span>
                             <div className="flex-1 border-t border-border/80" />
@@ -537,7 +530,7 @@ export function LoginPage({
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-border/70 flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
+                <div className="pt-2 border-t border-border/70 flex items-center justify-center gap-1.5 text-xs text-ink-muted">
                   <ShieldCheck
                     className="size-3.5 text-status-success shrink-0"
                     aria-hidden="true"
@@ -550,5 +543,6 @@ export function LoginPage({
         </motion.div>
       </main>
     </div>
+    </MotionConfig>
   );
 }

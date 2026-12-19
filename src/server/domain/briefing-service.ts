@@ -42,6 +42,7 @@ import { syncYoutubeRssSignals } from './content-engine';
 import { loadActiveLearnedRulesByDomain, runWeeklyRuleDistillation } from './memory-engine';
 import { purgeExpiredMediaLookupCache } from './entertainment-backlog';
 import { loadOrRefreshWeeklyFashionDigest } from './wardrobe-intelligence';
+import { cleanupOrphanVideoDownloads } from './video-download';
 import { buildSanitizedBriefingPrompt } from '../privacy/airlock';
 import { generateSanitizedBriefingLine } from '../ai/client';
 
@@ -265,12 +266,16 @@ export async function buildTodayBriefing(
     mitRows,
     calRows,
     plannerEventRows,
+    scheduledTaskRows,
     reviewRow,
     wornLogs,
     negFeedback,
     maintenanceAssets,
     watchedGames,
-    latestIdeaRow
+    latestIdeaRow,
+    genshinRows,
+    gdriveRows,
+    appsTrackerRow
   ] = await Promise.all([
     loadProfileDna(db),
     getWeatherOverridePreset(db),
@@ -356,6 +361,24 @@ export async function buildTodayBriefing(
       }>(),
     db
       .prepare(
+        `SELECT id, title, scheduled_start, scheduled_end
+         FROM tasks
+         WHERE status != 'archived'
+           AND scheduled_start IS NOT NULL
+           AND scheduled_end IS NOT NULL
+           AND substr(scheduled_start, 1, 10) <= ?
+           AND substr(scheduled_end, 1, 10) >= ?
+         ORDER BY scheduled_start ASC`
+      )
+      .bind(dateVn, dateVn)
+      .all<{
+        id: string;
+        title: string;
+        scheduled_start: string;
+        scheduled_end: string;
+      }>(),
+    db
+      .prepare(
         `SELECT week_vn, worked_well, blocked_by, change_one_thing, energy_level, created_at
          FROM weekly_reviews WHERE week_vn = ?`
       )
@@ -399,7 +422,25 @@ export async function buildTodayBriefing(
         outline_json: string;
         status: 'draft' | 'copied_to_studio' | 'archived';
         created_at: string;
-      }>()
+      }>(),
+    db
+      .prepare(`SELECT id, label, nickname, daily_note_json FROM genshin_accounts`)
+      .all<{ id: string; label: string; nickname: string; daily_note_json: string | null }>(),
+    db
+      .prepare(
+        `SELECT id, email, label, quota_limit_bytes, quota_usage_bytes, sync_status FROM gdrive_accounts`
+      )
+      .all<{
+        id: string;
+        email: string;
+        label: string | null;
+        quota_limit_bytes: number;
+        quota_usage_bytes: number;
+        sync_status: string;
+      }>(),
+    db
+      .prepare(`SELECT data_json FROM tracker_docs WHERE id = 'apps'`)
+      .first<{ data_json: string }>()
   ]);
 
   const coolingSummary = await loadCoolingVaultSummary(db, wardrobeItems.length);
@@ -456,9 +497,27 @@ export async function buildTodayBriefing(
     );
   });
 
-  const calendarEvents: CalendarEventItem[] = [...googleEvents, ...plannerEvents].sort(
-    (a, b) => a.timeSlot.localeCompare(b.timeSlot) || a.id.localeCompare(b.id)
+  const scheduledTaskEvents: CalendarEventItem[] = scheduledTaskRows.results.map((t) =>
+    plannerEventToCalendarItem(
+      {
+        id: `task-${t.id}`,
+        title: t.title,
+        start_at: t.scheduled_start,
+        end_at: t.scheduled_end,
+        all_day: 0,
+        category: 'deep_work',
+        location_mode: 'indoor',
+        formality: 'casual'
+      },
+      dateVn
+    )
   );
+
+  const calendarEvents: CalendarEventItem[] = [
+    ...googleEvents,
+    ...plannerEvents,
+    ...scheduledTaskEvents
+  ].sort((a, b) => a.timeSlot.localeCompare(b.timeSlot) || a.id.localeCompare(b.id));
 
   const calendarHash = JSON.stringify(
     calendarEvents.map((e) => `${e.timeSlot}:${e.sanitizedCategory}:${e.locationMode}:${e.formality}`)
@@ -682,6 +741,104 @@ export async function buildTodayBriefing(
       } catch {
         // Bỏ qua nếu JSON tracker bất thường
       }
+    }
+  }
+
+  // --- Cảnh báo Thông minh Đa phân hệ (Genshin Nhựa tràn · Google Drive đầy/hết hạn · CV quá 10 ngày) ---
+  let genshinAlertsAdded = 0;
+  for (const acc of genshinRows.results) {
+    if (genshinAlertsAdded >= 2 || !acc.daily_note_json) continue;
+    try {
+      const note = JSON.parse(acc.daily_note_json) as {
+        currentResin?: number;
+        maxResin?: number;
+        fetchedAt?: string;
+        transformer?: { obtained?: boolean; ready?: boolean };
+      };
+      const maxResin = Math.max(160, Number(note.maxResin) || 200);
+      const baseResin = Number(note.currentResin) || 0;
+      const fetchedMs = note.fetchedAt ? Date.parse(note.fetchedAt) : NaN;
+      const gained = Number.isFinite(fetchedMs)
+        ? Math.floor(Math.max(0, Date.now() - fetchedMs) / (8 * 60 * 1000))
+        : 0;
+      const liveResin = Math.min(maxResin, baseResin + gained);
+      const transformerReady = Boolean(note.transformer?.obtained && note.transformer?.ready);
+      const accountName = acc.label || acc.nickname || 'Genshin';
+
+      if (liveResin >= 180 || transformerReady) {
+        genshinAlertsAdded++;
+        const parts: string[] = [];
+        if (liveResin >= 180) parts.push(`Nhựa ~${liveResin}/${maxResin}`);
+        if (transformerReady) parts.push('Máy Biến Đổi đã sẵn sàng');
+        conditionalCards.push({
+          id: `alert-genshin-${acc.id}`,
+          type: 'genshin_resin',
+          refId: acc.id,
+          title: `Genshin (${accountName}): ${liveResin >= maxResin ? 'Nhựa đã đầy!' : parts[0]}`,
+          subtitle: parts.join(' · ') + ' — vào xả nhựa kẻo phí hồi phục.',
+          badgeText: liveResin >= maxResin ? 'Đầy nhựa' : `${liveResin}/${maxResin}`,
+          actionLabel: 'Mở Genshin'
+        });
+      }
+    } catch {
+      // bỏ qua JSON lỗi
+    }
+  }
+
+  let gdriveAlertsAdded = 0;
+  for (const gd of gdriveRows.results) {
+    if (gdriveAlertsAdded >= 2) continue;
+    const isExpired = gd.sync_status === 'token_expired';
+    const pct =
+      gd.quota_limit_bytes > 0
+        ? Math.round((gd.quota_usage_bytes / gd.quota_limit_bytes) * 100)
+        : 0;
+    const isFull = pct >= 90;
+    if (isExpired || isFull) {
+      gdriveAlertsAdded++;
+      const name = gd.label || gd.email;
+      conditionalCards.push({
+        id: `alert-gdrive-${gd.id}`,
+        type: 'gdrive_quota',
+        refId: gd.id,
+        title: isExpired
+          ? `Google Drive (${name}): Hết hạn kết nối`
+          : `Google Drive (${name}): Đã dùng ${pct}% dung lượng`,
+        subtitle: isExpired
+          ? 'Bấm nối lại OAuth để tiếp tục theo dõi dung lượng và dọn tệp nặng.'
+          : 'Mở tab Top tệp nặng hoặc Thùng rác để giải phóng bộ nhớ.',
+        badgeText: isExpired ? 'Hết hạn token' : `${pct}% đầy`,
+        actionLabel: 'Mở Drive'
+      });
+    }
+  }
+
+  if (appsTrackerRow?.data_json) {
+    try {
+      const parsedApps = JSON.parse(appsTrackerRow.data_json) as {
+        list?: Array<{ id?: string; co?: string; date?: string; status?: string }>;
+      };
+      const staleCutoff = addDaysVn(dateVn, -10);
+      const staleApps = (parsedApps.list ?? []).filter(
+        (a) => a.status === 'sent' && typeof a.date === 'string' && a.date <= staleCutoff
+      );
+      if (staleApps.length > 0) {
+        const firstCo = staleApps[0]?.co || 'công ty';
+        conditionalCards.push({
+          id: `alert-cv-followup-${staleApps.length}`,
+          type: 'cv_followup',
+          refId: staleApps[0]?.id ?? 'apps',
+          title: `Có ${staleApps.length} CV gửi quá 10 ngày chưa phản hồi`,
+          subtitle:
+            staleApps.length === 1
+              ? `Hồ sơ tại ${firstCo} đã gửi từ ${formatDdMmVn(staleApps[0].date!)} — cân nhắc gửi mail hỏi thăm hoặc cập nhật trạng thái.`
+              : `Gồm ${firstCo} và ${staleApps.length - 1} nơi khác — rà soát để hỏi thăm hoặc đóng đơn cũ.`,
+          badgeText: `${staleApps.length} CV chờ`,
+          actionLabel: 'Rà soát CV'
+        });
+      }
+    } catch {
+      // bỏ qua JSON lỗi
     }
   }
 
@@ -927,6 +1084,7 @@ export async function runNightlyMaintenanceJob(env: Env): Promise<void> {
   );
 
   await runIsolated('media_cache_cleanup', () => purgeExpiredMediaLookupCache(env.DB));
+  await runIsolated('video_download_cleanup', () => cleanupOrphanVideoDownloads());
   await runIsolated('youtube_rss_sync', () => syncYoutubeRssSignals(env));
 
   // Điểm tin thời trang cuối tuần (Thứ 7 / Chủ Nhật) ánh xạ thẳng vào đồ sẵn có

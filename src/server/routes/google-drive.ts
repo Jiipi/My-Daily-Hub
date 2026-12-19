@@ -26,6 +26,7 @@ import {
 } from '../domain/google-drive';
 
 export const googleDriveRoutes = new Hono<{ Bindings: Env }>();
+export const publicGoogleDriveRoutes = new Hono<{ Bindings: Env }>();
 
 interface GDriveAccountRow {
   id: string;
@@ -106,7 +107,10 @@ async function getValidAccessTokenForRow(
 
   if (!refreshed.ok) {
     await env.DB.prepare(
-      `UPDATE gdrive_accounts SET sync_status = ?, sync_message = ?, updated_at = ? WHERE id = ?`
+      `UPDATE gdrive_accounts
+       SET access_token_cipher = NULL, token_expires_at = NULL,
+           sync_status = ?, sync_message = ?, updated_at = ?
+       WHERE id = ?`
     )
       .bind(refreshed.status, refreshed.messageVi, new Date().toISOString(), row.id)
       .run();
@@ -114,11 +118,24 @@ async function getValidAccessTokenForRow(
   }
 
   const accessCipher = await encryptSecret(env, refreshed.accessToken);
-  await env.DB.prepare(
-    `UPDATE gdrive_accounts SET access_token_cipher = ?, token_expires_at = ?, updated_at = ? WHERE id = ?`
-  )
-    .bind(accessCipher, refreshed.expiresAtIso, new Date().toISOString(), row.id)
-    .run();
+  const rotatedRefreshCipher = refreshed.rotatedRefreshToken
+    ? await encryptSecret(env, refreshed.rotatedRefreshToken)
+    : null;
+  if (rotatedRefreshCipher) {
+    await env.DB.prepare(
+      `UPDATE gdrive_accounts
+       SET refresh_token_cipher = ?, access_token_cipher = ?, token_expires_at = ?, updated_at = ?
+       WHERE id = ?`
+    )
+      .bind(rotatedRefreshCipher, accessCipher, refreshed.expiresAtIso, new Date().toISOString(), row.id)
+      .run();
+  } else {
+    await env.DB.prepare(
+      `UPDATE gdrive_accounts SET access_token_cipher = ?, token_expires_at = ?, updated_at = ? WHERE id = ?`
+    )
+      .bind(accessCipher, refreshed.expiresAtIso, new Date().toISOString(), row.id)
+      .run();
+  }
 
   return { ok: true, accessToken: refreshed.accessToken };
 }
@@ -186,7 +203,7 @@ googleDriveRoutes.post('/gdrive/oauth/start', async (c) => {
   return c.json({ ok: true, authUrl });
 });
 
-googleDriveRoutes.get('/gdrive/oauth/callback', async (c) => {
+publicGoogleDriveRoutes.get('/gdrive/oauth/callback', async (c) => {
   const oauthError = c.req.query('error');
   const stateParam = c.req.query('state') ?? '';
   const code = c.req.query('code') ?? '';
@@ -314,11 +331,22 @@ async function syncSingleDriveAccountRow(
   const nowIso = new Date().toISOString();
 
   if (!about.ok) {
-    await env.DB.prepare(
-      `UPDATE gdrive_accounts SET sync_status = ?, sync_message = ?, updated_at = ? WHERE id = ?`
-    )
-      .bind(about.status, about.messageVi, nowIso, row.id)
-      .run();
+    if (about.status === 'token_expired') {
+      await env.DB.prepare(
+        `UPDATE gdrive_accounts
+         SET access_token_cipher = NULL, token_expires_at = NULL,
+             sync_status = ?, sync_message = ?, updated_at = ?
+         WHERE id = ?`
+      )
+        .bind(about.status, about.messageVi, nowIso, row.id)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `UPDATE gdrive_accounts SET sync_status = ?, sync_message = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(about.status, about.messageVi, nowIso, row.id)
+        .run();
+    }
   } else {
     await env.DB.prepare(
       `UPDATE gdrive_accounts
@@ -397,6 +425,16 @@ googleDriveRoutes.get('/gdrive/accounts/:id/files', async (c) => {
   });
 
   if (!listed.ok) {
+    if (listed.status === 401) {
+      await c.env.DB.prepare(
+        `UPDATE gdrive_accounts
+         SET access_token_cipher = NULL, token_expires_at = NULL,
+             sync_status = 'token_expired', sync_message = ?, updated_at = ?
+         WHERE id = ?`
+      )
+        .bind(listed.messageVi, new Date().toISOString(), row.id)
+        .run();
+    }
     return c.json({ error: 'DRIVE_LIST_ERROR', message: listed.messageVi }, 400);
   }
 
@@ -423,17 +461,35 @@ googleDriveRoutes.get('/gdrive/heavy-files', async (c) => {
             .all<GDriveAccountRow>()
         ).results;
 
+  const failedAccounts: Array<{ id: string; email: string; message: string }> = [];
   const perAccount = await Promise.all(
     rows.map(async (row) => {
       const tokenRes = await getValidAccessTokenForRow(c.env, row, c.req.url);
-      if (!tokenRes.ok) return [] as GDriveFileItem[];
+      if (!tokenRes.ok) {
+        failedAccounts.push({ id: row.id, email: row.email, message: tokenRes.messageVi });
+        return [] as GDriveFileItem[];
+      }
       const res = await listGoogleDriveTopHeavyFiles({
         accessToken: tokenRes.accessToken,
         mode,
         limit: 25,
         accountMeta: { id: row.id, email: row.email, label: row.label }
       });
-      return res.ok ? res.items : [];
+      if (!res.ok) {
+        if (res.status === 401) {
+          await c.env.DB.prepare(
+            `UPDATE gdrive_accounts
+             SET access_token_cipher = NULL, token_expires_at = NULL,
+                 sync_status = 'token_expired', sync_message = ?, updated_at = ?
+             WHERE id = ?`
+          )
+            .bind(res.messageVi, new Date().toISOString(), row.id)
+            .run();
+        }
+        failedAccounts.push({ id: row.id, email: row.email, message: res.messageVi });
+        return [] as GDriveFileItem[];
+      }
+      return res.items;
     })
   );
 
@@ -442,7 +498,12 @@ googleDriveRoutes.get('/gdrive/heavy-files', async (c) => {
     .sort((a, b) => b.sizeBytes - a.sizeBytes)
     .slice(0, 40);
 
-  return c.json({ mode, items: merged });
+  return c.json({
+    mode,
+    items: merged,
+    failedAccountsCount: failedAccounts.length,
+    failedAccounts
+  });
 });
 
 googleDriveRoutes.patch('/gdrive/accounts/:id', async (c) => {

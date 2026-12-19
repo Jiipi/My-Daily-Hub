@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nhip" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/nhip_accent</item>
+        <item name="colorPrimaryDark">@color/nhip_accent_dark</item>
+        <item name="colorAccent">@color/nhip_accent</item>
+        <item name="android:windowBackground">@color/nhip_bg</item>
+        <item name="android:statusBarColor">@color/nhip_bg</item>
+        <item name="android:navigationBarColor">@color/nhip_bg</item>
+    </style>
+
+    <style name="Theme.Nhip.TranslucentSheet" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/nhip_accent</item>
+        <item name="colorAccent">@color/nhip_accent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.42</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

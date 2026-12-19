@@ -8,6 +8,7 @@ import {
   storeWallpaperImage
 } from '../storage/media-store';
 import { addDaysVn, getVnDateParts } from '../../shared/date-vn';
+import { parseVietnameseQuickAdd } from '../../shared/nl-parse';
 import {
   expandPlannerEventInRange,
   normalizeRecurrenceDays,
@@ -18,6 +19,7 @@ import {
 } from '../../shared/recurrence';
 import { isValidIsoDate } from '../../shared/url-safety';
 import {
+  CreateFocusSessionSchema,
   CreateHabitSchema,
   CreatePlannerEventSchema,
   CreateTaskSchema,
@@ -32,6 +34,8 @@ import {
 import type {
   CalendarCategory,
   EventColor,
+  FocusSessionRecord,
+  FocusSessionsSummaryResponse,
   FormalityLevel,
   Habit,
   HabitLog,
@@ -42,19 +46,25 @@ import type {
   ProjectStatus,
   ProjectWip,
   TaskPriority,
+  TaskRecurrenceRule,
   TaskStatus,
+  TaskSubtask,
   UnifiedCalendarItem,
   UserPreferences
 } from '../../shared/types';
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   theme: 'system',
-  accent: 'cobalt',
+  accent: 'coral',
+  customAccentHex: '#cc785c',
+  density: 'comfortable',
+  pinnedNavIds: ['today', 'calendar', 'tasks', 'habits', 'wardrobe'],
   weekStartsOn: 1,
   timeFormat: '24h',
   defaultCalendarView: 'week',
   reducedMotion: 'system',
-  showTemplateSchedule: true,
+  showTemplateSchedule: false,
+  roadmapModeEnabled: false,
   wallpaperEnabled: false,
   wallpaperUrl: null,
   wallpaperOpacity: 0.3
@@ -122,6 +132,8 @@ interface TaskRow {
   priority: TaskPriority;
   status: TaskStatus;
   sort_order: number;
+  recurrence_rule?: TaskRecurrenceRule | null;
+  subtasks_json?: string | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -144,6 +156,8 @@ interface HabitRow {
   name: string;
   color: EventColor;
   target_per_week: number;
+  daily_target?: number | null;
+  unit_label?: string | null;
   sort_order: number;
   archived_at: string | null;
   created_at: string;
@@ -217,6 +231,86 @@ function parseTimeSlotToRange(
   };
 }
 
+function parseSubtasksJson(raw: string | null | undefined): TaskSubtask[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const list: TaskSubtask[] = [];
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        typeof (item as { title?: unknown }).title === 'string'
+      ) {
+        const title = (item as { title: string }).title.trim();
+        if (!title) continue;
+        list.push({
+          id: (item as { id: string }).id.slice(0, 64),
+          title: title.slice(0, 140),
+          done: Boolean((item as { done?: unknown }).done)
+        });
+        if (list.length >= 30) break;
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+function getDayOfWeekFromIsoDate(dateVn: string): number {
+  const [y, m, d] = dateVn.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function computeNextRecurrenceDateVn(baseDateVn: string, rule: TaskRecurrenceRule): string {
+  if (rule === 'daily') {
+    return addDaysVn(baseDateVn, 1);
+  }
+  if (rule === 'weekdays') {
+    let cursor = addDaysVn(baseDateVn, 1);
+    for (let i = 0; i < 7; i++) {
+      const dow = getDayOfWeekFromIsoDate(cursor);
+      if (dow >= 1 && dow <= 5) return cursor;
+      cursor = addDaysVn(cursor, 1);
+    }
+    return cursor;
+  }
+  if (rule === 'weekly') {
+    return addDaysVn(baseDateVn, 7);
+  }
+  // monthly — giữ ngày trong tháng hoặc kẹp vào ngày cuối tháng tiếp theo
+  const [y, m, d] = baseDateVn.split('-').map(Number);
+  const nextMonthIndex = m; // 0-indexed next month = current 1-indexed month
+  const targetYear = y + Math.floor(nextMonthIndex / 12);
+  const targetMonthZero = nextMonthIndex % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonthZero + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d, lastDay);
+  return `${targetYear}-${String(targetMonthZero + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function shiftScheduledIsoDate(
+  isoLocal: string | null,
+  fromDateVn: string,
+  toDateVn: string
+): string | null {
+  if (!isoLocal || !isoLocal.includes('T')) return null;
+  const [origDate, timePart] = isoLocal.split('T');
+  if (!origDate || !timePart) return null;
+  if (origDate === fromDateVn) {
+    return `${toDateVn}T${timePart}`;
+  }
+  const origMs = Date.parse(`${origDate}T00:00:00Z`);
+  const fromMs = Date.parse(`${fromDateVn}T00:00:00Z`);
+  if (!Number.isFinite(origMs) || !Number.isFinite(fromMs)) {
+    return `${toDateVn}T${timePart}`;
+  }
+  const deltaDays = Math.round((origMs - fromMs) / 86_400_000);
+  return `${addDaysVn(toDateVn, deltaDays)}T${timePart}`;
+}
+
 function mapTask(row: TaskRow): PlannerTask {
   return {
     id: row.id,
@@ -229,6 +323,8 @@ function mapTask(row: TaskRow): PlannerTask {
     priority: row.priority,
     status: row.status,
     sortOrder: row.sort_order,
+    recurrenceRule: row.recurrence_rule ?? null,
+    subtasks: parseSubtasksJson(row.subtasks_json),
     completedAt: row.completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -255,6 +351,8 @@ function mapHabit(row: HabitRow): Habit {
     name: row.name,
     color: row.color,
     targetPerWeek: row.target_per_week,
+    dailyTarget: Math.max(1, Math.min(100, Number(row.daily_target ?? 1) || 1)),
+    unitLabel: row.unit_label?.trim() ? row.unit_label.trim() : null,
     sortOrder: row.sort_order,
     archivedAt: row.archived_at,
     createdAt: row.created_at
@@ -584,6 +682,18 @@ plannerRoutes.patch('/events/:id', async (c) => {
     )
   ];
 
+  const [evDate, evTimeRaw] = nextStartAt.split('T');
+  const evTime = !nextAllDay && evTimeRaw ? evTimeRaw.slice(0, 5) : null;
+  if (evDate && isValidIsoDate(evDate)) {
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE social_posts
+         SET scheduled_date_vn = ?, scheduled_time = COALESCE(?, scheduled_time), updated_at = ?
+         WHERE calendar_event_id = ?`
+      ).bind(evDate, evTime && /^\d{2}:\d{2}$/.test(evTime) ? evTime : null, nowIso, id)
+    );
+  }
+
   if (affectsToday) {
     stmts.push(
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
@@ -647,7 +757,8 @@ plannerRoutes.delete('/events/:id', async (c) => {
   }
 
   const stmts: HubPreparedStatement[] = [
-    c.env.DB.prepare(`DELETE FROM planner_events WHERE id = ?`).bind(id)
+    c.env.DB.prepare(`DELETE FROM planner_events WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE social_posts SET calendar_event_id = NULL WHERE calendar_event_id = ?`).bind(id)
   ];
 
   if (plannerEventTouchesDateVn(existingMapped, dateVn)) {
@@ -706,7 +817,8 @@ plannerRoutes.get('/tasks', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.title, t.notes, t.project_id, t.due_date_vn,
             t.scheduled_start, t.scheduled_end, t.priority, t.status,
-            t.sort_order, t.completed_at, t.created_at, t.updated_at,
+            t.sort_order, t.recurrence_rule, t.subtasks_json,
+            t.completed_at, t.created_at, t.updated_at,
             m.id AS mit_id, m.slot AS mit_slot
      FROM tasks t
      LEFT JOIN daily_mits m ON m.task_id = t.id AND m.date_vn = ?
@@ -742,6 +854,15 @@ plannerRoutes.post('/tasks', async (c) => {
   }
 
   const input = parsed.output;
+  const nlParsed = input.parseNaturalLanguage
+    ? parseVietnameseQuickAdd(input.title, getVnDateParts().dateVn)
+    : null;
+  const resolvedTitle = nlParsed?.title.trim() || input.title;
+  const resolvedDueDateVn = input.dueDateVn ?? nlParsed?.dueDateVn ?? null;
+  const resolvedScheduledStart = input.scheduledStart ?? nlParsed?.scheduledStart ?? null;
+  const resolvedScheduledEnd = input.scheduledEnd ?? nlParsed?.scheduledEnd ?? null;
+  const resolvedPriority = input.priority > 0 ? input.priority : (nlParsed?.priority ?? 0);
+
   const id = `task-${crypto.randomUUID().slice(0, 10)}`;
   const nowIso = new Date().toISOString();
   const normalizedProjectId = input.projectId ? input.projectId.trim() || null : null;
@@ -755,30 +876,42 @@ plannerRoutes.post('/tasks', async (c) => {
   }
 
   const completedAt = input.status === 'done' ? nowIso : null;
+  const recurrenceRule = input.recurrenceRule ?? null;
+  const subtasks = input.subtasks ?? [];
+  const subtasksJson = JSON.stringify(subtasks);
+  const { dateVn: todayVn } = getVnDateParts();
 
   try {
-    await c.env.DB.prepare(
-      `INSERT INTO tasks
-       (id, title, notes, project_id, due_date_vn, scheduled_start, scheduled_end,
-        priority, status, sort_order, completed_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(
+    const createStmts: HubPreparedStatement[] = [
+      c.env.DB.prepare(
+        `INSERT INTO tasks
+         (id, title, notes, project_id, due_date_vn, scheduled_start, scheduled_end,
+          priority, status, sort_order, recurrence_rule, subtasks_json, completed_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
         id,
-        input.title,
+        resolvedTitle,
         input.notes,
         normalizedProjectId,
-        input.dueDateVn,
-        input.scheduledStart,
-        input.scheduledEnd,
-        input.priority,
+        resolvedDueDateVn,
+        resolvedScheduledStart,
+        resolvedScheduledEnd,
+        resolvedPriority,
         input.status,
         sortOrder,
+        recurrenceRule,
+        subtasksJson,
         completedAt,
         nowIso,
         nowIso
       )
-      .run();
+    ];
+    if (resolvedDueDateVn === todayVn || resolvedScheduledStart?.slice(0, 10) === todayVn) {
+      createStmts.push(
+        c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(todayVn)
+      );
+    }
+    await c.env.DB.batch(createStmts);
   } catch (err) {
     if (isForeignKeyError(err)) {
       return c.json(
@@ -791,15 +924,17 @@ plannerRoutes.post('/tasks', async (c) => {
 
   const task: PlannerTask = {
     id,
-    title: input.title,
+    title: resolvedTitle,
     notes: input.notes,
     projectId: normalizedProjectId,
-    dueDateVn: input.dueDateVn,
-    scheduledStart: input.scheduledStart,
-    scheduledEnd: input.scheduledEnd,
-    priority: input.priority,
+    dueDateVn: resolvedDueDateVn,
+    scheduledStart: resolvedScheduledStart,
+    scheduledEnd: resolvedScheduledEnd,
+    priority: resolvedPriority,
     status: input.status,
     sortOrder,
+    recurrenceRule,
+    subtasks,
     completedAt,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -838,7 +973,8 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare(
     `SELECT id, title, notes, project_id, due_date_vn, scheduled_start, scheduled_end,
-            priority, status, sort_order, completed_at, created_at, updated_at
+            priority, status, sort_order, recurrence_rule, subtasks_json,
+            completed_at, created_at, updated_at
      FROM tasks WHERE id = ?`
   )
     .bind(id)
@@ -888,6 +1024,11 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
   const nextPriority = input.priority ?? existing.priority;
   const nextStatus = input.status ?? existing.status;
   const nextSortOrder = input.sortOrder ?? existing.sort_order;
+  const nextRecurrenceRule =
+    input.recurrenceRule !== undefined ? input.recurrenceRule : (existing.recurrence_rule ?? null);
+  const nextSubtasks =
+    input.subtasks !== undefined ? input.subtasks : parseSubtasksJson(existing.subtasks_json);
+  const nextSubtasksJson = JSON.stringify(nextSubtasks);
   const statusChanged = input.status !== undefined && input.status !== existing.status;
 
   const nowIso = new Date().toISOString();
@@ -905,7 +1046,7 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
       `UPDATE tasks
        SET title = ?, notes = ?, project_id = ?, due_date_vn = ?,
            scheduled_start = ?, scheduled_end = ?, priority = ?, status = ?,
-           sort_order = ?, completed_at = ?, updated_at = ?
+           sort_order = ?, recurrence_rule = ?, subtasks_json = ?, completed_at = ?, updated_at = ?
        WHERE id = ?`
     ).bind(
       nextTitle,
@@ -917,32 +1058,57 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
       nextPriority,
       nextStatus,
       nextSortOrder,
+      nextRecurrenceRule,
+      nextSubtasksJson,
       nextCompletedAt,
       nowIso,
       id
     )
   ];
 
+  const mitTargetDateVn = existing.due_date_vn ?? dateVn;
+  let markedBriefingStale = false;
+
   if (statusChanged && (nextStatus === 'done' || nextStatus === 'todo')) {
     stmts.push(
       c.env.DB.prepare(
-        `UPDATE daily_mits SET status = ?, completed_at = ?, title = ?, project_id = ? WHERE task_id = ? AND date_vn >= ?`
-      ).bind(nextStatus, nextCompletedAt, nextTitle, nextProjectId, id, dateVn),
+        `UPDATE daily_mits SET status = ?, completed_at = ?, title = ?, project_id = ?
+         WHERE task_id = ? AND (date_vn >= ? OR date_vn = ?)`
+      ).bind(nextStatus, nextCompletedAt, nextTitle, nextProjectId, id, dateVn, mitTargetDateVn),
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );
+    markedBriefingStale = true;
   } else if (statusChanged && nextStatus === 'archived') {
     stmts.push(
-      c.env.DB.prepare(`UPDATE daily_mits SET task_id = NULL WHERE task_id = ? AND date_vn >= ?`).bind(
-        id,
-        dateVn
-      ),
+      c.env.DB.prepare(
+        `UPDATE daily_mits SET task_id = NULL WHERE task_id = ? AND (date_vn >= ? OR date_vn = ?)`
+      ).bind(id, dateVn, mitTargetDateVn),
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );
+    markedBriefingStale = true;
   } else if (nextTitle !== existing.title || nextProjectId !== existing.project_id) {
     stmts.push(
       c.env.DB.prepare(
-        `UPDATE daily_mits SET title = ?, project_id = ? WHERE task_id = ? AND date_vn >= ?`
-      ).bind(nextTitle, nextProjectId, id, dateVn),
+        `UPDATE daily_mits SET title = ?, project_id = ?
+         WHERE task_id = ? AND (date_vn >= ? OR date_vn = ?)`
+      ).bind(nextTitle, nextProjectId, id, dateVn, mitTargetDateVn),
+      c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
+    );
+    markedBriefingStale = true;
+  }
+
+  const scheduleOrDueChanged =
+    nextDueDateVn !== existing.due_date_vn ||
+    nextScheduledStart !== existing.scheduled_start ||
+    nextScheduledEnd !== existing.scheduled_end;
+  const touchesToday =
+    existing.due_date_vn === dateVn ||
+    nextDueDateVn === dateVn ||
+    existing.scheduled_start?.slice(0, 10) === dateVn ||
+    nextScheduledStart?.slice(0, 10) === dateVn;
+
+  if (!markedBriefingStale && scheduleOrDueChanged && touchesToday) {
+    stmts.push(
       c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
     );
   }
@@ -957,6 +1123,50 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
       );
     }
     throw err;
+  }
+
+  // Tự động sinh kỳ tiếp theo khi hoàn thành công việc lặp định kỳ (chống tạo trùng nếu bỏ tick rồi tick lại)
+  let spawnedNextDueDateVn: string | null = null;
+  let spawnedTaskId: string | null = null;
+  if (statusChanged && existing.status !== 'done' && nextStatus === 'done' && nextRecurrenceRule) {
+    const baseDateVn = nextDueDateVn || nextScheduledStart?.slice(0, 10) || dateVn;
+    const candidateDueDateVn = computeNextRecurrenceDateVn(baseDateVn, nextRecurrenceRule);
+    const duplicate = await c.env.DB.prepare(
+      `SELECT id FROM tasks WHERE title = ? AND due_date_vn = ? AND status = 'todo' LIMIT 1`
+    )
+      .bind(nextTitle, candidateDueDateVn)
+      .first<{ id: string }>();
+
+    if (!duplicate) {
+      const nextId = `task-${crypto.randomUUID().slice(0, 10)}`;
+      const resetSubtasks = nextSubtasks.map((s) => ({ ...s, done: false }));
+      const nextStart = shiftScheduledIsoDate(nextScheduledStart, baseDateVn, candidateDueDateVn);
+      const nextEnd = shiftScheduledIsoDate(nextScheduledEnd, baseDateVn, candidateDueDateVn);
+      await c.env.DB.prepare(
+        `INSERT INTO tasks
+         (id, title, notes, project_id, due_date_vn, scheduled_start, scheduled_end,
+          priority, status, sort_order, recurrence_rule, subtasks_json, completed_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, NULL, ?, ?)`
+      )
+        .bind(
+          nextId,
+          nextTitle,
+          nextNotes,
+          nextProjectId,
+          candidateDueDateVn,
+          nextStart,
+          nextEnd,
+          nextPriority,
+          nextSortOrder,
+          nextRecurrenceRule,
+          JSON.stringify(resetSubtasks),
+          nowIso,
+          nowIso
+        )
+        .run();
+      spawnedNextDueDateVn = candidateDueDateVn;
+      spawnedTaskId = nextId;
+    }
   }
 
   const mitLink = await c.env.DB.prepare(
@@ -976,6 +1186,8 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
     priority: nextPriority,
     status: nextStatus,
     sortOrder: nextSortOrder,
+    recurrenceRule: nextRecurrenceRule,
+    subtasks: nextSubtasks,
     completedAt: nextCompletedAt,
     createdAt: existing.created_at,
     updatedAt: nowIso,
@@ -983,7 +1195,11 @@ plannerRoutes.patch('/tasks/:id', async (c) => {
     mitSlot: mitLink?.slot ?? null
   };
 
-  return c.json({ ok: true, task });
+  return c.json({
+    ok: true,
+    task,
+    ...(spawnedNextDueDateVn ? { spawnedNextDueDateVn, spawnedTaskId } : {})
+  });
 });
 
 plannerRoutes.delete('/tasks/:id', async (c) => {
@@ -997,11 +1213,19 @@ plannerRoutes.delete('/tasks/:id', async (c) => {
   }
 
   const { dateVn } = getVnDateParts();
-  await c.env.DB.batch([
+  const clearMit = c.req.query('clearMit') === '1' || c.req.query('clearMit') === 'true';
+  const stmts: HubPreparedStatement[] = [];
+  if (clearMit) {
+    stmts.push(
+      c.env.DB.prepare(`DELETE FROM daily_mits WHERE task_id = ? AND date_vn >= ?`).bind(id, dateVn)
+    );
+  }
+  stmts.push(
     c.env.DB.prepare(`UPDATE daily_mits SET task_id = NULL WHERE task_id = ?`).bind(id),
     c.env.DB.prepare(`DELETE FROM tasks WHERE id = ?`).bind(id),
     c.env.DB.prepare(`UPDATE daily_briefings SET status = 'stale' WHERE date_vn = ?`).bind(dateVn)
-  ]);
+  );
+  await c.env.DB.batch(stmts);
 
   return c.json({ ok: true });
 });
@@ -1125,20 +1349,161 @@ plannerRoutes.get('/habits/logs', async (c) => {
   });
 });
 
+function countConsecutiveDays(daysSet: Set<string>, todayVn: string): number {
+  let cursor = todayVn;
+  if (!daysSet.has(cursor)) {
+    cursor = addDaysVn(cursor, -1);
+  }
+  let count = 0;
+  while (count < 400 && daysSet.has(cursor)) {
+    count++;
+    cursor = addDaysVn(cursor, -1);
+  }
+  return count;
+}
+
+function getMondayOfWeekVn(dateVn: string): string {
+  const dow = getDayOfWeekFromIsoDate(dateVn); // 0=Sun..6=Sat
+  const offsetToMonday = dow === 0 ? -6 : 1 - dow;
+  return addDaysVn(dateVn, offsetToMonday);
+}
+
+function countWeeklyTargetStreak(
+  daysSet: Set<string>,
+  targetPerWeek: number,
+  todayVn: string
+): number {
+  const effectiveTarget = Math.max(1, Math.min(7, targetPerWeek));
+  const currentMon = getMondayOfWeekVn(todayVn);
+  const countInWeek = (mon: string): number => {
+    let hits = 0;
+    for (let i = 0; i < 7; i++) {
+      if (daysSet.has(addDaysVn(mon, i))) hits++;
+    }
+    return hits;
+  };
+
+  let streakWeeks = 0;
+  const currentWeekHits = countInWeek(currentMon);
+  let cursorMon: string;
+  if (currentWeekHits >= effectiveTarget) {
+    streakWeeks = 1;
+    cursorMon = addDaysVn(currentMon, -7);
+  } else {
+    // Tuần hiện tại vẫn đang diễn ra — giữ chuỗi dựa trên các tuần trọn vẹn ngay trước đó
+    cursorMon = addDaysVn(currentMon, -7);
+  }
+
+  for (let w = 0; w < 56; w++) {
+    if (countInWeek(cursorMon) >= effectiveTarget) {
+      streakWeeks++;
+      cursorMon = addDaysVn(cursorMon, -7);
+    } else {
+      break;
+    }
+  }
+  return streakWeeks;
+}
+
 plannerRoutes.get('/habits', async (c) => {
   const includeArchived = c.req.query('includeArchived');
   const sql =
     includeArchived === '1' || includeArchived === 'true'
-      ? `SELECT id, name, color, target_per_week, sort_order, archived_at, created_at
+      ? `SELECT id, name, color, target_per_week, daily_target, unit_label, sort_order, archived_at, created_at
          FROM habits
          ORDER BY sort_order ASC, created_at ASC`
-      : `SELECT id, name, color, target_per_week, sort_order, archived_at, created_at
+      : `SELECT id, name, color, target_per_week, daily_target, unit_label, sort_order, archived_at, created_at
          FROM habits
          WHERE archived_at IS NULL
          ORDER BY sort_order ASC, created_at ASC`;
 
-  const { results } = await c.env.DB.prepare(sql).all<HabitRow>();
-  return c.json({ habits: results.map(mapHabit) });
+  const { dateVn: todayVn } = getVnDateParts();
+  const lookbackFrom = addDaysVn(todayVn, -400);
+
+  const [habitsRes, habitLogsRes, doneMitsRes, doneTasksRes] = await Promise.all([
+    c.env.DB.prepare(sql).all<HabitRow>(),
+    c.env.DB.prepare(
+      `SELECT habit_id, date_vn, value
+       FROM habit_logs
+       WHERE value > 0 AND date_vn >= ? AND date_vn <= ?`
+    )
+      .bind(lookbackFrom, todayVn)
+      .all<{ habit_id: string; date_vn: string; value: number }>(),
+    c.env.DB.prepare(
+      `SELECT DISTINCT date_vn
+       FROM daily_mits
+       WHERE status = 'done' AND date_vn >= ? AND date_vn <= ?`
+    )
+      .bind(lookbackFrom, todayVn)
+      .all<{ date_vn: string }>(),
+    c.env.DB.prepare(
+      `SELECT DISTINCT
+         CASE
+           WHEN completed_at IS NOT NULL THEN substr(datetime(completed_at, '+7 hours'), 1, 10)
+           ELSE due_date_vn
+         END AS d
+       FROM tasks
+       WHERE status = 'done'
+         AND (
+           (completed_at IS NOT NULL AND substr(datetime(completed_at, '+7 hours'), 1, 10) >= ?)
+           OR (completed_at IS NULL AND due_date_vn >= ?)
+         )`
+    )
+      .bind(lookbackFrom, lookbackFrom)
+      .all<{ d: string | null }>()
+  ]);
+
+  const dailyTargetByHabit = new Map<string, number>();
+  for (const h of habitsRes.results) {
+    dailyTargetByHabit.set(h.id, Math.max(1, Math.min(100, Number(h.daily_target ?? 1) || 1)));
+  }
+
+  const activeDays = new Set<string>();
+  const perHabitDays = new Map<string, Set<string>>();
+
+  for (const row of habitLogsRes.results) {
+    if (!row.date_vn || row.date_vn > todayVn) continue;
+    activeDays.add(row.date_vn);
+    const needed = dailyTargetByHabit.get(row.habit_id) ?? 1;
+    if (row.value < needed) continue;
+    let set = perHabitDays.get(row.habit_id);
+    if (!set) {
+      set = new Set<string>();
+      perHabitDays.set(row.habit_id, set);
+    }
+    set.add(row.date_vn);
+  }
+
+  for (const row of doneMitsRes.results) {
+    if (row.date_vn && row.date_vn <= todayVn) {
+      activeDays.add(row.date_vn);
+    }
+  }
+
+  for (const row of doneTasksRes.results) {
+    if (row.d && row.d >= lookbackFrom && row.d <= todayVn) {
+      activeDays.add(row.d);
+    }
+  }
+
+  const activityStreakDays = countConsecutiveDays(activeDays, todayVn);
+  const habitStreaks: Record<string, number> = {};
+  for (const h of habitsRes.results) {
+    const daysSet = perHabitDays.get(h.id);
+    if (!daysSet || daysSet.size === 0) {
+      habitStreaks[h.id] = 0;
+    } else if (h.target_per_week < 7) {
+      habitStreaks[h.id] = countWeeklyTargetStreak(daysSet, h.target_per_week, todayVn);
+    } else {
+      habitStreaks[h.id] = countConsecutiveDays(daysSet, todayVn);
+    }
+  }
+
+  return c.json({
+    habits: habitsRes.results.map(mapHabit),
+    activityStreakDays,
+    habitStreaks
+  });
 });
 
 plannerRoutes.post('/habits', async (c) => {
@@ -1154,6 +1519,8 @@ plannerRoutes.post('/habits', async (c) => {
   const input = parsed.output;
   const id = `hab-${crypto.randomUUID().slice(0, 10)}`;
   const nowIso = new Date().toISOString();
+  const dailyTarget = Math.max(1, Math.min(100, input.dailyTarget ?? 1));
+  const unitLabel = input.unitLabel ? input.unitLabel.trim() || null : null;
 
   let sortOrder = input.sortOrder;
   if (sortOrder === undefined) {
@@ -1164,10 +1531,10 @@ plannerRoutes.post('/habits', async (c) => {
   }
 
   await c.env.DB.prepare(
-    `INSERT INTO habits (id, name, color, target_per_week, sort_order, archived_at, created_at)
-     VALUES (?, ?, ?, ?, ?, NULL, ?)`
+    `INSERT INTO habits (id, name, color, target_per_week, daily_target, unit_label, sort_order, archived_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`
   )
-    .bind(id, input.name, input.color, input.targetPerWeek, sortOrder, nowIso)
+    .bind(id, input.name, input.color, input.targetPerWeek, dailyTarget, unitLabel ?? '', sortOrder, nowIso)
     .run();
 
   const habit: Habit = {
@@ -1175,6 +1542,8 @@ plannerRoutes.post('/habits', async (c) => {
     name: input.name,
     color: input.color,
     targetPerWeek: input.targetPerWeek,
+    dailyTarget,
+    unitLabel,
     sortOrder,
     archivedAt: null,
     createdAt: nowIso
@@ -1186,7 +1555,7 @@ plannerRoutes.post('/habits', async (c) => {
 plannerRoutes.patch('/habits/:id', async (c) => {
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare(
-    `SELECT id, name, color, target_per_week, sort_order, archived_at, created_at
+    `SELECT id, name, color, target_per_week, daily_target, unit_label, sort_order, archived_at, created_at
      FROM habits WHERE id = ?`
   )
     .bind(id)
@@ -1209,15 +1578,23 @@ plannerRoutes.patch('/habits/:id', async (c) => {
   const nextName = input.name ?? existing.name;
   const nextColor = input.color ?? existing.color;
   const nextTargetPerWeek = input.targetPerWeek ?? existing.target_per_week;
+  const nextDailyTarget =
+    input.dailyTarget !== undefined
+      ? Math.max(1, Math.min(100, input.dailyTarget))
+      : Math.max(1, Math.min(100, Number(existing.daily_target ?? 1) || 1));
+  const nextUnitLabel =
+    input.unitLabel !== undefined
+      ? input.unitLabel?.trim() || null
+      : existing.unit_label?.trim() || null;
   const nextSortOrder = input.sortOrder ?? existing.sort_order;
   const nextArchivedAt = input.archivedAt !== undefined ? input.archivedAt : existing.archived_at;
 
   await c.env.DB.prepare(
     `UPDATE habits
-     SET name = ?, color = ?, target_per_week = ?, sort_order = ?, archived_at = ?
+     SET name = ?, color = ?, target_per_week = ?, daily_target = ?, unit_label = ?, sort_order = ?, archived_at = ?
      WHERE id = ?`
   )
-    .bind(nextName, nextColor, nextTargetPerWeek, nextSortOrder, nextArchivedAt, id)
+    .bind(nextName, nextColor, nextTargetPerWeek, nextDailyTarget, nextUnitLabel ?? '', nextSortOrder, nextArchivedAt, id)
     .run();
 
   const habit: Habit = {
@@ -1225,6 +1602,8 @@ plannerRoutes.patch('/habits/:id', async (c) => {
     name: nextName,
     color: nextColor,
     targetPerWeek: nextTargetPerWeek,
+    dailyTarget: nextDailyTarget,
+    unitLabel: nextUnitLabel,
     sortOrder: nextSortOrder,
     archivedAt: nextArchivedAt,
     createdAt: existing.created_at
@@ -1474,4 +1853,116 @@ plannerRoutes.delete('/preferences/wallpaper', async (c) => {
 
   const preferences: UserPreferences = { ...nextPersisted, wallpaperUrl: null };
   return c.json({ ok: true, preferences, updatedAt: nowIso });
+});
+
+// --- 7. Deep Work Focus Sessions ---
+interface FocusSessionRow {
+  id: string;
+  date_vn: string;
+  task_id: string | null;
+  label: string;
+  duration_min: number;
+  completed_at: string;
+}
+
+plannerRoutes.get('/focus-sessions', async (c) => {
+  const { dateVn: todayVn } = getVnDateParts();
+  const rawFrom = c.req.query('from')?.trim();
+  const rawTo = c.req.query('to')?.trim();
+  const from = rawFrom && isValidIsoDate(rawFrom) ? rawFrom : addDaysVn(todayVn, -13);
+  const to = rawTo && isValidIsoDate(rawTo) ? rawTo : todayVn;
+  const weekStart = addDaysVn(todayVn, -6);
+
+  const [rangeRes, taskTotalsRes] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id, date_vn, task_id, label, duration_min, completed_at
+       FROM focus_sessions
+       WHERE date_vn >= ? AND date_vn <= ?
+       ORDER BY completed_at DESC
+       LIMIT 200`
+    )
+      .bind(from, to)
+      .all<FocusSessionRow>(),
+    c.env.DB.prepare(
+      `SELECT task_id, SUM(duration_min) AS total_min
+       FROM focus_sessions
+       WHERE task_id IS NOT NULL
+       GROUP BY task_id`
+    ).all<{ task_id: string; total_min: number }>()
+  ]);
+
+  const sessions: FocusSessionRecord[] = rangeRes.results.map((r) => ({
+    id: r.id,
+    dateVn: r.date_vn,
+    taskId: r.task_id,
+    label: r.label,
+    durationMin: Number(r.duration_min) || 0,
+    completedAt: r.completed_at
+  }));
+
+  const minutesByDate: Record<string, number> = {};
+  let todayMinutes = 0;
+  let weekMinutes = 0;
+  for (const s of sessions) {
+    minutesByDate[s.dateVn] = (minutesByDate[s.dateVn] ?? 0) + s.durationMin;
+    if (s.dateVn === todayVn) todayMinutes += s.durationMin;
+    if (s.dateVn >= weekStart && s.dateVn <= todayVn) weekMinutes += s.durationMin;
+  }
+
+  const minutesByTaskId: Record<string, number> = {};
+  for (const row of taskTotalsRes.results) {
+    if (row.task_id) {
+      minutesByTaskId[row.task_id] = Number(row.total_min) || 0;
+    }
+  }
+
+  const payload: FocusSessionsSummaryResponse = {
+    sessions,
+    todayMinutes,
+    weekMinutes,
+    minutesByDate,
+    minutesByTaskId
+  };
+  return c.json(payload);
+});
+
+plannerRoutes.post('/focus-sessions', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(CreateFocusSessionSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      { error: 'INVALID_FOCUS_SESSION', message: 'Dữ liệu phiên tập trung không hợp lệ.' },
+      400
+    );
+  }
+
+  const { dateVn: todayVn } = getVnDateParts();
+  const targetDateVn = parsed.output.dateVn ?? todayVn;
+  const nowIso = new Date().toISOString();
+  const id = `focus-${crypto.randomUUID().slice(0, 8)}`;
+
+  let safeTaskId: string | null = parsed.output.taskId?.trim() || null;
+  if (safeTaskId) {
+    const exists = await c.env.DB.prepare(`SELECT id FROM tasks WHERE id = ?`)
+      .bind(safeTaskId)
+      .first<{ id: string }>();
+    if (!exists) safeTaskId = null;
+  }
+
+  await c.env.DB.prepare(
+    `INSERT INTO focus_sessions (id, date_vn, task_id, label, duration_min, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+    .bind(id, targetDateVn, safeTaskId, parsed.output.label, parsed.output.durationMin, nowIso)
+    .run();
+
+  const session: FocusSessionRecord = {
+    id,
+    dateVn: targetDateVn,
+    taskId: safeTaskId,
+    label: parsed.output.label,
+    durationMin: parsed.output.durationMin,
+    completedAt: nowIso
+  };
+  return c.json({ ok: true, session }, 201);
 });

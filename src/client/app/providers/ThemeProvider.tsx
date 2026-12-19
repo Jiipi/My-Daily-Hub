@@ -1,31 +1,37 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { MotionConfig } from 'motion/react';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
-export type AccentKey = 'cobalt' | 'emerald' | 'amber' | 'rose' | 'graphite';
+export type PresetAccentKey = 'coral' | 'cobalt' | 'emerald' | 'amber' | 'rose' | 'graphite';
+export type AccentKey = PresetAccentKey | 'custom';
 export type ReducedMotionPref = 'system' | 'always' | 'never';
+export type DensityMode = 'comfortable' | 'compact';
 
 export const ACCENT_PRESETS: Array<{
-  key: AccentKey;
+  key: PresetAccentKey;
   label: string;
   swatch: string;
   swatchDark: string;
 }> = [
-  { key: 'cobalt', label: 'Cobalt', swatch: 'oklch(0.52 0.17 262)', swatchDark: 'oklch(0.72 0.13 262)' },
+  { key: 'coral', label: 'San hô', swatch: '#cc785c', swatchDark: '#d98266' },
+  { key: 'cobalt', label: 'Cobalt', swatch: 'oklch(0.50 0.16 260)', swatchDark: 'oklch(0.72 0.13 260)' },
   { key: 'emerald', label: 'Lục bảo', swatch: 'oklch(0.49 0.13 160)', swatchDark: 'oklch(0.72 0.12 160)' },
   { key: 'amber', label: 'Hổ phách', swatch: 'oklch(0.55 0.14 68)', swatchDark: 'oklch(0.76 0.13 72)' },
   { key: 'rose', label: 'Hồng', swatch: 'oklch(0.53 0.17 12)', swatchDark: 'oklch(0.73 0.14 12)' },
-  { key: 'graphite', label: 'Than chì', swatch: 'oklch(0.32 0.012 260)', swatchDark: 'oklch(0.84 0.008 85)' }
+  { key: 'graphite', label: 'Than chì', swatch: 'oklch(0.32 0.012 85)', swatchDark: 'oklch(0.86 0.012 85)' }
 ];
 
 interface ThemeContextValue {
   theme: ThemeMode;
   resolvedTheme: 'light' | 'dark';
   accent: AccentKey;
+  customAccentHex: string;
+  density: DensityMode;
   reducedMotion: ReducedMotionPref;
   setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
   setAccent: (next: AccentKey) => void;
+  setCustomAccentHex: (hex: string) => void;
+  setDensity: (next: DensityMode) => void;
   setReducedMotion: (next: ReducedMotionPref) => void;
 }
 
@@ -33,7 +39,20 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const LS_THEME = 'nhip:theme';
 const LS_ACCENT = 'nhip:accent';
+const LS_CUSTOM_ACCENT = 'nhip:custom-accent';
+const LS_DENSITY = 'nhip:density';
 const LS_RM = 'nhip:reduced-motion';
+const DEFAULT_CUSTOM_ACCENT_HEX = '#cc785c';
+
+function readStoredHex(key: string, fallback: string): string {
+  try {
+    const val = localStorage.getItem(key);
+    if (val && /^#[0-9a-fA-F]{6}$/.test(val)) return val.toLowerCase();
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
 
 function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -56,7 +75,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
   const [systemDark, setSystemDark] = useState<boolean>(() => getSystemDark());
   const [accent, setAccentState] = useState<AccentKey>(() =>
-    readStored(LS_ACCENT, ['cobalt', 'emerald', 'amber', 'rose', 'graphite'] as const, 'cobalt')
+    readStored(
+      LS_ACCENT,
+      ['coral', 'cobalt', 'emerald', 'amber', 'rose', 'graphite', 'custom'] as const,
+      'coral'
+    )
+  );
+  const [customAccentHex, setCustomAccentHexState] = useState<string>(() =>
+    readStoredHex(LS_CUSTOM_ACCENT, DEFAULT_CUSTOM_ACCENT_HEX)
+  );
+  const [density, setDensityState] = useState<DensityMode>(() =>
+    readStored(LS_DENSITY, ['comfortable', 'compact'] as const, 'comfortable')
   );
   const [reducedMotion, setReducedMotionState] = useState<ReducedMotionPref>(() =>
     readStored(LS_RM, ['system', 'always', 'never'] as const, 'system')
@@ -77,6 +106,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
     root.setAttribute('data-accent', accent);
+    if (/^#[0-9a-fA-F]{6}$/.test(customAccentHex)) {
+      root.style.setProperty('--user-accent', customAccentHex);
+    }
+    root.setAttribute('data-density', density);
     if (reducedMotion === 'always') {
       root.setAttribute('data-reduced-motion', 'true');
     } else if (reducedMotion === 'never') {
@@ -86,9 +119,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', resolvedTheme === 'dark' ? '#0a0c12' : '#e9edf3');
+      meta.setAttribute('content', resolvedTheme === 'dark' ? '#181715' : '#faf9f5');
     }
-  }, [resolvedTheme, accent, reducedMotion]);
+  }, [resolvedTheme, accent, customAccentHex, density, reducedMotion]);
 
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeState(next);
@@ -112,6 +145,26 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setCustomAccentHex = useCallback((hex: string) => {
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    const normalized = hex.toLowerCase();
+    setCustomAccentHexState(normalized);
+    try {
+      localStorage.setItem(LS_CUSTOM_ACCENT, normalized);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setDensity = useCallback((next: DensityMode) => {
+    setDensityState(next);
+    try {
+      localStorage.setItem(LS_DENSITY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const setReducedMotion = useCallback((next: ReducedMotionPref) => {
     setReducedMotionState(next);
     try {
@@ -126,23 +179,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       theme,
       resolvedTheme,
       accent,
+      customAccentHex,
+      density,
       reducedMotion,
       setTheme,
       toggleTheme,
       setAccent,
+      setCustomAccentHex,
+      setDensity,
       setReducedMotion
     }),
-    [theme, resolvedTheme, accent, reducedMotion, setTheme, toggleTheme, setAccent, setReducedMotion]
+    [
+      theme,
+      resolvedTheme,
+      accent,
+      customAccentHex,
+      density,
+      reducedMotion,
+      setTheme,
+      toggleTheme,
+      setAccent,
+      setCustomAccentHex,
+      setDensity,
+      setReducedMotion
+    ]
   );
 
-  const motionReduced =
-    reducedMotion === 'always' ? 'always' : reducedMotion === 'never' ? 'never' : 'user';
-
-  return (
-    <ThemeContext.Provider value={value}>
-      <MotionConfig reducedMotion={motionReduced}>{children}</MotionConfig>
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): ThemeContextValue {

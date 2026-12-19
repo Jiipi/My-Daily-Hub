@@ -1,13 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { BookmarkPlus, ClipboardPaste, Loader2 } from 'lucide-react';
+import { BookmarkPlus, ClipboardPaste, Download, Loader2, PiggyBank } from 'lucide-react';
 import { toast } from 'sonner';
+import { api } from '@/lib/api';
+import { triggerPreparedVideoDownload } from '@/lib/android-bridge';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { SAVED_LINK_PLATFORM_LABEL, parseSocialLink } from '../../../shared/link-parse';
+import {
+  SAVED_LINK_PLATFORM_LABEL,
+  detectShoppingPlatform,
+  extractFirstUrl,
+  isDownloadableVideoLink,
+  parseSocialLink
+} from '../../../shared/link-parse';
 import { CategoryPicker } from './CategoryPicker';
 import { announceSavedLink } from './feedback';
 import { useCreateSavedLink, useCreateSavedLinkList, useSavedLinks } from './queries';
@@ -16,10 +24,16 @@ interface QuickSaveLinkFormProps {
   initialUrl?: string;
   titleHint?: string;
   onDone: () => void;
+  onSwitchToCooling?: (url: string) => void;
 }
 
 /** Tab "Lưu link" trong Thêm nhanh: nhận link chia sẻ từ app hoặc dán tay */
-export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickSaveLinkFormProps) {
+export function QuickSaveLinkForm({
+  initialUrl = '',
+  titleHint,
+  onDone,
+  onSwitchToCooling
+}: QuickSaveLinkFormProps) {
   const navigate = useNavigate();
   const { lists } = useSavedLinks();
   const createLink = useCreateSavedLink();
@@ -27,8 +41,11 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
   const [url, setUrl] = useState(initialUrl);
   const [note, setNote] = useState('');
   const [listIds, setListIds] = useState<string[]>([]);
+  const [downloading, setDownloading] = useState(false);
 
   const parsed = url.trim() ? parseSocialLink(url) : null;
+  const canDownloadVideo = isDownloadableVideoLink(parsed);
+  const shoppingStore = url.trim() ? detectShoppingPlatform(url) : null;
 
   const toggleCategory = (id: string) => {
     setListIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -63,10 +80,11 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!url.trim()) return;
+    const cleaned = extractFirstUrl(url) ?? url.trim();
+    if (!cleaned) return;
     createLink.mutate(
       {
-        url: url.trim(),
+        url: cleaned,
         titleHint: initialUrl && url.trim() === initialUrl ? titleHint : undefined,
         note: note.trim() || null,
         listIds
@@ -80,6 +98,32 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
     );
   };
 
+  const handleSaveAndDownload = async () => {
+    const cleaned = extractFirstUrl(url) ?? url.trim();
+    if (!cleaned || !parsed || createLink.isPending || downloading) return;
+    setDownloading(true);
+    try {
+      const saved = await createLink.mutateAsync({
+        url: cleaned,
+        titleHint: initialUrl && url.trim() === initialUrl ? titleHint : undefined,
+        note: note.trim() || null,
+        listIds
+      });
+      announceSavedLink(saved, (id) => navigate(`/saved?highlight=${encodeURIComponent(id)}`));
+      const prepared = await api.prepareVideoDownload({
+        url: saved.link.url,
+        savedLinkId: saved.link.id,
+        titleHint: saved.link.title
+      });
+      triggerPreparedVideoDownload(prepared);
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Chưa tải được video (.mp4).');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-1.5">
@@ -87,12 +131,12 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
         <div className="relative">
           <Input
             id="qc-link-url"
-            type="url"
+            type="text"
             inputMode="url"
             autoComplete="off"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="Dán link YouTube, Facebook hoặc TikTok…"
+            placeholder="Dán link hoặc câu chia sẻ từ YouTube, TikTok, FB, IG, X…"
             autoFocus
             className="min-h-11 sm:min-h-9 pr-18"
           />
@@ -112,6 +156,19 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
               ? `Nhận ra: ${SAVED_LINK_PLATFORM_LABEL[parsed.platform]}.`
               : 'Link cần bắt đầu bằng https://'}
           </p>
+        )}
+        {shoppingStore && onSwitchToCooling && (
+          <button
+            type="button"
+            onClick={() => onSwitchToCooling(parsed?.cleanUrl ?? url.trim())}
+            className="w-full min-h-10 rounded-lg border border-border bg-surface-2 px-3 py-2 flex items-center justify-between gap-2 text-xs font-medium text-ink hover:border-accent cursor-pointer transition-colors"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <PiggyBank className="size-3.5 text-accent shrink-0" aria-hidden="true" />
+              <span>Nhận ra link {shoppingStore}</span>
+            </span>
+            <span className="text-accent font-semibold shrink-0">Chuyển sang Chờ mua →</span>
+          </button>
         )}
       </div>
 
@@ -139,14 +196,37 @@ export function QuickSaveLinkForm({ initialUrl = '', titleHint, onDone }: QuickS
         />
       </div>
 
-      <Button type="submit" className="h-10 w-full" disabled={!parsed || createLink.isPending}>
-        {createLink.isPending ? (
-          <Loader2 className="animate-spin" aria-hidden="true" />
-        ) : (
-          <BookmarkPlus aria-hidden="true" />
+      <div className={cn('grid gap-2', canDownloadVideo ? 'grid-cols-2' : 'grid-cols-1')}>
+        <Button
+          type="submit"
+          className="h-10 w-full"
+          disabled={!parsed || createLink.isPending || downloading}
+        >
+          {createLink.isPending && !downloading ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <BookmarkPlus aria-hidden="true" />
+          )}
+          {createLink.isPending && !downloading ? 'Đang lưu…' : 'Lưu vào Đã lưu'}
+        </Button>
+
+        {canDownloadVideo && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 w-full"
+            disabled={!parsed || createLink.isPending || downloading}
+            onClick={() => void handleSaveAndDownload()}
+          >
+            {downloading ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
+            {downloading ? 'Đang tải .mp4…' : 'Lưu & Tải .mp4'}
+          </Button>
         )}
-        {createLink.isPending ? 'Đang lưu…' : 'Lưu vào Đã lưu'}
-      </Button>
+      </div>
     </form>
   );
 }

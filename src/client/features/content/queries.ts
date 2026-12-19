@@ -219,3 +219,38 @@ export function useAnalyzeYoutubeVideo() {
     }
   });
 }
+
+export function useDeleteContentIdea() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.deleteContentIdea(id),
+    onSuccess: () => {
+      toast.success('Đã xoá dàn ý.');
+      void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
+      void queryClient.invalidateQueries({ queryKey: ['briefing'] });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá dàn ý.');
+      }
+    }
+  });
+}
+
+export function useDeleteYoutubeSignal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => api.deleteYoutubeSignal(id),
+    onSuccess: () => {
+      toast.success('Đã xoá video đã phân tích.');
+      void queryClient.invalidateQueries({ queryKey: CONTENT_KEYS.all });
+    },
+    onError: (err) => {
+      if (!isUnauthorizedError(err)) {
+        toast.error(err instanceof Error ? err.message : 'Không thể xoá video.');
+      }
+    }
+  });
+}

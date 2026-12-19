@@ -21,8 +21,10 @@ import {
   verifyPasswordLoginAndCreateSession
 } from '../auth/account-auth';
 import {
+  consumeMobileAuthTicket,
   createGoogleLoginAuthUrl,
-  exchangeGoogleLoginCallback
+  exchangeGoogleLoginCallback,
+  issueMobileAuthTicket
 } from '../auth/google-auth';
 import { resolveClientOrigin } from '../domain/google-drive';
 
@@ -34,13 +36,25 @@ publicAuthRoutes.get('/auth/status', async (c) => {
   return c.json(status);
 });
 
+const MobileExchangeSchema = v.object({
+  ticket: v.pipe(v.string(), v.trim(), v.minLength(32), v.maxLength(128))
+});
+
 publicAuthRoutes.get('/auth/google/start', async (c) => {
+  const mobile = c.req.query('mobile') === '1';
   const result = await createGoogleLoginAuthUrl(
     c.env,
     c.req.url,
-    c.req.header('referer')
+    c.req.header('referer'),
+    { mobileHandoff: mobile }
   );
   if (!result.ok) {
+    if (mobile) {
+      return c.redirect(
+        `nhip://auth/callback?authError=${encodeURIComponent(result.errorCode)}`,
+        302
+      );
+    }
     return c.redirect(
       `${result.clientOrigin}/?authError=${encodeURIComponent(result.errorCode)}`,
       302
@@ -64,14 +78,72 @@ publicAuthRoutes.get('/auth/google/callback', async (c) => {
 
   const exchanged = await exchangeGoogleLoginCallback(c.env, c.req.url, code, state);
   if (!exchanged.ok) {
+    if (exchanged.mobileHandoff) {
+      return c.redirect(
+        `nhip://auth/callback?authError=${encodeURIComponent(exchanged.errorCode)}`,
+        302
+      );
+    }
     return c.redirect(
       `${exchanged.clientOrigin}/?authError=${encodeURIComponent(exchanged.errorCode)}`,
       302
     );
   }
 
+  if (exchanged.mobileHandoff) {
+    const ticket = await issueMobileAuthTicket(c.env, exchanged.userId);
+    return c.redirect(`nhip://auth/callback?ticket=${encodeURIComponent(ticket)}`, 302);
+  }
+
   await createSessionForUser(c, exchanged.userId, 'google');
   return c.redirect(`${exchanged.clientOrigin}/`, 302);
+});
+
+publicAuthRoutes.post('/auth/mobile/exchange', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(MobileExchangeSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      { error: 'INVALID_MOBILE_TICKET', message: 'Mã xác thực không hợp lệ.' },
+      400
+    );
+  }
+  const userId = await consumeMobileAuthTicket(c.env, parsed.output.ticket);
+  if (!userId) {
+    return c.json(
+      {
+        error: 'INVALID_MOBILE_TICKET',
+        message: 'Mã xác thực đã hết hạn hoặc đã được sử dụng.'
+      },
+      401
+    );
+  }
+  const created = await createSessionForUser(c, userId, 'google');
+  return c.json({ ok: true, user: created.user, sessionToken: created.rawToken });
+});
+
+publicAuthRoutes.post('/auth/mobile/login', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = v.safeParse(LoginAccountSchema, body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'INVALID_INPUT',
+        message: 'Vui lòng nhập email hợp lệ và mật khẩu từ 6 ký tự trở lên.'
+      },
+      400
+    );
+  }
+
+  const result = await verifyPasswordLoginAndCreateSession(
+    c,
+    parsed.output.email,
+    parsed.output.password
+  );
+  if (!result.ok) {
+    return c.json({ error: 'AUTH_FAILED', message: result.error }, result.status);
+  }
+  return c.json({ ok: true, user: result.user, sessionToken: result.rawToken });
 });
 
 publicAuthRoutes.post('/auth/login', async (c) => {

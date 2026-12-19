@@ -4,9 +4,7 @@ import NumberFlow from '@number-flow/react';
 import {
   AlertTriangle,
   Award,
-  Briefcase,
   CalendarPlus,
-  CheckCircle2,
   Clock,
   ExternalLink,
   FileText,
@@ -35,6 +33,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -286,9 +285,16 @@ export function CvPage() {
   // Two-step safe delete arm state (3s timeout)
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
   const deleteTimerRef = useRef<number | null>(null);
+  const openCreateDialogRef = useRef<() => void>(() => {});
 
   useEffect(() => {
+    const onMobileFab = (e: Event) => {
+      e.preventDefault();
+      openCreateDialogRef.current();
+    };
+    window.addEventListener('nhip:mobile-fab', onMobileFab);
     return () => {
+      window.removeEventListener('nhip:mobile-fab', onMobileFab);
       if (deleteTimerRef.current !== null) {
         window.clearTimeout(deleteTimerRef.current);
       }
@@ -296,6 +302,8 @@ export function CvPage() {
   }, []);
 
   const allApps = tracker.state.apps.list;
+
+  const getAppNote = (app: TrackerAppItem): string => app.note ?? notesById[app.id] ?? '';
 
   const openCreateDialog = () => {
     setFormCo('');
@@ -307,6 +315,7 @@ export function CvPage() {
     setFormError('');
     setDialogMode({ kind: 'create' });
   };
+  openCreateDialogRef.current = openCreateDialog;
 
   const openEditDialog = (app: TrackerAppItem) => {
     setFormCo(app.co);
@@ -314,7 +323,7 @@ export function CvPage() {
     setFormTrack(app.track);
     setFormDate(isDayKey(app.date) ? app.date : todayVn);
     setFormStatus(app.status);
-    setFormNote(notesById[app.id] ?? '');
+    setFormNote(getAppNote(app));
     setFormError('');
     setDialogMode({ kind: 'edit', app });
   };
@@ -366,7 +375,7 @@ export function CvPage() {
       if (trackFilter !== 'all' && a.track !== trackFilter) return false;
       if (statusFilter !== 'all' && a.status !== statusFilter) return false;
       if (normalizedSearch) {
-        const note = (notesById[a.id] ?? '').toLowerCase();
+        const note = (a.note ?? notesById[a.id] ?? '').toLowerCase();
         const hit =
           a.co.toLowerCase().includes(normalizedSearch) ||
           a.role.toLowerCase().includes(normalizedSearch) ||
@@ -428,20 +437,22 @@ export function CvPage() {
     if (dialogMode.kind === 'create') {
       const chosenDate = isDayKey(formDate) ? formDate : todayVn;
       const newId = createAppId();
+      const trimmedNote = formNote.trim().slice(0, 300);
       const nextItem: TrackerAppItem = {
         id: newId,
         co: trimmedCo.slice(0, 160),
         role: formRole.trim().slice(0, 160),
         track: formTrack,
         date: chosenDate,
-        status: 'sent'
+        status: 'sent',
+        ...(trimmedNote ? { note: trimmedNote } : {})
       };
       const nextList = [...allApps, nextItem];
       putTrackerDoc.mutate(
         { id: 'apps', data: { list: nextList } },
         {
           onSuccess: () => {
-            saveLocalNote(newId, formNote);
+            saveLocalNote(newId, trimmedNote);
             toast.success(`Đã lưu CV ${nextItem.co}`);
             setDialogMode(null);
           }
@@ -452,13 +463,15 @@ export function CvPage() {
 
     const editingApp = dialogMode.app;
     const chosenDate = isDayKey(formDate) ? formDate : editingApp.date;
+    const trimmedNote = formNote.trim().slice(0, 300);
     const updatedItem: TrackerAppItem = {
       id: editingApp.id,
       co: trimmedCo.slice(0, 160),
       role: formRole.trim().slice(0, 160),
       track: formTrack,
       date: chosenDate,
-      status: formStatus
+      status: formStatus,
+      ...(trimmedNote ? { note: trimmedNote } : {})
     };
     const becameInterview = editingApp.status !== 'interview' && formStatus === 'interview';
     const nextList = allApps.map((item) => (item.id === editingApp.id ? updatedItem : item));
@@ -561,20 +574,20 @@ export function CvPage() {
           href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline mt-0.5 max-w-full truncate"
+          className="inline-flex items-center gap-1 text-xs text-accent hover:underline mt-0.5 max-w-full truncate"
         >
           <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
           <span className="truncate">Link JD</span>
         </a>
       );
     }
-    return <p className="text-[11px] text-ink-muted line-clamp-1 mt-0.5">{note}</p>;
+    return <p className="text-xs text-ink-muted line-clamp-1 mt-0.5">{note}</p>;
   };
 
   const isEditDialog = dialogMode?.kind === 'edit';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <TrackerLoadGuard
         isError={tracker.isError}
         error={tracker.error}
@@ -582,15 +595,11 @@ export function CvPage() {
         onRetry={() => void tracker.refetch()}
       />
 
-      {/* Hero Bento Masthead */}
-      <section className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1.5 min-w-0">
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
-            Nhật ký ứng tuyển
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-mono tabular-nums text-ink-secondary">
-            <span className="inline-flex items-center gap-1">
-              <Briefcase className="size-3.5 text-accent" aria-hidden="true" />
+      <PageHeader
+        title="Nhật ký ứng tuyển"
+        meta={
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-ink-secondary">
+            <span>
               <strong className="text-ink">
                 <NumberFlow value={allApps.length} locales="vi-VN" />
               </strong>{' '}
@@ -601,11 +610,9 @@ export function CvPage() {
             </span>
             <span
               className={cn(
-                'inline-flex items-center gap-1',
                 stats.interviewOrOfferCount >= 3 && 'text-status-success-fg font-semibold'
               )}
             >
-              <CheckCircle2 className="size-3.5" aria-hidden="true" />
               <strong className="text-ink">
                 <NumberFlow value={stats.interviewOrOfferCount} locales="vi-VN" />
               </strong>{' '}
@@ -613,7 +620,7 @@ export function CvPage() {
             </span>
             <span
               className={cn(
-                'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium',
                 weeklyQuota.target > 0 && weeklyQuota.sent >= weeklyQuota.target
                   ? 'bg-status-success-soft text-status-success-fg border-status-success/35'
                   : 'bg-surface-2 text-ink-secondary border-border'
@@ -625,18 +632,19 @@ export function CvPage() {
                 : `${weeklyQuota.sent} CV`}
             </span>
           </div>
-        </div>
-
-        <Button
-          type="button"
-          onClick={openCreateDialog}
-          disabled={!tracker.isReady}
-          className="min-h-10 shrink-0"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          <span>Ghi CV</span>
-        </Button>
-      </section>
+        }
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            onClick={openCreateDialog}
+            disabled={!tracker.isReady}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Ghi CV</span>
+          </Button>
+        }
+      />
 
       {tracker.isLoading ? (
         <div className="space-y-4">
@@ -677,7 +685,7 @@ export function CvPage() {
           {/* Compact Full-Width Response Rate Card with Colored Track Progress Bars */}
           <Card className="min-w-0">
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
-              <CardTitle className="font-display text-lg font-semibold text-ink">
+              <CardTitle className="font-display text-lg font-normal text-ink">
                 Tỷ lệ phản hồi theo hướng
               </CardTitle>
               {stats.best ? (
@@ -726,7 +734,7 @@ export function CvPage() {
                         aria-valuemax={100}
                       >
                         <div
-                          className="h-full rounded-full transition-all duration-200"
+                          className="h-full rounded-full transition-[width] duration-200 ease-[var(--ease-spring-out)]"
                           style={{
                             width: `${pct.toFixed(1)}%`,
                             backgroundColor: barVar
@@ -746,7 +754,7 @@ export function CvPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <h2
                   id="cv-list-heading"
-                  className="font-display text-xl font-semibold text-ink flex flex-wrap items-baseline gap-2"
+                  className="font-display text-xl font-normal text-ink flex flex-wrap items-baseline gap-2"
                 >
                   <span>Danh sách CV</span>
                   <span className="font-mono text-sm font-normal text-ink-muted tabular-nums">
@@ -886,7 +894,7 @@ export function CvPage() {
                             : app.date;
                           const elapsedDays = daysBetweenVn(app.date, todayVn);
                           const isStale = app.status === 'sent' && elapsedDays > 10;
-                          const savedNote = notesById[app.id];
+                          const savedNote = getAppNote(app);
 
                           return (
                             <tr
@@ -899,7 +907,7 @@ export function CvPage() {
                                   <Badge
                                     variant="outline"
                                     title={`Đã gửi ${elapsedDays} ngày chưa có phản hồi`}
-                                    className="mt-1 text-[10px] h-5 px-1.5 gap-1 bg-status-warning-soft text-status-warning-fg border-status-warning/35"
+                                    className="mt-1 text-xs h-5 px-1.5 gap-1 bg-status-warning-soft text-status-warning-fg border-status-warning/35"
                                   >
                                     <Clock className="size-2.5" aria-hidden="true" />
                                     <span>Quá 10 ngày</span>
@@ -987,7 +995,7 @@ export function CvPage() {
                       : app.date;
                     const elapsedDays = daysBetweenVn(app.date, todayVn);
                     const isStale = app.status === 'sent' && elapsedDays > 10;
-                    const savedNote = notesById[app.id];
+                    const savedNote = getAppNote(app);
 
                     return (
                       <Card key={app.id} size="sm" className="min-w-0">
@@ -1002,7 +1010,7 @@ export function CvPage() {
                                   <Badge
                                     variant="outline"
                                     title={`Đã gửi ${elapsedDays} ngày chưa có phản hồi`}
-                                    className="text-[10px] h-5 px-1.5 gap-1 bg-status-warning-soft text-status-warning-fg border-status-warning/35"
+                                    className="text-xs h-5 px-1.5 gap-1 bg-status-warning-soft text-status-warning-fg border-status-warning/35"
                                   >
                                     <Clock className="size-2.5" aria-hidden="true" />
                                     <span>Quá 10 ngày</span>
@@ -1017,13 +1025,13 @@ export function CvPage() {
                             <div className="flex flex-col items-end gap-1 shrink-0">
                               <span
                                 className={cn(
-                                  'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                                  'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium',
                                   trackBadgeClass(app.track)
                                 )}
                               >
                                 {TRACKER_TRACKS[app.track] ?? app.track}
                               </span>
-                              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                              <span className="font-mono text-xs tabular-nums text-ink-muted">
                                 {displayDate}
                               </span>
                             </div>
@@ -1094,7 +1102,7 @@ export function CvPage() {
       >
         <DialogContent className="sm:max-w-md bg-surface text-ink border border-border">
           <DialogHeader>
-            <DialogTitle className="font-display text-lg font-semibold text-ink">
+            <DialogTitle className="font-display text-lg font-normal text-ink">
               {isEditDialog ? 'Sửa thông tin CV' : 'Ghi CV vừa gửi'}
             </DialogTitle>
           </DialogHeader>
@@ -1222,7 +1230,7 @@ export function CvPage() {
                 aria-describedby="cv-note-local-hint"
                 className="bg-bg border-border text-ink min-h-10"
               />
-              <p id="cv-note-local-hint" className="text-[11px] text-ink-muted">
+              <p id="cv-note-local-hint" className="text-xs text-ink-muted">
                 Chỉ lưu cục bộ trên trình duyệt của thiết bị này.
               </p>
             </div>

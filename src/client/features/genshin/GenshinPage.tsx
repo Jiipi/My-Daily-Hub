@@ -38,12 +38,14 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/ui/page-header';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RingProgress } from '@/components/ui/ring-progress';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/state-blocks';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { addDaysVn, getVnDateParts } from '../../../shared/date-vn';
 import {
   computeLiveResin,
   formatCountdownVi,
@@ -83,8 +85,23 @@ function formatVnClockTarget(iso: string | null): string {
   const nowDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(
     new Date()
   );
+  const tomorrowDay = addDaysVn(nowDay, 1);
   const targetDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(d);
-  return targetDay === nowDay ? `hôm nay ${hhmm}` : `ngày mai ${hhmm}`;
+  if (targetDay === nowDay) return `hôm nay ${hhmm}`;
+  if (targetDay === tomorrowDay) return `ngày mai ${hhmm}`;
+  const [, mm, dd] = targetDay.split('-');
+  return `${dd}/${mm} ${hhmm}`;
+}
+
+function isFetchedBeforeLatestGenshinReset(fetchedAtIso: string | null, nowMs: number): boolean {
+  if (!fetchedAtIso) return false;
+  const fetchedMs = Date.parse(fetchedAtIso);
+  if (!Number.isFinite(fetchedMs)) return false;
+  // Server Asia reset lúc 04:00 UTC+8 = 03:00 giờ VN (UTC+7)
+  const vnNow = getVnDateParts(new Date(nowMs));
+  const resetDateVn = vnNow.hour < 3 ? addDaysVn(vnNow.dateVn, -1) : vnNow.dateVn;
+  const resetMs = Date.parse(`${resetDateVn}T03:00:00+07:00`);
+  return Number.isFinite(resetMs) && fetchedMs < resetMs;
 }
 
 function formatLastSynced(iso: string | null): string {
@@ -267,6 +284,10 @@ export function GenshinPage() {
   };
 
   const daily = activeAccount?.dailyNote ?? null;
+  const isDailyStaleAfterReset = isFetchedBeforeLatestGenshinReset(
+    daily?.fetchedAt ?? activeAccount?.lastSyncedAt ?? null,
+    nowMs
+  );
   const resinTone: 'accent' | 'warning' | 'danger' = !liveResin
     ? 'accent'
     : liveResin.pct >= 95
@@ -294,15 +315,17 @@ export function GenshinPage() {
     expeditionList.length > 0 && finishedExpeditionsCount === expeditionList.length;
 
   return (
-    <div className="space-y-6">
-      {/* Hero Bento Header */}
-      <header className="bento-hero-surface rounded-[var(--radius-xl)] border border-accent/25 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 space-y-1.5">
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-            Genshin Impact
-          </h1>
-          {activeAccount && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
+    <div className="space-y-5">
+      <PageHeader
+        title="Genshin Impact"
+        description={
+          !activeAccount
+            ? 'Theo dõi Nhựa Nguyên Chất theo thời gian thực, Thám hiểm, Ủy thác ngày và dàn nhân vật HoYoLAB.'
+            : undefined
+        }
+        meta={
+          activeAccount ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-ink-secondary">
               <span className="font-medium text-ink">{activeAccount.nickname}</span>
               <span aria-hidden="true">·</span>
               <span>{activeAccount.regionName}</span>
@@ -316,7 +339,7 @@ export function GenshinPage() {
                 onClick={() => void handleCopyUid(activeAccount.gameUid)}
                 aria-label={`Sao chép UID ${activeAccount.gameUid}`}
                 title="Chép UID"
-                className="inline-flex min-h-8 sm:min-h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface-2/80 px-2 font-mono text-xs tabular-nums text-ink hover:border-border-strong hover:bg-surface-2 transition-colors"
+                className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 font-mono text-xs tabular-nums text-ink hover:border-border-strong transition-colors"
               >
                 <span>UID {activeAccount.gameUid}</span>
                 {copiedUid ? (
@@ -326,80 +349,82 @@ export function GenshinPage() {
                 )}
               </button>
             </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {activeAccount && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={syncAccount.isPending}
-                onClick={() => syncAccount.mutate({ id: activeAccount.id, force: true })}
-                className="min-h-10"
-              >
-                {syncAccount.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <RefreshCw className="size-4" aria-hidden="true" />
-                )}
-                <span>Làm mới</span>
-              </Button>
-
-              <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      aria-label="Quản lý tài khoản Genshin"
-                      className="min-h-10 min-w-10"
-                    >
-                      <MoreHorizontal className="size-4" aria-hidden="true" />
-                    </Button>
-                  }
-                />
-                <PopoverContent align="end" className="w-56 space-y-1 p-1.5">
-                  <p className="px-2.5 py-1.5 text-[11px] text-ink-muted border-b border-border">
-                    {formatLastSynced(activeAccount.lastSyncedAt)}
-                  </p>
-                  <button
+          ) : undefined
+        }
+        actions={
+          (activeAccount || accounts.length > 0) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {activeAccount && (
+                <>
+                  <Button
                     type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      openEditDialog(activeAccount);
-                    }}
-                    className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-ink hover:bg-surface-2"
+                    size="sm"
+                    variant="outline"
+                    disabled={syncAccount.isPending}
+                    onClick={() => syncAccount.mutate({ id: activeAccount.id, force: true })}
                   >
-                    <KeyRound className="size-3.5 text-ink-muted" aria-hidden="true" />
-                    <span>Cookie / Tên</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setPendingDeleteAccount(activeAccount);
-                    }}
-                    className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                    <span>Gỡ tài khoản</span>
-                  </button>
-                </PopoverContent>
-              </Popover>
-            </>
-          )}
+                    {syncAccount.isPending ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="size-4" aria-hidden="true" />
+                    )}
+                    <span>Làm mới</span>
+                  </Button>
 
-          {accounts.length > 0 && (
-            <Button type="button" onClick={openAddDialog} className="min-h-10">
-              <Plus className="size-4" aria-hidden="true" />
-              <span>Kết nối HoYoLAB</span>
-            </Button>
-          )}
-        </div>
-      </header>
+                  <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon-sm"
+                          aria-label="Quản lý tài khoản Genshin"
+                        >
+                          <MoreHorizontal className="size-4" aria-hidden="true" />
+                        </Button>
+                      }
+                    />
+                    <PopoverContent align="end" className="w-56 space-y-1 p-1.5">
+                      <p className="px-2.5 py-1.5 text-xs text-ink-muted border-b border-border">
+                        {formatLastSynced(activeAccount.lastSyncedAt)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          openEditDialog(activeAccount);
+                        }}
+                        className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-ink hover:bg-surface-2"
+                      >
+                        <KeyRound className="size-3.5 text-ink-muted" aria-hidden="true" />
+                        <span>Cookie / Tên</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setPendingDeleteAccount(activeAccount);
+                        }}
+                        className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-xs font-medium text-status-danger-fg hover:bg-status-danger-soft"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        <span>Gỡ tài khoản</span>
+                      </button>
+                    </PopoverContent>
+                  </Popover>
+                </>
+              )}
+
+              {accounts.length > 0 && (
+                <Button type="button" size="sm" onClick={openAddDialog}>
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>Kết nối HoYoLAB</span>
+                </Button>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
 
       {/* Thanh chuyển nhiều tài khoản (chỉ hiện khi > 1 tài khoản) */}
       {accounts.length > 1 && activeAccount && (
@@ -420,9 +445,9 @@ export function GenshinPage() {
                 className={cn(CHIP, isSelected ? CHIP_ON : CHIP_OFF)}
               >
                 <span className="max-w-36 truncate">{acc.label}</span>
-                <span className="font-mono text-[11px]">AR {acc.level}</span>
+                <span className="font-mono text-xs">AR {acc.level}</span>
                 {est && (
-                  <span className="rounded bg-surface px-1 py-0.5 font-mono text-[10px] text-ink">
+                  <span className="rounded bg-surface px-1 py-0.5 font-mono text-xs text-ink">
                     {est.currentResin}/{est.maxResin}
                   </span>
                 )}
@@ -493,7 +518,7 @@ export function GenshinPage() {
                   {item.icon}
                 </div>
                 <p className="font-medium text-ink leading-snug">{item.title}</p>
-                <p className="text-[11px] text-ink-muted leading-snug">{item.desc}</p>
+                <p className="text-xs text-ink-muted leading-snug">{item.desc}</p>
               </div>
             ))}
           </div>
@@ -569,7 +594,7 @@ export function GenshinPage() {
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-base font-semibold text-ink">
+                    <h2 className="font-display text-base font-normal text-ink">
                       Nhựa Nguyên Chất
                     </h2>
                     <span
@@ -679,16 +704,24 @@ export function GenshinPage() {
                       <p className="text-xs text-ink-secondary">
                         {!daily
                           ? 'Chưa có dữ liệu'
-                          : katheryneClaimed
-                            ? 'Đã nhận thưởng Katheryne'
-                            : katheryneUnclaimed
-                              ? 'Chưa nhận thưởng Katheryne!'
-                              : 'Chưa nhận Katheryne'}
+                          : isDailyStaleAfterReset
+                            ? 'Dữ liệu trước mốc reset 03:00 — bấm Làm mới'
+                            : katheryneClaimed
+                              ? 'Đã nhận thưởng Katheryne'
+                              : katheryneUnclaimed
+                                ? 'Chưa nhận thưởng Katheryne!'
+                                : 'Chưa nhận Katheryne'}
                       </p>
-                      {katheryneUnclaimed && (
-                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-[10px]">
-                          Nhận ngay
+                      {isDailyStaleAfterReset ? (
+                        <Badge className="bg-surface-2 text-ink-muted border border-border text-xs">
+                          Cần làm mới
                         </Badge>
+                      ) : (
+                        katheryneUnclaimed && (
+                          <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-xs">
+                            Nhận ngay
+                          </Badge>
+                        )
                       )}
                     </div>
                   </div>
@@ -704,7 +737,7 @@ export function GenshinPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-ink-muted">Tiền Động Ấm</span>
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-ink-muted">
+                      <span className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-ink-muted">
                         {daily ? `${homeCoinPct}%` : ''}
                         <Coins
                           className={cn(
@@ -725,7 +758,7 @@ export function GenshinPage() {
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
                           <div
                             className={cn(
-                              'h-full rounded-full transition-all duration-260',
+                              'h-full rounded-full transition-[width] duration-260 ease-[var(--ease-spring-out)]',
                               homeCoinFull ? 'bg-status-warning' : 'bg-accent'
                             )}
                             style={{ width: `${homeCoinPct}%` }}
@@ -760,7 +793,7 @@ export function GenshinPage() {
                           </strong>
                         )}
                       </span>
-                      <span className="font-mono text-[11px] text-ink-secondary">
+                      <span className="font-mono text-xs text-ink-secondary">
                         Boss tuần:{' '}
                         <strong className="text-ink">
                           {daily
@@ -783,7 +816,7 @@ export function GenshinPage() {
                               <ExpeditionAvatar src={exp.avatarSideIcon} finished={isFinished} />
                               <span
                                 className={cn(
-                                  'font-mono text-[10px] font-semibold tabular-nums',
+                                  'font-mono text-xs font-semibold tabular-nums',
                                   isFinished ? 'text-status-success-fg' : 'text-ink-secondary'
                                 )}
                               >
@@ -829,7 +862,7 @@ export function GenshinPage() {
                         {daily?.transformer.ready ? 'Đã hồi xong' : 'Đang hồi chiêu'}
                       </p>
                       {daily?.transformer.ready && (
-                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-[10px]">
+                        <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/35 text-xs">
                           Sẵn sàng
                         </Badge>
                       )}
@@ -1031,7 +1064,7 @@ export function GenshinPage() {
                             <div className="flex flex-wrap items-center gap-1">
                               <span
                                 className={cn(
-                                  'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                                  'rounded px-1.5 py-0.5 text-xs font-medium',
                                   elMeta.badgeClass
                                 )}
                               >
@@ -1039,7 +1072,7 @@ export function GenshinPage() {
                               </span>
                               <span
                                 className={cn(
-                                  'rounded border px-1 py-0.5 font-mono text-[10px] font-semibold',
+                                  'rounded border px-1 py-0.5 font-mono text-xs font-semibold',
                                   isFiveStar
                                     ? 'bg-ev-amber-bg text-ev-amber-fg border-ev-amber-border'
                                     : 'bg-ev-plum-bg text-ev-plum-fg border-ev-plum-border'
@@ -1051,7 +1084,7 @@ export function GenshinPage() {
                           </div>
                         </div>
 
-                        <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2 font-mono text-[11px] tabular-nums text-ink-secondary">
+                        <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2 font-mono text-xs tabular-nums text-ink-secondary">
                           <span>Lv.{ch.level}</span>
                           <span className="rounded bg-surface-2 px-1.5 py-0.5 font-semibold text-ink">
                             C{ch.constellation}
@@ -1069,14 +1102,14 @@ export function GenshinPage() {
                         </div>
 
                         {ch.weapon && (
-                          <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded-md bg-surface-2/70 px-1.5 py-1 text-[11px]">
+                          <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded-md bg-surface-2/70 px-1.5 py-1 text-xs">
                             <div className="flex min-w-0 items-center gap-1.5">
                               <WeaponThumb src={ch.weapon.icon} alt={ch.weapon.name} />
                               <span className="truncate text-ink" title={ch.weapon.name}>
                                 {ch.weapon.name}
                               </span>
                             </div>
-                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
+                            <span className="shrink-0 font-mono text-xs tabular-nums text-ink-muted">
                               Lv.{ch.weapon.level} · R{ch.weapon.refinement}
                             </span>
                           </div>

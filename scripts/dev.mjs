@@ -1,20 +1,24 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 
-const isWindows = process.platform === 'win32';
-const npxCmd = isWindows ? 'npx.cmd' : 'npx';
+const viteCli = path.resolve('node_modules', 'vite', 'bin', 'vite.js');
 
-const apiProc = spawn(npxCmd, ['tsx', 'watch', 'src/server/node-server.ts'], {
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    APP_ENV: process.env.APP_ENV || 'development',
-    HOST: process.env.HOST || '127.0.0.1',
-    PORT: process.env.PORT || '3100'
+const apiProc = spawn(
+  process.execPath,
+  ['--import', 'tsx', '--watch', 'src/server/node-server.ts'],
+  {
+    stdio: ['pipe', 'inherit', 'inherit'],
+    env: {
+      ...process.env,
+      APP_ENV: process.env.APP_ENV || 'development',
+      HOST: process.env.HOST || '127.0.0.1',
+      PORT: process.env.PORT || '3100'
+    }
   }
-});
+);
 
-const viteProc = spawn(npxCmd, ['vite'], {
-  stdio: 'inherit',
+const viteProc = spawn(process.execPath, [viteCli], {
+  stdio: ['pipe', 'inherit', 'inherit'],
   env: process.env
 });
 

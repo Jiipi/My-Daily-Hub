@@ -12,6 +12,7 @@ import {
   Plus,
   ShieldAlert,
   Shirt,
+  Sparkles,
   Trash2,
   X
 } from 'lucide-react';
@@ -347,7 +348,7 @@ export function CoolingVaultSection({
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="size-4 text-accent shrink-0" aria-hidden="true" />
-            <h2 id="cooling-vault-heading" className="font-display text-xl font-semibold text-ink">
+            <h2 id="cooling-vault-heading" className="font-display text-xl font-normal text-ink">
               Chờ mua
             </h2>
           </CardTitle>
@@ -411,7 +412,7 @@ export function CoolingVaultSection({
                     className="bg-surface font-mono tabular-nums"
                   />
                   {numericPricePreview > 0 && (
-                    <p className="text-[11px] font-mono tabular-nums text-accent">
+                    <p className="text-xs font-mono tabular-nums text-accent">
                       = {formatVnd(numericPricePreview)}
                     </p>
                   )}
@@ -420,7 +421,7 @@ export function CoolingVaultSection({
 
               {/* Quick VND amount chips */}
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Chọn nhanh mức giá">
-                <span className="text-[11px] text-ink-muted mr-0.5">Chọn nhanh:</span>
+                <span className="text-xs text-ink-muted mr-0.5">Chọn nhanh:</span>
                 {QUICK_PRICE_CHIPS.map((chip) => {
                   const active = numericPricePreview === chip.value;
                   return (
@@ -561,7 +562,7 @@ export function CoolingVaultSection({
               {activeItems.length === 0 ? (
                 <p className="text-xs text-ink-muted">Không có món nào đang chờ.</p>
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y divide-border/70 border-t border-border/70">
                   {activeItems.map((item) => {
                     const safeUrl = sanitizeHttpUrl(item.sourceUrl);
                     const isReady = item.status === 'ready_to_decide' || item.isExpiredNow;
@@ -572,10 +573,8 @@ export function CoolingVaultSection({
                       <article
                         key={item.id}
                         className={cn(
-                          'rounded-[var(--radius-lg)] border p-3.5 space-y-3 min-w-0',
-                          isReady
-                            ? 'border-status-warning/45 bg-status-warning-soft/30'
-                            : 'border-border bg-bg'
+                          'py-4 first:pt-4 last:pb-1 space-y-3 min-w-0',
+                          isReady && 'rounded-lg bg-status-warning-soft/25 px-3 my-2 border-l-2 border-l-status-warning'
                         )}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -584,11 +583,11 @@ export function CoolingVaultSection({
                               <h3 className="text-sm font-semibold text-ink break-words">
                                 {item.title}
                               </h3>
-                              <Badge variant="outline" className="text-[11px]">
+                              <Badge variant="outline" className="text-xs">
                                 {CATEGORY_LABELS[item.category]}
                               </Badge>
                               {isReady && (
-                                <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-[11px]">
+                                <Badge className="bg-status-warning-soft text-status-warning-fg border border-status-warning/30 text-xs">
                                   Hết hạn chờ
                                 </Badge>
                               )}
@@ -606,7 +605,7 @@ export function CoolingVaultSection({
 
                         {/* Horizontal cooling countdown progress bar */}
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                          <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
                             <span className="inline-flex items-center gap-1 text-ink-secondary">
                               <Clock className="size-3 shrink-0 text-ink-muted" aria-hidden="true" />
                               <span>{item.remainingLabel}</span>
@@ -624,7 +623,7 @@ export function CoolingVaultSection({
                             <div
                               style={{ width: `${progress.pct}%` }}
                               className={cn(
-                                'h-full rounded-full transition-all duration-260',
+                                'h-full rounded-full transition-[width] duration-260 ease-[var(--ease-spring-out)]',
                                 isReady ? 'bg-status-warning' : 'bg-accent'
                               )}
                             />
@@ -633,7 +632,7 @@ export function CoolingVaultSection({
 
                         {/* Cross-check hint */}
                         {item.crossCheckHint && (
-                          <div className="rounded-[var(--radius-md)] border border-border bg-surface-2/60 px-2.5 py-2 flex items-start gap-2 text-xs text-ink-secondary">
+                          <div className="rounded-md bg-surface-2/75 px-3 py-2 flex items-start gap-2 text-xs text-ink-secondary">
                             <Info className="size-3.5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
                             <span className="min-w-0 leading-relaxed">{item.crossCheckHint}</span>
                           </div>
@@ -756,35 +755,52 @@ export function CoolingVaultSection({
                               variant={isSaved ? 'default' : 'secondary'}
                               className={
                                 isSaved
-                                  ? 'bg-status-success-soft text-status-success-fg border-transparent text-[10px]'
-                                  : 'text-[10px]'
+                                  ? 'bg-status-success-soft text-status-success-fg border-transparent text-xs'
+                                  : 'text-xs'
                               }
                             >
                               {isSaved ? 'Đã giữ ví' : 'Đã mua'}
                             </Badge>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             {isSaved && (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="outline"
-                                disabled={
-                                  Boolean(item.creditedToFundAt) ||
-                                  (creditFundMutation.isPending &&
-                                    creditFundMutation.variables?.id === item.id)
-                                }
-                                onClick={() => handleAddSavedToTodayFund(item)}
-                                className="bg-surface text-ink min-h-10 sm:min-h-8"
-                              >
-                                <PiggyBank className="size-3 text-accent" aria-hidden="true" />
-                                <span>
-                                  {item.creditedToFundAt
-                                    ? 'Đã cộng quỹ'
-                                    : `+Quỹ (${Math.round(item.priceVnd / 1000)}k)`}
-                                </span>
-                              </Button>
+                              <>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={
+                                    Boolean(item.creditedToFundAt) ||
+                                    (creditFundMutation.isPending &&
+                                      creditFundMutation.variables?.id === item.id)
+                                  }
+                                  onClick={() => handleAddSavedToTodayFund(item)}
+                                  className="bg-surface text-ink min-h-10 sm:min-h-8"
+                                >
+                                  <PiggyBank className="size-3 text-accent" aria-hidden="true" />
+                                  <span>
+                                    {item.creditedToFundAt
+                                      ? 'Đã cộng quỹ'
+                                      : `+Quỹ (${Math.round(item.priceVnd / 1000)}k)`}
+                                  </span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => {
+                                    const seed = `Giữ ví thành công +${formatVnd(item.priceVnd)} nhờ chờ ${item.coolingDays} ngày không mua "${item.title}"`;
+                                    startTransition(() =>
+                                      navigate(`/content?tab=ideas&sourceText=${encodeURIComponent(seed)}`)
+                                    );
+                                  }}
+                                  className="bg-surface text-ink min-h-10 sm:min-h-8"
+                                >
+                                  <Sparkles className="size-3 text-accent" aria-hidden="true" />
+                                  <span>Kể chuyện giữ ví</span>
+                                </Button>
+                              </>
                             )}
                             <Button
                               type="button"

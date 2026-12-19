@@ -21,6 +21,7 @@ import type {
   SavedLinkThumbnailSource
 } from '../../shared/types';
 import { fetchLinkMetadata, type LinkMetadataResult } from '../domain/link-metadata';
+import { prepareVideoDownload } from '../domain/video-download';
 import {
   MAX_LINK_THUMBNAIL_BYTES,
   deleteStoredMedia,
@@ -28,6 +29,12 @@ import {
 } from '../storage/media-store';
 
 export const savedLinkRoutes = new Hono<{ Bindings: Env }>();
+
+const PrepareVideoSchema = v.object({
+  url: v.pipe(v.string(), v.trim(), v.minLength(4), v.maxLength(2048)),
+  savedLinkId: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80))),
+  titleHint: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240)))
+});
 
 const SOFT_DELETE_RETENTION_DAYS = 30;
 const MAX_LISTS = 30;
@@ -110,9 +117,8 @@ async function loadLists(db: HubDatabase): Promise<SavedLinkList[]> {
   }));
 }
 
-async function setLinkLists(db: HubDatabase, linkId: string, listIds: string[]): Promise<void> {
+async function addLinkLists(db: HubDatabase, linkId: string, listIds: string[]): Promise<void> {
   const unique = [...new Set(listIds)];
-  await db.prepare(`DELETE FROM saved_link_list_items WHERE link_id = ?`).bind(linkId).run();
   for (const listId of unique) {
     await db
       .prepare(
@@ -122,6 +128,11 @@ async function setLinkLists(db: HubDatabase, linkId: string, listIds: string[]):
       .bind(linkId, listId)
       .run();
   }
+}
+
+async function setLinkLists(db: HubDatabase, linkId: string, listIds: string[]): Promise<void> {
+  await db.prepare(`DELETE FROM saved_link_list_items WHERE link_id = ?`).bind(linkId).run();
+  await addLinkLists(db, linkId, listIds);
 }
 
 /** Dọn hẳn các mục đã xoá quá 30 ngày (kèm ảnh bìa đã lưu) */
@@ -140,15 +151,17 @@ async function purgeExpiredDeleted(env: Env): Promise<void> {
   }
 }
 
-/** Bỏ đuôi " - YouTube", " | TikTok"... của tiêu đề tab trình duyệt */
+/** Bỏ đuôi " - YouTube", " | TikTok", " • Instagram"... của tiêu đề tab trình duyệt */
 function cleanTitleHint(hint: string | undefined): string | null {
   if (!hint) return null;
   const cleaned = hint
     .replace(/^\(\d+\)\s*/, '')
-    .replace(/\s*[-|–]\s*(YouTube Music|YouTube|TikTok|Facebook)\s*$/i, '')
+    .replace(/\s*[-|–•·]\s*(YouTube Music|YouTube|TikTok|Facebook|Instagram|Threads|X|Twitter|Reddit|Pinterest)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!cleaned || /^(youtube|tiktok|facebook)$/i.test(cleaned)) return null;
+  if (!cleaned || /^(youtube|tiktok|facebook|instagram|threads|x|twitter|reddit|pinterest)$/i.test(cleaned)) {
+    return null;
+  }
   return cleaned.slice(0, 200);
 }
 
@@ -161,6 +174,21 @@ function fallbackTitle(parsed: ParsedSocialLink): string {
   }
   if (parsed.platform === 'facebook') {
     return parsed.kind === 'reel' || parsed.kind === 'video' ? 'Video Facebook' : 'Bài viết Facebook';
+  }
+  if (parsed.platform === 'instagram') {
+    return parsed.kind === 'reel' || parsed.kind === 'video' ? 'Reels Instagram' : 'Bài viết Instagram';
+  }
+  if (parsed.platform === 'threads') {
+    return parsed.authorHint ? `Bài viết Threads của ${parsed.authorHint}` : 'Bài viết Threads';
+  }
+  if (parsed.platform === 'x') {
+    return parsed.authorHint ? `Bài đăng X của ${parsed.authorHint}` : 'Bài đăng X';
+  }
+  if (parsed.platform === 'reddit') {
+    return parsed.authorHint ? `Bài viết Reddit (${parsed.authorHint})` : 'Bài viết Reddit';
+  }
+  if (parsed.platform === 'pinterest') {
+    return 'Ghim Pinterest';
   }
   return savedLinkHostLabel(parsed.cleanUrl) || SAVED_LINK_PLATFORM_LABEL.other;
 }
@@ -226,13 +254,41 @@ savedLinkRoutes.post('/saved-links', async (c) => {
 
   await purgeExpiredDeleted(c.env);
 
+  // Helper cập nhật ghi chú mới khi lưu trùng hoặc khôi phục để không âm thầm mất note người dùng vừa gõ
+  const mergeIncomingNote = async (rowId: string, existingNote: string | null, isRestore: boolean) => {
+    const incoming = input.note?.trim();
+    if (!incoming) return;
+    let nextNote = incoming;
+    if (!isRestore && existingNote?.trim()) {
+      if (existingNote.trim().includes(incoming)) return;
+      nextNote = `${existingNote.trim()}\n${incoming}`.slice(0, 280);
+    }
+    await c.env.DB.prepare(`UPDATE saved_links SET note = ?, updated_at = ? WHERE id = ?`)
+      .bind(nextNote, new Date().toISOString(), rowId)
+      .run();
+  };
+
   // Trùng ngay từ link gốc (trước khi gọi mạng)
   const existingBefore = await findByCanonicalKey(c.env.DB, parsed.canonicalKey);
   if (existingBefore) {
     if (existingBefore.deleted_at) {
-      return c.json({ ok: true, duplicate: false, restored: true, link: await restoreDeleted(c.env, existingBefore) });
+      await restoreDeleted(c.env, existingBefore);
+      await mergeIncomingNote(existingBefore.id, existingBefore.note, true);
+      if (input.listIds?.length) await addLinkLists(c.env.DB, existingBefore.id, input.listIds);
+      return c.json({
+        ok: true,
+        duplicate: false,
+        restored: true,
+        link: await loadLink(c.env.DB, existingBefore.id)
+      });
     }
-    return c.json({ ok: true, duplicate: true, link: mapLink(existingBefore) });
+    await mergeIncomingNote(existingBefore.id, existingBefore.note, false);
+    if (input.listIds?.length) await addLinkLists(c.env.DB, existingBefore.id, input.listIds);
+    return c.json({
+      ok: true,
+      duplicate: true,
+      link: await loadLink(c.env.DB, existingBefore.id)
+    });
   }
 
   const meta = await fetchLinkMetadata(parsed);
@@ -243,9 +299,23 @@ savedLinkRoutes.post('/saved-links', async (c) => {
     const existingAfter = await findByCanonicalKey(c.env.DB, finalParsed.canonicalKey);
     if (existingAfter) {
       if (existingAfter.deleted_at) {
-        return c.json({ ok: true, duplicate: false, restored: true, link: await restoreDeleted(c.env, existingAfter) });
+        await restoreDeleted(c.env, existingAfter);
+        await mergeIncomingNote(existingAfter.id, existingAfter.note, true);
+        if (input.listIds?.length) await addLinkLists(c.env.DB, existingAfter.id, input.listIds);
+        return c.json({
+          ok: true,
+          duplicate: false,
+          restored: true,
+          link: await loadLink(c.env.DB, existingAfter.id)
+        });
       }
-      return c.json({ ok: true, duplicate: true, link: mapLink(existingAfter) });
+      await mergeIncomingNote(existingAfter.id, existingAfter.note, false);
+      if (input.listIds?.length) await addLinkLists(c.env.DB, existingAfter.id, input.listIds);
+      return c.json({
+        ok: true,
+        duplicate: true,
+        link: await loadLink(c.env.DB, existingAfter.id)
+      });
     }
   }
 
@@ -285,7 +355,10 @@ savedLinkRoutes.post('/saved-links', async (c) => {
     // Hai lần lưu cùng lúc một bài: lần sau trả về bản đã có
     if (thumb.thumbnailFileId) await deleteStoredMedia(c.env, thumb.thumbnailFileId, thumb.thumbnailUrl ?? undefined);
     const raced = await findByCanonicalKey(c.env.DB, finalParsed.canonicalKey);
-    if (raced) return c.json({ ok: true, duplicate: true, link: mapLink(raced) });
+    if (raced) {
+      if (input.listIds?.length) await addLinkLists(c.env.DB, raced.id, input.listIds);
+      return c.json({ ok: true, duplicate: true, link: await loadLink(c.env.DB, raced.id) });
+    }
     throw err;
   }
 
@@ -319,6 +392,9 @@ savedLinkRoutes.patch('/saved-links/:id', async (c) => {
   if (patch.isFavorite !== undefined) {
     sets.push('is_favorite = ?');
     values.push(patch.isFavorite ? 1 : 0);
+  }
+  if (patch.markUnread === true) {
+    sets.push('last_opened_at = NULL');
   }
   if (sets.length > 0) {
     sets.push('updated_at = ?');
@@ -500,4 +576,32 @@ savedLinkRoutes.delete('/saved-link-lists/:id', async (c) => {
   const res = await c.env.DB.prepare(`DELETE FROM saved_link_lists WHERE id = ?`).bind(id).run();
   if (!res.meta?.changes) return c.json({ error: 'NOT_FOUND', message: 'Không tìm thấy danh sách.' }, 404);
   return c.json({ ok: true, lists: await loadLists(c.env.DB) });
+});
+
+// ─── Tải video (.mp4) về máy qua ticket ngắn hạn ────────────────────────────
+
+savedLinkRoutes.post('/video/prepare', async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsedBody = v.safeParse(PrepareVideoSchema, body);
+  if (!parsedBody.success) {
+    return c.json(
+      { error: 'INVALID_INPUT', message: 'Hãy cung cấp đường dẫn video hợp lệ.' },
+      400
+    );
+  }
+
+  let titleHint = parsedBody.output.titleHint;
+  if (!titleHint && parsedBody.output.savedLinkId) {
+    const saved = await loadLink(c.env.DB, parsedBody.output.savedLinkId);
+    if (saved) titleHint = saved.title;
+  }
+
+  const prepared = await prepareVideoDownload({
+    url: parsedBody.output.url,
+    titleHint
+  });
+  if (!prepared.ok) {
+    return c.json({ error: prepared.error, message: prepared.message }, prepared.status);
+  }
+  return c.json(prepared);
 });
